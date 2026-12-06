@@ -141,7 +141,8 @@ internal sealed class DesktopForm : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 150 };
     private readonly Font uiFont = new("Segoe UI", 10f);
     private readonly List<ChatMessage> lines = new();
-    private readonly List<(string Id, string Name)> tabs = new();
+    private readonly List<(string Id, string Name, HashSet<ChatChannel> Channels, string? Partner)> tabs = new();
+    private string? channelSetFor; // the tab the send channel was last set from (a manual pick stays until the next tab switch)
     private string? tabId;
     private long seenVersion = long.MinValue;
     private long tabsCheckedAt;
@@ -200,16 +201,36 @@ internal sealed class DesktopForm : Form
         {
             var i = tabBox.SelectedIndex;
             if (i >= 0 && i < tabs.Count && tabs[i].Id != this.tabId) { this.tabId = tabs[i].Id; seenVersion = long.MinValue; }
+            ApplyTabChannel();
         });
         onTop.CheckedChanged += (_, _) => Guard(() => { TopMost = onTop.Checked; host.OnTop = onTop.Checked; });
         channelBox.SelectedIndexChanged += (_, _) => Guard(() => target.Visible = SelectedChannel == SendChannel.Tell);
         input.KeyDown += OnInputKeyDown;
         input.KeyUp += (_, e) => { if (e.KeyCode == Keys.Enter) enterDown = false; };
+        input.LostFocus += (_, _) => enterDown = false; // Enter released elsewhere: the next press still counts
+        Deactivate += (_, _) => enterDown = false;
+        target.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; input.Focus(); } };
         timer.Tick += (_, _) => Guard(OnTick);
         Shown += (_, _) => Guard(() => { if (host.CloseRequested) Close(); else input.Focus(); });
         FormClosed += (_, _) => timer.Stop();
         timer.Start();
         Guard(OnTick);
+    }
+
+    /// <summary>On a tab switch (and at open): the send channel follows the tab (FC tab -> Free Company, a tell tab -> a tell
+    /// to that person), so a line typed while reading a tab goes where that tab talks. A manual pick stays until the next switch.</summary>
+    private void ApplyTabChannel()
+    {
+        if (tabId == null || tabId == channelSetFor) return;
+        var t = tabs.Find(x => x.Id == tabId);
+        if (t.Id == null) return;
+        channelSetFor = tabId;
+        var pick = DesktopChannels.ForTab(t.Channels, t.Partner);
+        if (pick == null) return;
+        var idx = -1;
+        for (var i = 0; i < SendChannels.All.Count; i++) if (SendChannels.All[i] == pick.Value.Channel) { idx = i; break; }
+        if (idx >= 0) channelBox.SelectedIndex = idx;
+        if (pick.Value.Target != null) target.Text = pick.Value.Target;
     }
 
     private SendChannel SelectedChannel =>
@@ -281,7 +302,7 @@ internal sealed class DesktopForm : Form
         for (var i = 0; same && i < snap.Count; i++) same = snap[i].Id == tabs[i].Id && snap[i].Name == tabs[i].Name;
         if (same) return;
         tabs.Clear();
-        foreach (var t in snap) tabs.Add((t.Id, t.TellPartner != null ? "Tells: " + t.TellPartner : t.Name));
+        foreach (var t in snap) tabs.Add((t.Id, t.TellPartner != null ? "Tells: " + t.TellPartner : t.Name, t.Channels, t.TellPartner));
         tabBox.BeginUpdate();
         try
         {
@@ -292,6 +313,7 @@ internal sealed class DesktopForm : Form
         var idx = tabs.FindIndex(t => t.Id == tabId);
         if (idx < 0 && tabs.Count > 0) { idx = 0; tabId = tabs[0].Id; seenVersion = long.MinValue; }
         if (idx >= 0) tabBox.SelectedIndex = idx;
+        ApplyTabChannel();
     }
 
     private void ShowFeed()
@@ -302,8 +324,9 @@ internal sealed class DesktopForm : Form
         SendMessage(feed.Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
         try
         {
+            var first = Math.Max(0, lines.Count - MaxLines); // tags only when the lines shown mix channels
             var mixed = false;
-            for (var i = 1; i < lines.Count && !mixed; i++) mixed = lines[i].Channel != lines[0].Channel;
+            for (var i = first + 1; i < lines.Count && !mixed; i++) mixed = lines[i].Channel != lines[first].Channel;
             feed.Rtf = DesktopRtf.Build(lines, lines.Count - MaxLines, FontPt, mixed);
             if (atBottom)
             {

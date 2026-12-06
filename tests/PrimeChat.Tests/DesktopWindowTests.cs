@@ -57,6 +57,46 @@ public class DesktopWindowTests
         Assert.False(CompanionInput.Prepare(req, loggedIn: false, 0, 0, null, "Lamia").Ok);
     }
 
+    [Fact]
+    public void ClearDuringDrain_TheNewLineIsKept_TheOldGetsNoResult()
+    {
+        var q = new DesktopSendQueue();
+        q.TryQueue(SendChannel.Say, null, "old", 0, out var oldId);
+        var sent = new List<string>();
+        q.Drain(s => { sent.Add(s.Text); q.Clear(); q.TryQueue(SendChannel.Say, null, "new", 1, out _); return (true, ""); });
+        Assert.True(q.Busy);                                  // the new line still waits
+        Assert.False(q.TryTakeResult(out _, out _, out _));   // no result for the cleared one
+        q.Drain(s => { sent.Add(s.Text); return (true, ""); });
+        Assert.Equal(new[] { "old", "new" }, sent);
+        Assert.True(q.TryTakeResult(out var id, out _, out _));
+        Assert.NotEqual(oldId, id);
+    }
+
+    [Fact]
+    public void IdsKeepRisingAcrossClear_SoAnOldWaitIdNeverMatches()
+    {
+        var q = new DesktopSendQueue();
+        q.TryQueue(SendChannel.Say, null, "a", 0, out var a);
+        q.Clear();
+        q.TryQueue(SendChannel.Say, null, "b", 0, out var b);
+        Assert.True(b > a);
+        q.Clear();
+        Assert.False(q.TryTakeResult(out _, out _, out _));
+    }
+
+    [Fact]
+    public void ChannelFollowsTheTab()
+    {
+        Assert.Equal((SendChannel.FreeCompany, (string?)null), DesktopChannels.ForTab(new[] { ChatChannel.FreeCompany }, null));
+        Assert.Equal((SendChannel.Tell, "Ann Lee@Lamia"), DesktopChannels.ForTab(new[] { ChatChannel.TellIncoming }, " Ann Lee@Lamia "));
+        // a mixed tab: picker order, so Say before Party before Free Company
+        Assert.Equal(SendChannel.Say, DesktopChannels.ForTab(new[] { ChatChannel.FreeCompany, ChatChannel.Party, ChatChannel.Say }, null)!.Value.Channel);
+        Assert.Equal(SendChannel.Party, DesktopChannels.ForTab(new[] { ChatChannel.FreeCompany, ChatChannel.Party }, null)!.Value.Channel);
+        // nothing to talk in: keep the current channel
+        Assert.Null(DesktopChannels.ForTab(Array.Empty<ChatChannel>(), null));
+        Assert.Null(DesktopChannels.ForTab(null, "  "));
+    }
+
     [Theory]
     [InlineData("a{b}c\\", @"a\{b\}c\\")]
     [InlineData("x\ny", @"x\line y")]

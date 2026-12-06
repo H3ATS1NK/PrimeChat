@@ -125,3 +125,21 @@ public static class DesktopRtf
         return sb.ToString();
     }
 }
+
+/// <summary>The desktop window's send channel for a tab: a tell tab -> a tell to that person; otherwise the first channel
+/// (in picker order: Say, Yell, Shout, Party, ... Free Company, ... LS1 ...) that the tab shows and that can be sent to.
+/// Null when the tab shows nothing that can be sent to (a System / Loot tab): the current channel stays.</summary>
+public static class DesktopChannels
+{
+    public static (SendChannel Channel, string? Target)? ForTab(IReadOnlyCollection<ChatChannel>? channels, string? tellPartner)
+    {
+        if (!string.IsNullOrWhiteSpace(tellPartner)) return (SendChannel.Tell, tellPartner.Trim());
+        if (channels == null || channels.Count == 0) return null;
+        var have = new HashSet<SendChannel>();
+        foreach (var c in channels)
+            if (SendChannels.FromIncoming(c) is { } s) have.Add(s);
+        foreach (var s in SendChannels.All)
+            if (have.Contains(s)) return (s, null);
+        return null;
+    }
+}
