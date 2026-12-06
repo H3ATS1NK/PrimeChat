@@ -6,6 +6,11 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
+**How to install:** add the address `https://raw.githubusercontent.com/H3ATS1NK/DalamudPlugins/main/repo.json` under
+`/xlsettings` > Experimental > Custom Plugin Repositories, then install Prime Chat from `/xlplugins`. For step-by-step
+instructions with troubleshooting, see the
+[installation guide](https://github.com/H3ATS1NK/DalamudPlugins#installation-guide).
+
 ## What it does
 
 - **Readable feed**
@@ -77,9 +82,10 @@ Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of th
 Prime Chat is installed from a custom plugin repository (it is not on Dalamud's main list).
 
 1. In game, type `/xlsettings` and open the **Experimental** tab.
-2. Under **Custom Plugin Repositories**, paste this address into an empty row, tick **Enabled**, then click the
-   plus button and **Save and Close**:
+2. Under **Custom Plugin Repositories**, paste this address into the empty box, click the **+** button, make sure
+   **Enabled** is ticked on the new row, then click **Save and Close**:
    `https://raw.githubusercontent.com/H3ATS1NK/DalamudPlugins/main/repo.json`
+   ([full guide with troubleshooting](https://github.com/H3ATS1NK/DalamudPlugins#installation-guide))
 3. Type `/xlplugins`, search for **Prime Chat** and click **Install**.
 4. Type `/pchat` to open it.
 
