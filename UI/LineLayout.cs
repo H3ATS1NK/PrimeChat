@@ -1,0 +1,381 @@
+// Word-wrap + run building + cache. See docs/dev/DESIGN.md §7.3.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Dalamud.Bindings.ImGui;
+using PrimeChat.Contracts;
+using PrimeChat.Core;
+
+namespace PrimeChat.UI;
+
+internal enum RunColour : byte
+{
+    /// <summary>The message's channel colour (resolved at draw time, so colour changes need no relayout).</summary>
+    Channel,
+    /// <summary>Run.Colour (ABGR) from the message itself.</summary>
+    Explicit,
+    /// <summary>Theme.Muted (timestamps).</summary>
+    Muted,
+}
+
+/// <summary>A styled piece of one visual line. X/W are relative to the line start.</summary>
+internal struct Run
+{
+    public string Text;
+    public float X;
+    public float W;
+    public uint Colour;
+    public RunColour ColourKind;
+    public FontRole Font;
+    public LinkInfo? Link;
+    /// <summary>Part of a search match (drawn with a background).</summary>
+    public bool Match;
+}
+
+/// <summary>A message laid out into visual lines for one width / font generation / settings version.</summary>
+internal sealed class MessageLayout
+{
+    public ChatMessage Message = null!;
+    public Run[] Runs = Array.Empty<Run>();
+    /// <summary>LineCount + 1 entries: runs of line i are [LineStart[i], LineStart[i+1]).</summary>
+    public int[] LineStart = { 0, 0 };
+    public int LineCount = 1;
+    public bool Header;
+    public bool Tag;
+    public bool LongDate;
+    public bool Mention;
+    /// <summary>LayoutCache use counter at the last lookup (least-recently-used pruning).</summary>
+    public long Stamp;
+}
+
+/// <summary>The three fonts of this frame (pointers are only valid for the current frame).</summary>
+internal struct FontSet
+{
+    public ImFontPtr Regular, Bold, Small;
+    public float RegularSize, BoldSize, SmallSize;
+    /// <summary>Height of one visual line including the gap.</summary>
+    public float LineHeight;
+    /// <summary>Tallest font size (text box height inside a line).</summary>
+    public float TextHeight;
+
+    public readonly ImFontPtr Font(FontRole r) => r switch { FontRole.Bold => Bold, FontRole.Small => Small, _ => Regular };
+    public readonly float Size(FontRole r) => r switch { FontRole.Bold => BoldSize, FontRole.Small => SmallSize, _ => RegularSize };
+
+    /// <summary>Y offset that roughly aligns baselines of smaller fonts with the regular text.</summary>
+    public readonly float YOffset(FontRole r) => (TextHeight - Size(r)) * 0.75f;
+}
+
+/// <summary>Display settings that change how a message is laid out (snapshot per frame, no allocation).</summary>
+internal struct LayoutStyle
+{
+    public bool Timestamps, H24, Seconds, BoldSenders;
+    /// <summary>Which lines mention the player (first name, last name, keywords); null = none.</summary>
+    public MentionMatcher? Mentions;
+    /// <summary>Mentions.Key, for the layout cache key.</summary>
+    public string MentionKey;
+}
+
+/// <summary>
+/// Turns a message into visual lines of runs by word-wrapping with the real font metrics. Not thread-safe; used on
+/// the draw thread only. Layouts are cached by the callers (LayoutCache) so this runs once per message per width.
+/// </summary>
+internal sealed class LineLayout
+{
+    private readonly List<Run> runs = new();
+    private readonly List<int> lineStarts = new();
+    private FontSet fonts;
+    private float x;
+    private float indent;
+    private float width;
+
+    /// <summary>Builds the layout. matchStart/matchLength mark a search hit in PlainText (-1 = none).</summary>
+    public MessageLayout Build(ChatMessage m, bool header, bool tag, bool longDate, in LayoutStyle style, in FontSet f,
+                               float availWidth, int matchStart = -1, int matchLength = 0)
+    {
+        fonts = f;
+        width = Math.Max(40f, availWidth);
+        runs.Clear();
+        lineStarts.Clear();
+        lineStarts.Add(0);
+        x = 0;
+        indent = 0;
+
+        var mention = style.Mentions != null && style.Mentions.Matches(m);
+        var timeWidth = 0f;
+
+        if (header)
+        {
+            if (style.Timestamps || longDate)
+            {
+                AddPiece(FormatTime(m.Time, style, longDate) + " ", FontRole.Small, RunColour.Muted, 0, null, false, true);
+                timeWidth = x;
+            }
+            if (tag)
+            {
+                var t = Channels.ShortTag(m.Channel);
+                if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
+            }
+            if (m.SenderName.Length > 0)
+            {
+                var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderWorld);
+                var senderFont = style.BoldSenders ? FontRole.Bold : FontRole.Regular;
+                if (m.Channel == ChatChannel.TellOutgoing)
+                {
+                    AddPiece(">> ", FontRole.Regular, RunColour.Channel, 0, null, false, true);
+                    AddPiece(m.SenderDisplay, senderFont, RunColour.Channel, 0, senderLink, false, true);
+                    AddPiece(": ", FontRole.Regular, RunColour.Channel, 0, null, false, true);
+                }
+                else
+                {
+                    AddPiece(m.SenderDisplay, senderFont, RunColour.Channel, 0, senderLink, false, true);
+                    var sep = m.Channel switch
+                    {
+                        ChatChannel.TellIncoming or ChatChannel.GmTell => " >> ",
+                        ChatChannel.CustomEmote or ChatChannel.StandardEmote => " ",
+                        _ => ": ",
+                    };
+                    AddPiece(sep, FontRole.Regular, RunColour.Channel, 0, null, false, true);
+                }
+            }
+            indent = x;
+            if (indent > width * 0.45f) indent = Math.Min(timeWidth, width * 0.45f);
+        }
+        else
+        {
+            // grouped continuation: hanging indent past the time column
+            if (style.Timestamps) timeWidth = Measure(FormatTime(m.Time, style, false) + " ", FontRole.Small);
+            indent = Math.Min(timeWidth + fonts.RegularSize, width * 0.45f);
+            x = indent;
+        }
+
+        // body
+        var offset = 0;
+        var matchEnd = matchStart >= 0 ? matchStart + matchLength : -1;
+        foreach (var seg in m.Segments)
+        {
+            var text = seg.Text;
+            if (string.IsNullOrEmpty(text)) continue;
+            var ck = seg.Color.HasValue ? RunColour.Explicit : RunColour.Channel;
+            var col = seg.Color.HasValue ? Theme.PackRgba(seg.Color.Value | 0xFF) : 0u;
+            var segEnd = offset + text.Length;
+            if (matchStart >= 0 && matchLength > 0 && matchStart < segEnd && matchEnd > offset)
+            {
+                var a = Math.Max(matchStart, offset) - offset;
+                var b = Math.Min(matchEnd, segEnd) - offset;
+                if (a > 0) AddPiece(text.Substring(0, a), FontRole.Regular, ck, col, seg.Link, false, false);
+                AddPiece(text.Substring(a, b - a), FontRole.Regular, ck, col, seg.Link, true, false);
+                if (b < text.Length) AddPiece(text.Substring(b), FontRole.Regular, ck, col, seg.Link, false, false);
+            }
+            else
+            {
+                AddPiece(text, FontRole.Regular, ck, col, seg.Link, false, false);
+            }
+            offset = segEnd;
+        }
+
+        lineStarts.Add(runs.Count);
+        var layout = new MessageLayout
+        {
+            Message = m,
+            Runs = runs.ToArray(),
+            LineStart = lineStarts.ToArray(),
+            LineCount = lineStarts.Count - 1,
+            Header = header,
+            Tag = tag,
+            LongDate = longDate,
+            Mention = mention,
+        };
+        return layout;
+    }
+
+    public static string FormatTime(DateTimeOffset utc, in LayoutStyle style, bool longDate)
+    {
+        var local = utc.ToLocalTime();
+        var fmt = style.H24 ? (style.Seconds ? "HH:mm:ss" : "HH:mm") : (style.Seconds ? "h:mm:ss tt" : "h:mm tt");
+        if (longDate) fmt = "yyyy-MM-dd " + fmt;
+        return local.ToString(fmt, CultureInfo.InvariantCulture);
+    }
+
+    // ---------------------------------------------------------------- wrapping
+
+    private void NewLine()
+    {
+        lineStarts.Add(runs.Count);
+        x = indent;
+    }
+
+    private void AddPiece(string text, FontRole font, RunColour ck, uint col, LinkInfo? link, bool match, bool noBreak)
+    {
+        var n = text.Length;
+        var i = 0;
+        var runStart = 0;
+        var runX = x;
+
+        void Flush(int end)
+        {
+            if (end > runStart)
+            {
+                runs.Add(new Run
+                {
+                    Text = runStart == 0 && end == n ? text : text.Substring(runStart, end - runStart),
+                    X = runX, W = x - runX, Colour = col, ColourKind = ck, Font = font, Link = link, Match = match,
+                });
+            }
+            runStart = end;
+        }
+
+        while (i < n)
+        {
+            var c = text[i];
+            if (c == '\n' || c == '\r')
+            {
+                Flush(i);
+                NewLine();
+                i++;
+                if (c == '\r' && i < n && text[i] == '\n') i++;
+                runStart = i;
+                runX = x;
+                continue;
+            }
+
+            // token = word + its trailing spaces (the whole piece when noBreak)
+            int wordEnd, j;
+            if (noBreak)
+            {
+                wordEnd = n;
+                while (wordEnd > i && text[wordEnd - 1] == ' ') wordEnd--;
+                if (wordEnd == i) wordEnd = n;
+                j = n;
+            }
+            else
+            {
+                j = i;
+                while (j < n && text[j] != ' ' && text[j] != '\n' && text[j] != '\r') j++;
+                wordEnd = j;
+                while (j < n && text[j] == ' ') j++;
+            }
+
+            var wWord = Measure(text.AsSpan(i, wordEnd - i), font);
+            if (x + wWord > width && x > indent + 0.5f)
+            {
+                Flush(i);
+                NewLine();
+                runX = x;
+            }
+
+            if (x + wWord > width)
+            {
+                // longer than a whole line: split by characters
+                var k = i;
+                while (k < wordEnd)
+                {
+                    var avail = width - x;
+                    var acc = 0f;
+                    var fit = 0;
+                    while (k + fit < wordEnd)
+                    {
+                        var step = char.IsHighSurrogate(text[k + fit]) && k + fit + 1 < wordEnd ? 2 : 1;
+                        var adv = Measure(text.AsSpan(k + fit, step), font);
+                        if (acc + adv > avail && (fit > 0 || x > indent + 0.5f)) break;
+                        acc += adv;
+                        fit += step;
+                    }
+                    if (fit == 0)
+                    {
+                        Flush(k);
+                        NewLine();
+                        runX = x;
+                        continue;
+                    }
+                    x += acc;
+                    k += fit;
+                    if (k < wordEnd)
+                    {
+                        Flush(k);
+                        NewLine();
+                        runX = x;
+                    }
+                }
+                if (j > wordEnd) x += Measure(text.AsSpan(wordEnd, j - wordEnd), font);
+                i = j;
+                continue;
+            }
+
+            x += j > wordEnd ? Measure(text.AsSpan(i, j - i), font) : wWord;
+            i = j;
+        }
+        Flush(n);
+    }
+
+    private float Measure(string s, FontRole role) => Measure(s.AsSpan(), role);
+
+    private float Measure(ReadOnlySpan<char> s, FontRole role)
+    {
+        if (s.IsEmpty) return 0;
+        var font = fonts.Font(role);
+        var size = fonts.Size(role);
+        if (font.IsNull) return ImGui.CalcTextSize(new ImU8String(s)).X;
+        return ImGui.CalcTextSizeA(font, size, float.MaxValue, 0, new ImU8String(s), out _).X;
+    }
+}
+
+/// <summary>
+/// Layout cache for the live feed: per message Id, invalidated as a whole only when the width (rounded to 8 px), the
+/// font generation or the display settings change. Each entry also remembers header/tag so grouping changes rebuild
+/// it. When it grows past twice the store capacity, only the least recently used entries are dropped (never all at
+/// once: that would re-layout a whole feed in one frame). Lines keep their own references, so a dropped entry that is
+/// still on screen keeps drawing; it is only measured again if it is needed again.
+/// </summary>
+internal sealed class LayoutCache
+{
+    private readonly Dictionary<long, MessageLayout> map = new();
+    private readonly List<long> dropScratch = new();
+    private readonly LineLayout builder = new();
+    private int key = int.MinValue;
+    private long uses;
+
+    public int Count => map.Count;
+
+    /// <summary>Call once per frame before Get. Returns true when everything was dropped (caller re-builds lines).</summary>
+    public bool Validate(int newKey, int capacity)
+    {
+        if (newKey == key)
+        {
+            if (map.Count > Math.Max(1000, capacity * 2)) Prune(Math.Max(500, capacity));
+            return false;
+        }
+        key = newKey;
+        map.Clear();
+        return true;
+    }
+
+    /// <summary>Keeps the entries used by the last 'keep' lookups (at most 'keep' entries remain). O(entries), rare.</summary>
+    private void Prune(int keep)
+    {
+        var cutoff = uses - keep;
+        dropScratch.Clear();
+        foreach (var kv in map)
+            if (kv.Value.Stamp < cutoff) dropScratch.Add(kv.Key);
+        foreach (var id in dropScratch) map.Remove(id);
+        dropScratch.Clear();
+    }
+
+    public MessageLayout Get(ChatMessage m, bool header, bool tag, in LayoutStyle style, in FontSet fonts, float width)
+    {
+        uses++;
+        if (m.Id != 0 && map.TryGetValue(m.Id, out var l) && l.Header == header && l.Tag == tag && ReferenceEquals(l.Message, m))
+        {
+            l.Stamp = uses;
+            return l;
+        }
+        l = builder.Build(m, header, tag, false, style, fonts, width);
+        l.Stamp = uses;
+        if (m.Id != 0) map[m.Id] = l;
+        return l;
+    }
+
+    public MessageLayout BuildUncached(ChatMessage m, bool longDate, in LayoutStyle style, in FontSet fonts, float width, int matchStart, int matchLength) =>
+        builder.Build(m, true, true, longDate, style, fonts, width, matchStart, matchLength);
+
+    public void Clear() => map.Clear();
+}

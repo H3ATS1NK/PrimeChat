@@ -1,0 +1,66 @@
+// See docs/dev/DESIGN.md §6.4.
+using System;
+using Dalamud.Game.Gui.ContextMenu;
+using Dalamud.Game.Text.SeStringHandling;
+using PrimeChat.Core;
+
+namespace PrimeChat.Game;
+
+/// <summary>
+/// The one game-side way for the player to put an item link into PrimeChat's input (never sent until they press Enter):
+/// the inventory right-click entry "Link in chat (Prime Chat)", only with the InventoryLinkMenu setting on.
+/// 2026-12-06: the old watch on IChatGui.LastLinkedItemId is gone. Dalamud sets that value from a hook on
+/// InventoryItem.Copy, which the game calls for every item it copies (moving, sorting, loot, shops, hand-ins), so it put
+/// items into the input the player never chose. Nothing here reacts to hover or to the game's own chat input.
+/// </summary>
+internal sealed class ItemLinkOffers : IDisposable
+{
+    private readonly ChatHost host;
+    private bool subscribed;
+
+    public ItemLinkOffers(ChatHost host) => this.host = host;
+
+    public void Start()
+    {
+        if (subscribed) return;
+        Svc.ContextMenu.OnMenuOpened += OnMenuOpened;
+        subscribed = true;
+    }
+
+    public void Dispose()
+    {
+        if (!subscribed) return;
+        Svc.ContextMenu.OnMenuOpened -= OnMenuOpened;
+        subscribed = false;
+    }
+
+    private void OnMenuOpened(IMenuOpenedArgs args)
+    {
+        try
+        {
+            if (args.MenuType != ContextMenuType.Inventory) return;
+            if (!host.Settings.InventoryLinkMenu) return; // 2026-12-06: opt-in (accidental picks sent links)
+            if (args.Target is not MenuTargetInventory target || target.TargetItem is not { } item || item.IsEmpty) return;
+            var id = item.BaseItemId;
+            var hq = item.IsHq;
+            if (id == 0) return;
+            args.AddMenuItem(new MenuItem
+            {
+                Name = new SeStringBuilder().AddText("Link in chat (Prime Chat)").Build(),
+                OnClicked = _ => Offer(id, hq),
+            });
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "inventory context menu"); }
+    }
+
+    private void Offer(uint itemId, bool hq)
+    {
+        try
+        {
+            var ui = host.Ui;
+            if (ui == null) return;
+            ui.OfferItemLink(host.MakeItemLink(itemId, hq), ItemLinkSource.InventoryLinkInChat);
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "offer item link"); }
+    }
+}

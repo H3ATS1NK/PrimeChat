@@ -1,0 +1,499 @@
+// Channel picker, tell target, input text, input history, item-link chips. See docs/dev/DESIGN.md §7.5.
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Text;
+using Dalamud.Bindings.ImGui;
+using PrimeChat.Core;
+using PrimeShared;
+
+namespace PrimeChat.UI;
+
+/// <summary>
+/// The input box. HARD RULE: <see cref="TrySend"/> is one of the two callers of IChatHost.Send (the other is
+/// CompanionServer.HandleSend, for a line typed in the companion window and confirmed with Enter there), and it
+/// runs only when the player pressed Enter in this box. The text is validated by OutgoingBuilder (which refuses, never
+/// alters) and handed over as is; nothing is ever sent automatically, repeated or composed by PrimeChat.
+/// </summary>
+internal sealed class InputBar
+{
+    private const int MaxInputBytes = 2000; // the builder refuses > 500 bytes; the box allows more so nothing is silently cut
+
+    private static readonly SendChannel[] AllChannels = (SendChannel[])Enum.GetValues(typeof(SendChannel));
+
+    private readonly ChatUi ui;
+    private readonly List<PendingItemLink> pending = new();
+    private readonly ImGui.ImGuiInputTextCallbackPtrDelegate callback;
+    private InputHistory history;
+
+    private string text = "";
+    private string tellTarget = "";
+    private SendChannel channel = SendChannel.Say;
+    private string? tabId;
+
+    private bool focusRequested;
+    private bool active;
+    private string? pendingAppend;
+    private string? pendingReplace;
+    private int channelStep;
+    private int slashFrames;
+    private int gameKeyFrames;
+    private string hint = "";
+    private SendChannel hintChannel = (SendChannel)255;
+    private string hintTarget = "";
+
+    public InputBar(ChatUi ui)
+    {
+        this.ui = ui;
+        callback = OnCallback;
+        history = new InputHistory(ui.Host.Settings.InputHistorySize);
+    }
+
+    /// <summary>True while the text field has keyboard focus.</summary>
+    public bool Active => active;
+
+    public SendChannel Channel => channel;
+
+    // ------------------------------------------------------------------ requests (draw thread)
+
+    public void RequestFocus(string? prefill = null)
+    {
+        focusRequested = true;
+        if (!string.IsNullOrEmpty(prefill)) SetTextIfEmpty(prefill);
+    }
+
+    /// <summary>
+    /// '/' was typed while no text field was active: focus the input and make sure it starts with '/'. Whether ImGui
+    /// delivers the typed '/' to the newly focused box depends on timing, so the '/' is only added if the box is still
+    /// empty once it is active (never doubled).
+    /// </summary>
+    public void RequestSlash()
+    {
+        focusRequested = true;
+        slashFrames = 3;
+    }
+
+    /// <summary>
+    /// The game's own "open chat" key (Enter, '/', the pad's chat button) was redirected here while the native chat is
+    /// hidden. Focus the input; if the key was '/', behave like <see cref="RequestSlash"/> (checked for a few frames).
+    /// </summary>
+    public void RequestFocusFromGame()
+    {
+        focusRequested = true;
+        gameKeyFrames = 4;
+    }
+
+    /// <summary>Switch to a tell to target and focus the input. Nothing is sent.</summary>
+    public void StartTell(string target) => SetChannel(SendChannel.Tell, target, true);
+
+    public void SetChannel(SendChannel c, string? target, bool focus)
+    {
+        channel = c;
+        if (target != null) tellTarget = target;
+        RememberChannel();
+        if (focus) focusRequested = true;
+    }
+
+    /// <summary>Puts an item token at the end of the text (with spaces around it) and remembers the link for Enter.</summary>
+    public void InsertItemLink(PendingItemLink link, ItemLinkSource source)
+    {
+        if (link == null || !ItemLinkPolicy.Allowed(source)) return; // only an explicit "Link in chat" (DESIGN §6.4)
+        if (!pending.Exists(p => p.Token == link.Token)) pending.Add(link);
+        var current = text;
+        var sep = current.Length == 0 || current.EndsWith(' ') ? "" : " ";
+        Append(sep + link.Token + " ");
+        focusRequested = true;
+        if (current.Trim().Length > 0) ui.SetStatus("Item link added to the end of your line. Nothing is sent until you press Enter.", StatusKind.Info);
+    }
+
+    /// <summary>Tab switched: load that tab's last channel and tell target.</summary>
+    public void LoadTab(TabDefinition tab)
+    {
+        if (tab.Id == tabId) return;
+        tabId = tab.Id;
+        channel = tab.LastSendChannel;
+        tellTarget = tab.LastTellTarget ?? tab.TellPartner ?? "";
+    }
+
+    public void CycleChannel(int dir)
+    {
+        var idx = Array.IndexOf(AllChannels, channel);
+        idx = (idx + dir + AllChannels.Length) % AllChannels.Length;
+        channel = AllChannels[idx];
+        RememberChannel();
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    /// <summary>Height the bar needs (chips row + input row).</summary>
+    public float Height => (pending.Count > 0 ? ChatWindow.SmallRowHeight() + ImGui.GetStyle().ItemSpacing.Y : 0) + ImGui.GetFrameHeightWithSpacing();
+
+    public void Draw()
+    {
+        if (history.Capacity != Math.Max(1, ui.Host.Settings.InputHistorySize))
+        {
+            var old = history.Snapshot();
+            history = new InputHistory(ui.Host.Settings.InputHistorySize);
+            foreach (var l in old) history.Add(l);
+        }
+
+        if (pending.Count > 0) DrawChips();
+
+        DrawChannelPicker();
+        ImGui.SameLine();
+        if (channel == SendChannel.Tell)
+        {
+            DrawTellTarget();
+            ImGui.SameLine();
+        }
+
+        // byte counter on the right when getting close to the limit
+        var bytes = Encoding.UTF8.GetByteCount(text) + pending.Count * (OutgoingBuilder.ItemLinkByteCost - 8);
+        string? counter = null;
+        if (bytes > 380) counter = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + OutgoingBuilder.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var counterW = counter != null ? ImGui.CalcTextSize(counter).X + ImGui.GetStyle().ItemSpacing.X : 0;
+        ImGui.SetNextItemWidth(Math.Max(60f, ImGui.GetContentRegionAvail().X - counterW));
+
+        UpdateHint();
+        if (focusRequested)
+        {
+            focusRequested = false;
+            ImGui.SetKeyboardFocusHere();
+        }
+
+        var before = text;
+        var escPressed = active && (ImGui.IsKeyPressed(ImGuiKey.Escape, false) || ui.PadBackPressed); // Esc, or B on the pad
+        var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CallbackHistory | ImGuiInputTextFlags.CallbackEdit;
+        if (pendingAppend != null || pendingReplace != null) flags |= ImGuiInputTextFlags.CallbackAlways;
+
+        // the typed text in the channel's colour, like the game's input line ('/' commands stay plain)
+        var tint = !text.TrimStart().StartsWith('/') && text.Length > 0;
+        if (tint) ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)));
+        var enter = ImGui.InputTextWithHint("##pc_input", hint, ref text, MaxInputBytes, flags, callback);
+        if (tint) ImGui.PopStyleColor();
+        var nowActive = ImGui.IsItemActive();
+        if (!nowActive)
+        {
+            // not active: apply queued edits directly to our string (ImGui reads it on next activation)
+            if (pendingReplace != null) { text = pendingReplace; pendingReplace = null; }
+            if (pendingAppend != null) { text += pendingAppend; pendingAppend = null; }
+        }
+        if (escPressed && !nowActive)
+        {
+            // Esc leaves the input; ImGui would revert the text to what it was on activation: keep what was typed.
+            text = before;
+        }
+        active = nowActive;
+        if (gameKeyFrames > 0)
+        {
+            // The game's own chat key was redirected here: if that key was '/', start a command (same path as typing '/'
+            // while PrimeChat has the keyboard), so "/p omw" never goes out as plain text on the tab's channel.
+            if (ui.SlashTypedRecently())
+            {
+                gameKeyFrames = 0;
+                slashFrames = Math.Max(slashFrames, 3);
+            }
+            else
+            {
+                gameKeyFrames--;
+            }
+        }
+        if (slashFrames > 0)
+        {
+            if (nowActive)
+            {
+                if (text.Length == 0)
+                {
+                    pendingReplace = "/";
+                    ChatUi.DiagSlashPrefills++;
+                }
+                slashFrames = 0;
+            }
+            else
+            {
+                slashFrames--;
+            }
+        }
+
+        if (counter != null)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(bytes > OutgoingBuilder.MaxBytes ? Theme.Error : Theme.Muted, counter);
+        }
+
+        if (channelStep != 0)
+        {
+            CycleChannel(channelStep);
+            channelStep = 0;
+        }
+
+        if (enter)
+        {
+            // HARD RULE: only the Enter key sends. With gamepad navigation on, ImGui also "confirms" a text field on the
+            // pad's A / Y press; that must never send. The text stays in the box as typed.
+            if (ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter)) TrySend();
+            else if (text.Trim().Length > 0) ui.SetStatus("Not sent: press Enter on the keyboard to send. Your text is still in the box.", StatusKind.Info);
+        }
+    }
+
+    private void DrawChips()
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(Theme.Muted, "Links:");
+        for (var i = 0; i < pending.Count; i++)
+        {
+            ImGui.SameLine();
+            ImGui.PushID((nint)i);
+            var label = pending[i].Token + "  x";
+            if (PrimeTheme.SmallButton(label))
+            {
+                pending.RemoveAt(i);
+                ImGui.PopID();
+                ui.SetStatus("Link removed; the text stays as typed.", StatusKind.Info);
+                break;
+            }
+            PrimeTheme.Tooltip("Sent as a real item link when this exact text is in the line. Click to drop the link.");
+            ImGui.PopID();
+        }
+    }
+
+    private float widestLabel;
+    private float widestLabelFontSize = -1;
+
+    /// <summary>Width of the longest channel name at the current font size ("Novice Network", "Free Company"), cached.</summary>
+    private float WidestChannelLabel()
+    {
+        var fs = ImGui.GetFontSize();
+        if (fs != widestLabelFontSize)
+        {
+            widestLabelFontSize = fs;
+            widestLabel = 0;
+            foreach (var c in AllChannels) widestLabel = Math.Max(widestLabel, ImGui.CalcTextSize(SendChannels.Label(c)).X);
+        }
+        return widestLabel;
+    }
+
+    private void DrawChannelPicker()
+    {
+        var label = SendChannels.Label(channel);
+        var col = ui.Host.ChannelColour(SendChannels.ToChatChannel(channel));
+        ImGui.SetNextItemWidth(WidestChannelLabel() + ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2);
+        ImGui.PushStyleColor(ImGuiCol.Text, col);
+        var open = ImGui.BeginCombo("##pc_chan", label, ImGuiComboFlags.HeightLarge);
+        ImGui.PopStyleColor();
+        if (!open) PrimeTheme.Tooltip("Channel for lines that don't start with /\nCtrl+Up / Ctrl+Down in the input box switches it.");
+        if (!open) return;
+        try
+        {
+            foreach (var c in AllChannels)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(c)));
+                var selected = c == channel;
+                if (ImGui.Selectable(SendChannels.Label(c), selected))
+                {
+                    channel = c;
+                    RememberChannel();
+                    focusRequested = c != SendChannel.Tell || tellTarget.Length > 0;
+                }
+                ImGui.PopStyleColor();
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+        }
+        finally
+        {
+            ImGui.EndCombo();
+        }
+    }
+
+    private void DrawTellTarget()
+    {
+        ImGui.SetNextItemWidth(ImGui.CalcTextSize("Firstname Lastname@World").X * 0.9f);
+        if (ImGui.InputTextWithHint("##pc_tell", "First Last@World", ref tellTarget, 64, ImGuiInputTextFlags.EnterReturnsTrue))
+            focusRequested = true;
+        if (ImGui.IsItemDeactivatedAfterEdit()) RememberChannel();
+        PrimeTheme.Tooltip("Who the tell goes to: First Last, or First Last@World for other worlds. Ctrl+R: reply to the last tell.");
+        ImGui.SameLine(0, 2f * Theme.Scale);
+        if (ImGui.ArrowButton("##pc_tellpick", ImGuiDir.Down)) ImGui.OpenPopup("##pc_tellpop");
+        PrimeTheme.Tooltip("Recent tell partners (newest first)");
+        if (ImGui.BeginPopup("##pc_tellpop"))
+        {
+            try
+            {
+                var any = false;
+                foreach (var partner in ui.RecentTellPartners())
+                {
+                    any = true;
+                    if (ImGui.Selectable(partner))
+                    {
+                        tellTarget = partner;
+                        RememberChannel();
+                        focusRequested = true;
+                    }
+                }
+                if (!any) ImGui.TextColored(Theme.Muted, "No tells yet.");
+            }
+            finally
+            {
+                ImGui.EndPopup();
+            }
+        }
+    }
+
+    private void UpdateHint()
+    {
+        if (hintChannel == channel && (channel != SendChannel.Tell || hintTarget == tellTarget)) return;
+        hintChannel = channel;
+        hintTarget = tellTarget;
+        var name = channel == SendChannel.Tell
+            ? (tellTarget.Length > 0 ? "Tell " + tellTarget : "Tell (enter a name first)")
+            : SendChannels.Label(channel);
+        hint = name + " - Enter to send, Esc to leave";
+    }
+
+    // ------------------------------------------------------------------ sending (Enter only)
+
+    private void TrySend()
+    {
+        var typed = text;
+        if (typed.Trim().Length == 0) return; // Enter on an empty box just leaves it (like the game's chat)
+        // Like the game's chat, a successful send leaves the box (so WASD moves the character again); staying in the box
+        // is an opt-in setting. A refused line keeps the cursor in the box so it can be fixed.
+        focusRequested = true;
+
+        var isCommand = typed.TrimStart().StartsWith('/');
+        // 2026-12-06 tell world: the game wants "First Last@World" on every typed tell, own world included. Prepare is
+        // shared with the companion window, so both inputs turn a typed line into the same OutgoingLine.
+        var host = ui.Host;
+        var line = OutgoingBuilder.Prepare(typed, channel, tellTarget, pending, host.KnownWorld, host.LocalWorldName);
+        if (!line.Ok)
+        {
+            ui.SetStatus(RejectText(line.Reject), StatusKind.Warning);
+            return;
+        }
+
+        var result = ui.Host.Send(line); // one of two callers of IChatHost.Send (the other: CompanionServer, DESIGN §10)
+        if (result.Ok)
+        {
+            history.Add(typed.Trim());
+            history.ResetCursor();
+            text = "";
+            pendingAppend = null;
+            pendingReplace = null;
+            pending.Clear();
+            if (!isCommand) RememberChannel();
+            ui.SetStatus("", StatusKind.Info);
+            focusRequested = ui.Host.Settings.StayInInputAfterSend;
+            return;
+        }
+        ui.SetStatus(StatusText(result), result.Status == Contracts.SendStatus.Refused ? StatusKind.Error : StatusKind.Warning);
+    }
+
+    private static string RejectText(SendRejectReason r) => r switch
+    {
+        SendRejectReason.Empty => "Nothing to send.",
+        SendRejectReason.TooLong => "Too long: the game allows 500 bytes per line (an item link counts about 80). Nothing was cut or sent.",
+        SendRejectReason.InvalidCharacters => "Line breaks and control characters can't be sent. Nothing was sent.",
+        SendRejectReason.NoTellTarget => "Who should the tell go to? Enter First Last (or First Last@World) next to the channel.",
+        _ => "Not sent.",
+    };
+
+    private static string StatusText(Contracts.SendResult r)
+    {
+        if (!string.IsNullOrEmpty(r.Message)) return r.Message;
+        return r.Status switch
+        {
+            Contracts.SendStatus.RateLimited => "Slow down: at most 5 lines in 3 seconds. Your text is still in the box.",
+            Contracts.SendStatus.NotLoggedIn => "Not logged in. Your text is still in the box.",
+            Contracts.SendStatus.Rejected => RejectText(r.Reason),
+            _ => "The game refused this line. Nothing was sent.",
+        };
+    }
+
+    private void RememberChannel()
+    {
+        var tab = ui.CurrentTab;
+        if (tab == null) return;
+        var target = tellTarget.Trim();
+        var newTarget = target.Length > 0 ? target : tab.LastTellTarget;
+        if (tab.LastSendChannel == channel && tab.LastTellTarget == newTarget) return;
+        tab.LastSendChannel = channel;
+        tab.LastTellTarget = newTarget;
+        ui.Changed(false, layout: false);
+    }
+
+    // ------------------------------------------------------------------ text edits
+
+    private void SetTextIfEmpty(string s)
+    {
+        if (active) { if (text.Length == 0) pendingReplace = s; }
+        else if (text.Length == 0) text = s;
+    }
+
+    private void Append(string s)
+    {
+        if (active) pendingAppend = (pendingAppend ?? "") + s;
+        else text += s;
+    }
+
+    private int OnCallback(ImGuiInputTextCallbackDataPtr data)
+    {
+        try
+        {
+            switch (data.EventFlag)
+            {
+                case ImGuiInputTextFlags.CallbackHistory:
+                {
+                    if (ImGui.GetIO().KeyCtrl)
+                    {
+                        channelStep = data.EventKey == ImGuiKey.UpArrow ? -1 : 1;
+                        break;
+                    }
+                    var next = data.EventKey == ImGuiKey.UpArrow
+                        ? history.Older(Encoding.UTF8.GetString(data.BufTextSpan))
+                        : history.Newer();
+                    if (next != null) Replace(data, next);
+                    break;
+                }
+                case ImGuiInputTextFlags.CallbackEdit:
+                    history.ResetCursor();
+                    break;
+                case ImGuiInputTextFlags.CallbackAlways:
+                    if (pendingReplace != null)
+                    {
+                        if (data.BufTextLen == 0) Replace(data, pendingReplace);
+                        pendingReplace = null;
+                    }
+                    if (pendingAppend != null)
+                    {
+                        var add = pendingAppend;
+                        pendingAppend = null;
+                        if (Encoding.UTF8.GetByteCount(add) + data.BufTextLen < data.BufSize - 1)
+                        {
+                            data.InsertChars(data.BufTextLen, add);
+                            MoveCursorToEnd(data);
+                        }
+                    }
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            ui.ReportError(ex, "input callback");
+        }
+        return 0;
+    }
+
+    private static void Replace(ImGuiInputTextCallbackDataPtr data, string s)
+    {
+        data.DeleteChars(0, data.BufTextLen);
+        data.InsertChars(0, s);
+        MoveCursorToEnd(data);
+    }
+
+    private static void MoveCursorToEnd(ImGuiInputTextCallbackDataPtr data)
+    {
+        data.CursorPos = data.BufTextLen;
+        data.SelectionStart = data.BufTextLen;
+        data.SelectionEnd = data.BufTextLen;
+    }
+}

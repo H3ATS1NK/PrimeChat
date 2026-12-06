@@ -1,0 +1,237 @@
+// for the type; the values are edited by C (settings window) and persisted by B (Configuration).
+// Pure. Persisted with Newtonsoft (Dalamud plugin config): public get/set properties, no constructors with args.
+// Adding a property: give it a safe default (old configs load with it missing). See docs/dev/DESIGN.md §4.10.
+using System;
+using System.Collections.Generic;
+using System.Runtime.Serialization;
+
+namespace PrimeChat.Core;
+
+public enum FontChoice : byte
+{
+    /// <summary>Dalamud's default font (Noto Sans) + game symbols; bold = Noto Sans CJK Medium.</summary>
+    DalamudDefault = 0,
+    /// <summary>The game's Axis font (looks like the native chat); bold = synthetic bold.</summary>
+    GameAxis = 1,
+}
+
+public sealed class ChatSettings
+{
+    // ---- appearance ----
+    public FontChoice Font { get; set; } = FontChoice.DalamudDefault;
+    /// <summary>Font size in pixels before global scale. Clamped 12..40 by the UI.</summary>
+    public float FontSizePx { get; set; } = 18f;
+    public bool ShowTimestamps { get; set; } = true;
+    public bool Use24HourClock { get; set; } = true;
+    public bool ShowSeconds { get; set; }
+    public bool BoldSenders { get; set; } = true;
+    public bool GroupConsecutive { get; set; } = true;
+    public int GroupWindowSeconds { get; set; } = 180;
+    public bool DayDividers { get; set; } = true;
+    /// <summary>Window background opacity 0.2..1.</summary>
+    public float WindowOpacity { get; set; } = 0.9f;
+    public bool DimWhenIdle { get; set; }
+    public int IdleSeconds { get; set; } = 20;
+    /// <summary>Opacity multiplier while idle (no hover, no focus, no new message for IdleSeconds).</summary>
+    public float IdleOpacity { get; set; } = 0.35f;
+    /// <summary>Use the colours from the game's Log Window settings when the player has not overridden a channel.</summary>
+    public bool UseGameColours { get; set; } = true;
+    /// <summary>Per-channel colour overrides, 0xRRGGBBAA.</summary>
+    public Dictionary<ChatChannel, uint> ColourOverrides { get; set; } = new();
+
+    // ---- spam ----
+    public Dictionary<SpamCategory, SpamMode> Spam { get; set; } = new()
+    {
+        [SpamCategory.Loot] = SpamMode.Fold,
+        [SpamCategory.LootRolls] = SpamMode.Fold,
+        [SpamCategory.Combat] = SpamMode.Hide,
+        [SpamCategory.Crafting] = SpamMode.Fold,
+        [SpamCategory.Gathering] = SpamMode.Fold,
+        [SpamCategory.Progress] = SpamMode.Show,
+        [SpamCategory.Emotes] = SpamMode.Show,
+        [SpamCategory.Npc] = SpamMode.Show,
+        [SpamCategory.LoginLogout] = SpamMode.Fold,
+        [SpamCategory.Recruitment] = SpamMode.Hide,
+    };
+    /// <summary>SystemMessage lines containing one of these (case-insensitive) count as Loot (English client wording; editable).</summary>
+    public List<string> LootKeywords { get; set; } = new() { "You obtain", " obtains " };
+    public int FoldMinRun { get; set; } = 2;
+
+    // ---- tabs ----
+    public List<TabDefinition> Tabs { get; set; } = new();
+    public bool AutoTellTabs { get; set; } = true;
+    public int MaxTellTabs { get; set; } = 8;
+
+    // ---- behaviour ----
+    public int MaxMessagesInMemory { get; set; } = 5000;
+    /// <summary>
+    /// Hide the game's chat log while PrimeChat is open (always restored on close/unload). On by default since config
+    /// version 2 (<see cref="ConfigMigration"/> switches it on once for older configs; turning it off afterwards sticks).
+    /// </summary>
+    public bool HideNativeChat { get; set; } = true;
+    /// <summary>When the native chat is hidden, the game's "open chat" (Enter, '/', controller chat key) focuses PrimeChat's input instead.</summary>
+    public bool RedirectGameChatKey { get; set; } = true;
+    /// <summary>2026-12-06: the inventory right-click entry "Link in chat (Prime Chat)". Off by default: picked by accident (controller), it
+    /// appended an item link to whatever the player was typing, and Enter sent it.</summary>
+    public bool InventoryLinkMenu { get; set; }
+    /// <summary>Optional extra focus key (Windows virtual-key code, 0 = none) with modifiers.</summary>
+    public int FocusKey { get; set; }
+    public bool FocusKeyCtrl { get; set; }
+    public bool FocusKeyShift { get; set; }
+    public bool FocusKeyAlt { get; set; }
+    public int InputHistorySize { get; set; } = 100;
+    /// <summary>Keep the cursor in the input after a line was sent (off: leave the box like the game's chat does).</summary>
+    public bool StayInInputAfterSend { get; set; }
+    /// <summary>The chat window was open when the game/plugin last stopped: it opens again at load.</summary>
+    public bool WindowOpen { get; set; } = true;
+    /// <summary>Leave controller mode automatically when combat starts.</summary>
+    public bool PadModeExitOnCombat { get; set; } = true;
+    /// <summary>Mentions of the local player's first name are highlighted.</summary>
+    public bool HighlightMyName { get; set; } = true;
+    /// <summary>Also highlight mentions of the local player's last name.</summary>
+    public bool HighlightLastName { get; set; }
+    /// <summary>More words that count as a mention (nicknames, an FC tag...): whole word, case-insensitive.</summary>
+    public List<string> HighlightKeywords { get; set; } = new();
+    /// <summary>Play a game sound effect (&lt;se.N&gt;, 1-16) when a line mentions you. Off by default.</summary>
+    public bool MentionSound { get; set; }
+    public int MentionSoundId { get; set; } = 2;
+    /// <summary>Show a steady "Tell from X" notice in the status line until the tell has been seen.</summary>
+    public bool TellNotice { get; set; } = true;
+    /// <summary>Play a game sound effect (&lt;se.N&gt;, 1-16) when a tell arrives. Off by default.</summary>
+    public bool TellSound { get; set; }
+    public int TellSoundId { get; set; } = 1;
+
+    // ---- look ----
+    /// <summary>Dim the window whenever the mouse is not over it (new messages do not wake it up).</summary>
+    public bool DimWhenNotHovered { get; set; }
+    /// <summary>Tighter padding and line gap (the game's dense chat look).</summary>
+    public bool CompactMode { get; set; }
+    /// <summary>Emote lines are drawn a little dimmer so conversation stands out.</summary>
+    public bool DimEmotes { get; set; } = true;
+    /// <summary>No title bar (like the game's chat); search, controller and settings move to the tab row.</summary>
+    public bool HideTitleBar { get; set; }
+    /// <summary>The game's own font (Axis) for the tab row, its menus and the headings in PrimeChat's windows. The chat text uses <see cref="Font"/>.</summary>
+    public bool GameFontForUi { get; set; } = true;
+
+    // ---- companion window (a separate desktop app; see docs/dev/DESIGN.md §10) ----
+    /// <summary>Lets the PrimeChat Companion app connect (a private named pipe for this Windows user). Off by default.</summary>
+    public bool CompanionEnabled { get; set; }
+
+    // ---- pop out (own OS window; needs Dalamud's multi-monitor windows) ----
+    /// <summary>The chat window has its own OS window outside the game (needs Dalamud's multi-monitor windows).</summary>
+    public bool PoppedOut { get; set; }
+    /// <summary>Last position and size while popped out (desktop coordinates, so the monitor is part of it). Width 0 = unknown.</summary>
+    public float PopOutX { get; set; }
+    public float PopOutY { get; set; }
+    public float PopOutW { get; set; }
+    public float PopOutH { get; set; }
+    /// <summary>Last position and size inside the game window. Width 0 = unknown.</summary>
+    public float InGameX { get; set; }
+    public float InGameY { get; set; }
+    public float InGameW { get; set; }
+    public float InGameH { get; set; }
+
+    // ---- history ----
+    public bool HistoryEnabled { get; set; } = true;
+    public int HistoryRetentionDays { get; set; } = 60;
+    public int HistoryMaxTotalMb { get; set; } = 256;
+    public int HistoryMaxFileMb { get; set; } = 4;
+    public HashSet<ChatChannel> HistoryExcludedChannels { get; set; } = new()
+    {
+        ChatChannel.Damage, ChatChannel.Miss, ChatChannel.Action, ChatChannel.Item, ChatChannel.Healing,
+        ChatChannel.GainBuff, ChatChannel.GainDebuff, ChatChannel.LoseBuff, ChatChannel.LoseDebuff,
+    };
+    /// <summary>How many stored messages are put back in the feed at startup.</summary>
+    public int RestoreOnStart { get; set; } = 1000;
+
+    /// <summary>Builds the RowBuilder options for a tab (pure helper so UI and tests agree). Never throws.</summary>
+    public DisplayOptions ToDisplayOptions(TabDefinition tab, TimeZoneInfo tz) => new()
+    {
+        GroupConsecutive = GroupConsecutive,
+        GroupWindow = TimeSpan.FromSeconds(Math.Clamp(GroupWindowSeconds, 0, 3600)),
+        Spam = Spam ?? new Dictionary<SpamCategory, SpamMode>(),
+        ApplySpam = tab?.FoldSpam ?? true,
+        LootKeywords = LootKeywords ?? new List<string>(),
+        FoldMinRun = Math.Max(2, FoldMinRun),
+        DayDividers = DayDividers,
+        TimeZone = tz ?? TimeZoneInfo.Utc,
+    };
+
+    /// <summary>History options for the store (B passes the folder).</summary>
+    public HistoryOptions ToHistoryOptions(string directory) => new()
+    {
+        Directory = directory ?? "",
+        Enabled = HistoryEnabled,
+        RetentionDays = Math.Max(0, HistoryRetentionDays),
+        MaxTotalBytes = Math.Clamp(HistoryMaxTotalMb, 8, 4096) * 1024L * 1024L,
+        MaxFileBytes = Math.Clamp(HistoryMaxFileMb, 1, 64) * 1024L * 1024L,
+        ExcludedChannels = HistoryExcludedChannels != null ? new HashSet<ChatChannel>(HistoryExcludedChannels) : new HashSet<ChatChannel>(),
+    };
+
+    /// <summary>The spam mode of a category (Show when missing).</summary>
+    public SpamMode SpamModeOf(SpamCategory c) => Spam != null && Spam.TryGetValue(c, out var m) ? m : SpamMode.Show;
+
+    /// <summary>
+    /// Newtonsoft (Dalamud's config loader) fills existing collections instead of replacing them, which would add the
+    /// saved values on top of these defaults on every load (loot keywords duplicated each load, excluded channels
+    /// that can never be removed). Clearing the default-filled lists/sets first makes the saved values replace them.
+    /// Dictionaries need nothing (saved keys overwrite).
+    /// </summary>
+    [OnDeserializing]
+    internal void OnDeserializingClearDefaults(StreamingContext context)
+    {
+        LootKeywords?.Clear();
+        HistoryExcludedChannels?.Clear();
+    }
+
+    /// <summary>Repairs nulls a hand-edited config may contain.</summary>
+    [OnDeserialized]
+    internal void OnDeserializedRepair(StreamingContext context)
+    {
+        ColourOverrides ??= new();
+        Spam ??= new();
+        LootKeywords ??= new();
+        Tabs ??= new();
+        HistoryExcludedChannels ??= new();
+        HighlightKeywords ??= new();
+        Tabs.RemoveAll(t => t == null);
+    }
+}
+
+/// <summary>
+/// One-time changes to old configs. Pure (the bridge's Configuration calls it after loading; the tests call it
+/// directly). Each step runs once, when the stored version is below it; the player's later choices are kept.
+/// </summary>
+public static class ConfigMigration
+{
+    /// <summary>The config version this build writes.</summary>
+    public const int CurrentVersion = 3;
+
+    /// <summary>Applies every step newer than version and raises version to CurrentVersion. True when anything ran.</summary>
+    public static bool Apply(ref int version, ChatSettings? s)
+    {
+        if (s == null || version >= CurrentVersion) return false;
+        if (version < 2)
+        {
+            // v2: hiding the game's own chat window is the default (PrimeChat replaces it).
+            s.HideNativeChat = true;
+        }
+        if (version < 3)
+        {
+            // v3 (2026-12-06): until now Dalamud's controller B / Circle closed a focused PrimeChat window and that was saved
+            // as the player's choice, so the chat stayed gone after every reload. Open it once; closes now only count when
+            // the player chose them (CloseGate).
+            s.WindowOpen = true;
+        }
+        version = CurrentVersion;
+        return true;
+    }
+}
+
+/// <summary>Colour helpers shared by B and C. Core colours are 0xRRGGBBAA.</summary>
+public static class Rgba
+{
+    public static uint FromBytes(byte r, byte g, byte b, byte a = 255) => (uint)(r << 24 | g << 16 | b << 8 | a);
+    public static (float R, float G, float B, float A) ToFloats(uint rgba) =>
+        (((rgba >> 24) & 0xFF) / 255f, ((rgba >> 16) & 0xFF) / 255f, ((rgba >> 8) & 0xFF) / 255f, (rgba & 0xFF) / 255f);
+}

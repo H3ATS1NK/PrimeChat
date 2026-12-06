@@ -1,0 +1,569 @@
+// See docs/dev/DESIGN.md §5 and §6.
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using PrimeChat.Contracts;
+using PrimeChat.Core;
+
+namespace PrimeChat.Game;
+
+/// <summary>
+/// Facade the UI talks to (IChatHost) and the owner of the game-side services: ChatCapture, ChatSender, LinkActions,
+/// ItemInfoService, NativeChatHider, FontService, ColourService, InputFocus, HistoryWriter, ItemLinkOffers.
+/// Every entry point catches and logs (no chat content in logs); nothing throws into the game, the draw or the chat
+/// handler. Game state is only touched on the main thread (Framework.Update and the UI draw).
+/// </summary>
+public sealed unsafe class ChatHost : IChatHost, IDisposable
+{
+    private readonly Configuration config;
+    private readonly string historyDirectory;
+    private readonly ChatCapture capture;
+    private readonly ChatSender sender = new();
+    private readonly ItemInfoService items = new();
+    private readonly LinkActions links;
+    private readonly NativeChatHider hider = new();
+    private readonly FontService fonts;
+    private readonly ColourService colours = new();
+    private readonly InputFocus focus = new();
+    private readonly HistoryWriter history;
+    private readonly UpdateProfile prof = new(); // diag: the first minute of OnUpdate, part by part
+    internal UpdateProfile Profile => prof;
+    private readonly ItemLinkOffers offers;
+    private readonly HideDiag diag = new();
+    private readonly CompanionServer companion = new();
+    private long companionAppCheckedAt;
+    private bool companionAppFound;
+
+    internal CompanionServer Companion => companion;
+    private DesktopWindowHost? desktop;
+    /// <summary>The desktop window (an OS window inside the plugin). Framework thread.</summary>
+    internal DesktopWindowHost Desktop => desktop ??= new DesktopWindowHost(Store);
+    public bool DesktopWindowOpen => desktop?.IsOpen == true;
+    public void ToggleDesktopWindow(string? tabId) => Desktop.Toggle(tabId);
+
+    // ================= IChatHost: companion window =================
+
+    public bool CompanionConnected => companion.Connected;
+
+    public bool CompanionAppFound
+    {
+        get
+        {
+            // a small file read: at most every 2 s (the settings page asks every frame)
+            var now = Environment.TickCount64;
+            if (now - companionAppCheckedAt > 2000)
+            {
+                companionAppCheckedAt = now;
+                companionAppFound = CompanionServer.FindApp() != null;
+            }
+            return companionAppFound;
+        }
+    }
+
+    public bool OpenCompanion()
+    {
+        try { return companion.OpenApp(); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "open companion"); return false; }
+    }
+    private const long SaveDelayMs = 1000;
+    /// <summary>After the game shows its UI again (cutscene, group pose, "hide UI" end), keep the native chat hidden this long
+    /// while PrimeChat's window comes back, so it does not flash for a frame.</summary>
+    private const long UiReturnGraceMs = 750;
+    private long gameUiHiddenAt = long.MinValue / 2;
+    private const long SoundGapMs = 1500;
+    private long lastSoundAt = long.MinValue / 2;
+    private MentionMatcher mentions = MentionMatcher.None;
+    private string mentionsFor = "\0";
+    private long saveDueAt; // 0 = nothing pending; saved on the framework thread so the UI never edits mid-serialise
+    private readonly List<TabDefinition> createdTabs = new();
+
+    private bool started;
+    private bool disposed;
+    private bool historyOptionsDirty;
+    private long frame;
+
+    // identity cache (refreshed each tick; local only, never logged or sent)
+    private string localName = "";
+    private string localWorldName = "";
+    private uint localWorldId;
+    private bool loggedIn;
+
+    public ChatHost(Configuration config, ChatStore store, IHistoryStore history, string historyDirectory)
+    {
+        this.config = config;
+        this.historyDirectory = historyDirectory;
+        Store = store;
+        this.history = new HistoryWriter(history, o => new JsonlHistoryStore(o));
+        capture = new ChatCapture(this);
+        links = new LinkActions(items);
+        fonts = new FontService(config.Settings);
+        offers = new ItemLinkOffers(this);
+        store.SetSpamRules(config.Settings.Spam, config.Settings.LootKeywords);
+    }
+
+    /// <summary>The UI, attached by Plugin after construction (the UI needs the host first).</summary>
+    internal IChatUi? Ui { get; private set; }
+
+    /// <summary>Attach the UI and subscribe to game events. Called once by Plugin.</summary>
+    public void Start(IChatUi ui)
+    {
+        if (started) return;
+        started = true;
+        Ui = ui;
+        RefreshIdentity();
+        Svc.Framework.Update += OnUpdate;
+        Svc.ClientState.Login += OnLogin;
+        Svc.ClientState.Logout += OnLogout;
+        hider.Start();
+        colours.Start();
+        offers.Start();
+        capture.Start();
+        history.Start(Store, Math.Max(0, Settings.RestoreOnStart));
+    }
+
+    // ================= IChatHost: model =================
+
+    public ChatStore Store { get; }
+    public IHistoryStore History => history.Current;
+    public ChatSettings Settings => config.Settings;
+
+    public void DeleteAllHistory()
+    {
+        try { history.RequestDeleteAll(); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "delete history"); }
+    }
+
+    public bool HistoryDeletePending => history.DeletePending;
+
+    /// <summary>The startup restore from the history files is done (the companion's backlog waits for it).</summary>
+    internal bool HistoryRestored => history.RestoreDone;
+
+    /// <summary>Where the history files live (the companion searches them read-only).</summary>
+    internal string HistoryFolder => historyDirectory;
+
+    /// <summary>Capture (framework thread): queue a line for the history file (unless paused). Never blocks on file I/O.</summary>
+    internal void AppendHistory(ChatMessage msg)
+    {
+        if (!HistoryPaused) history.Append(msg);
+    }
+
+    public bool HistoryPaused { get; set; }
+
+    /// <summary>Capture (framework thread), after the line was stored: the optional tell / mention sound.</summary>
+    internal void OnCaptured(ChatMessage msg)
+    {
+        try { companion.OnCaptured(msg); } catch (Exception ex) { BridgeLog.Warn(ex, "companion: line"); }
+        try
+        {
+            var s = Settings;
+            if (!s.TellSound && !s.MentionSound) return;
+            var se = 0;
+            if (s.TellSound && msg.Channel == ChatChannel.TellIncoming && !msg.FromLocalPlayer) se = s.TellSoundId;
+            else if (s.MentionSound && Mentions().Matches(msg)) se = s.MentionSoundId;
+            if (se <= 0) return;
+            var now = Environment.TickCount64;
+            if (now - lastSoundAt < SoundGapMs) return; // a burst of tells plays one sound
+            lastSoundAt = now;
+            PlaySound(se);
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "chat sound"); }
+    }
+
+    private MentionMatcher Mentions()
+    {
+        var s = Settings;
+        var key = localName + "\u0001" + s.HighlightMyName + s.HighlightLastName + "\u0001" + string.Join("\u0001", s.HighlightKeywords ?? new List<string>());
+        if (key != mentionsFor)
+        {
+            mentionsFor = key;
+            mentions = MentionMatcher.For(localName, s.HighlightMyName, s.HighlightLastName, s.HighlightKeywords);
+        }
+        return mentions;
+    }
+
+    public void PreviewSound(int seId)
+    {
+        try { PlaySound(seId); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "sound preview"); }
+    }
+
+    /// <summary>The game's own chat sound effect &lt;se.N&gt; (1-16), the same sounds a macro can play. Game thread.</summary>
+    private static void PlaySound(int seId) => UIGlobals.PlayChatSoundEffect((uint)Math.Clamp(seId, 1, 16));
+
+    public void SettingsChanged(bool tabsChanged = false)
+    {
+        try
+        {
+            var s = Settings;
+            if (tabsChanged) Store.SetTabs(s.Tabs);
+            Store.SetSpamRules(s.Spam, s.LootKeywords);
+            Store.AutoTellTabs = s.AutoTellTabs;
+            Store.MaxTellTabs = Math.Max(0, s.MaxTellTabs);
+            fonts.Request(s);
+            historyOptionsDirty = true; // applied on the next framework tick
+            RequestSave();
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "settings changed"); }
+    }
+
+    // ================= identity =================
+
+    public bool IsLoggedIn => loggedIn;
+    public string LocalPlayerName => localName;
+    public string LocalWorldName => localWorldName;
+    public string? KnownWorld(string playerName) => capture.KnownWorld(playerName);
+
+    public int GameScreenMode
+    {
+        get
+        {
+            try { return Svc.GameConfig.TryGet(Dalamud.Game.Config.SystemConfigOption.ScreenMode, out uint v) ? (int)v : -1; }
+            catch { return -1; }
+        }
+    }
+    internal uint LocalWorldId => localWorldId;
+
+    private void RefreshIdentity()
+    {
+        try
+        {
+            loggedIn = Svc.ClientState.IsLoggedIn;
+            if (!loggedIn || !Svc.PlayerState.IsLoaded)
+            {
+                localName = "";
+                localWorldName = "";
+                localWorldId = 0;
+                return;
+            }
+            localName = Svc.PlayerState.CharacterName ?? "";
+            var wid = Svc.PlayerState.CurrentWorld.RowId;
+            if (wid != localWorldId)
+            {
+                localWorldId = wid;
+                localWorldName = wid == 0 ? "" : capture.WorldName(wid);
+            }
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "player identity"); }
+    }
+
+    // ================= sending (ONLY from the input box's Enter) =================
+
+    public SendResult Send(OutgoingLine line)
+    {
+        try { return sender.Send(line, frame); }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "send");
+            return new SendResult(SendStatus.Refused, SendRejectReason.None, "Something went wrong: not sent.");
+        }
+    }
+
+    // ================= links =================
+
+    public ItemTooltip? GetItemTooltip(uint itemId, bool hq) => items.GetItemTooltip(itemId, hq);
+    public string? GetRowName(LinkKind kind, uint rowId) => items.GetRowName(kind, rowId);
+    public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
+    public bool OpenMap(LinkInfo map) => links.OpenMap(map);
+    public void OpenUrl(string url) => links.OpenUrl(url);
+    public PendingItemLink MakeItemLink(uint itemId, bool hq) => links.MakeItemLink(itemId, hq);
+    public void OpenHistoryFolder() => links.OpenFolder(historyDirectory);
+
+    // ================= native chat =================
+
+    public bool NativeChatHidden => hider.Hiding;
+
+    // ================= fonts & colours =================
+
+    public IDisposable PushFont(FontRole role) => fonts.Push(role);
+    public bool FontsReady => fonts.Ready;
+    public int FontGeneration => fonts.Generation;
+    public Vector4 ChannelColour(ChatChannel channel) => colours.ChannelColour(Settings, channel);
+    public Vector4 GameChannelColour(ChatChannel channel) => colours.GameChannelColour(channel);
+
+    // ================= controller =================
+
+    public PadFrame Pad => focus.Frame;
+
+    public void SetPadMode(bool on)
+    {
+        try { focus.SetPadMode(on); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "controller mode"); }
+    }
+
+    // ================= ticks =================
+
+    /// <summary>Start of each UI draw, before the windows draw (Plugin subscribes it first): font swaps.</summary>
+    public void OnDraw()
+    {
+        var t0 = UpdateProfile.Stamp();
+        try { fonts.OnDraw(); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "draw prelude"); }
+        prof.Drawn(0, t0);
+    }
+
+    private void OnUpdate(IFramework fw)
+    {
+        frame++;
+        prof.Begin();
+        try { RefreshIdentity(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: identity"); }
+        prof.Mark(0);
+        try { sender.Drain(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: send"); }
+        prof.Mark(1);
+
+        var s = Settings;
+        var ui = Ui;
+        try
+        {
+            // While the game itself hides its UI (cutscene, UI hidden by the player) Dalamud stops drawing PrimeChat,
+            // so "drawn recently" goes false. Do not "restore" the native log then: the game hides it anyway. Keep the
+            // remembered windows; the normal rules apply again once the game shows its UI and PrimeChat had time to
+            // draw again (UiReturnGraceMs), so the native chat does not flash in between.
+            // Group pose is different: the game keeps its chat log and input there (emote commands), so the normal
+            // rules apply: when Dalamud does not draw PrimeChat in group pose, the game's chat comes back.
+            var now = Environment.TickCount64;
+            var hidesUi = GameHidesUi();
+            lastHidesUi = hidesUi;
+            if (hidesUi) gameUiHiddenAt = now;
+            GraceActive = !hidesUi && now - gameUiHiddenAt < UiReturnGraceMs;
+            NativeInputActiveNow = loggedIn && InputFocus.NativeChatInputActive();
+            var gameHidesUi = s.HideNativeChat && loggedIn && hider.Hiding && (hidesUi || GraceActive);
+            // Never type blind: the game's own input is in use while PrimeChat is not drawn and the redirect cannot
+            // take it over (the redirect needs a PrimeChat window that is about to draw): show the game's chat.
+            if (gameHidesUi && NativeInputActiveNow && !(GraceActive && s.RedirectGameChatKey)) gameHidesUi = false;
+            if (!gameHidesUi)
+            {
+                var want = s.HideNativeChat && ui != null && ui.IsOpen && loggedIn;
+                var reason = !s.HideNativeChat ? "setting off" : !loggedIn ? "logged out"
+                    : ui == null || !ui.IsOpen ? (LastGpose ? "group pose" : NativeInputActiveNow ? "native input in use (PrimeChat not drawn)" : "window closed or collapsed")
+                    : "";
+                // Redirect off: show the native chat again while its own input is being used (never type blind).
+                if (want && !s.RedirectGameChatKey && NativeInputActiveNow) { want = false; reason = "native input in use (redirect off)"; }
+                LastWant = want;
+                hider.Update(want, reason);
+            }
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "update: native chat"); }
+        try { CheckChatOnScreen(ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: chat on screen"); }
+        prof.Mark(2);
+
+        if (loggedIn)
+        {
+            // Only into a PrimeChat window that is drawn (or about to draw again after a cutscene): never into a window
+            // Dalamud hides (group pose, cutscene), where the keypress would be lost.
+            var target = ui != null && (ui.IsOpen || GraceActive) ? ui : null;
+            try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
+            try { focus.UpdateFocusKey(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: focus key"); }
+        }
+        prof.Mark(3);
+        try { focus.UpdatePad(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: controller"); }
+        prof.Mark(4);
+
+        try
+        {
+            createdTabs.Clear();
+            if (Store.TryTakeCreatedTabs(createdTabs) && createdTabs.Count > 0)
+            {
+                foreach (var t in createdTabs)
+                    if (!s.Tabs.Exists(x => x.Id == t.Id)) s.Tabs.Add(t);
+                RequestSave();
+            }
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "update: tell tabs"); }
+        prof.Mark(5);
+
+        if (saveDueAt != 0 && Environment.TickCount64 >= saveDueAt)
+        {
+            saveDueAt = 0;
+            SaveNow();
+        }
+        prof.Mark(6);
+
+        if (historyOptionsDirty)
+        {
+            historyOptionsDirty = false;
+            try { history.ApplyOptions(s.ToHistoryOptions(historyDirectory)); }
+            catch (Exception ex) { BridgeLog.Warn(ex, "update: history options"); }
+        }
+        prof.Mark(7);
+
+        try { companion.Tick(this); } catch (Exception ex) { BridgeLog.Warn(ex, "update: companion"); }
+        try { desktop?.Tick(this); } catch (Exception ex) { BridgeLog.Warn(ex, "update: desktop window"); }
+        prof.Mark(8);
+        diag.Tick(this);
+        prof.Mark(9);
+        prof.End(frame);
+    }
+
+    private bool GameHidesUi()
+    {
+        try
+        {
+            LastUiHidden = Svc.GameGui.GameUiHidden;
+            LastCutscene = Svc.PluginInterface.UiBuilder.CutsceneActive;
+            LastGpose = Svc.ClientState.IsGPosing;
+            // group pose is not counted: the game keeps its chat there (see OnUpdate)
+            return LastUiHidden || LastCutscene;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    // ================= diag (states and counts only; see HideDiag) =================
+
+    internal NativeChatHider Hider => hider;
+    internal InputFocus Focus => focus;
+    internal int ConfigVersion => config.Version;
+    internal bool MigratedThisLoad => config.MigratedThisLoad;
+    internal bool LastWant { get; private set; }
+    internal bool LastUiHidden { get; private set; }
+    internal bool LastCutscene { get; private set; }
+    internal bool LastGpose { get; private set; }
+    internal bool GraceActive { get; private set; }
+    internal bool NativeInputActiveNow { get; private set; }
+
+    /// <summary>(exists, visible) for a native addon. Framework thread.</summary>
+    // ---- "never no chat" (2026-12-06): is the game's chat log really on screen, and the way back when no chat is
+    private readonly NoChatGuard noChat = new();
+    private bool lastHidesUi;
+    private int screenW, screenH;
+    private AddonLook lastChatLog, lastPanel0;
+    internal NoChatGuard NoChat => noChat;
+    internal (AddonLook Log, AddonLook Panel, int W, int H) DiagChatLook => (lastChatLog, lastPanel0, screenW, screenH);
+
+    /// <summary>Framework thread, every 10th frame: a few pointer reads.</summary>
+    private void CheckChatOnScreen(IChatUi? ui)
+    {
+        if (frame % 10 != 0) return;
+        var dev = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+        if (dev != null) { screenW = (int)dev->Width; screenH = (int)dev->Height; }
+        lastChatLog = LookAt(NativeChatHider.ChatLogAddon);
+        lastPanel0 = LookAt("ChatLogPanel_0");
+        var native = ChatVisibility.OnScreen(lastChatLog, screenW, screenH) || ChatVisibility.OnScreen(lastPanel0, screenW, screenH);
+        if (!native)
+            for (var i = 1; i <= 3 && !native; i++) native = ChatVisibility.OnScreen(LookAt("ChatLogPanel_" + i), screenW, screenH);
+        noChat.Update(loggedIn, lastHidesUi || GraceActive, ui?.IsOpen ?? false, native, Environment.TickCount64);
+    }
+
+    internal AddonLook LookAt(string name)
+    {
+        try
+        {
+            var p = Svc.GameGui.GetAddonByName(name);
+            if (p.IsNull) return default;
+            var a = (AtkUnitBase*)p.Address;
+            if (a == null) return default;
+            var root = a->RootNode;
+            return new AddonLook(true, a->IsVisible, a->X, a->Y, root == null ? 0 : root->Width, root == null ? 0 : root->Height,
+                a->Scale, root == null ? (byte)0 : root->Alpha_2);
+        }
+        catch (Exception) { return default; }
+    }
+
+    internal (bool Found, bool Visible) AddonState(string name)
+    {
+        try
+        {
+            var p = Svc.GameGui.GetAddonByName(name);
+            if (p.IsNull) return (false, false);
+            var a = (AtkUnitBase*)p.Address;
+            return a == null ? (false, false) : (true, a->IsVisible);
+        }
+        catch (Exception) { return (false, false); }
+    }
+
+    private void OnLogin()
+    {
+        try
+        {
+            colours.MarkDirty();
+            RefreshIdentity();
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "login"); }
+    }
+
+    private void OnLogout(int type, int code)
+    {
+        try
+        {
+            focus.PadOff();
+            hider.RestoreAll("logout");
+            sender.Clear();
+            colours.MarkDirty();
+            RefreshIdentity();
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "logout"); }
+    }
+
+    // ================= saving =================
+
+    private void RequestSave()
+    {
+        saveDueAt = Environment.TickCount64 + SaveDelayMs;
+    }
+
+    private void SaveNow()
+    {
+        if (disposed) return;
+        try { config.Save(); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "save config"); }
+    }
+
+    // ================= unload =================
+
+    /// <summary>
+    /// Unsubscribe -> controller mode off -> native chat restored (framework thread) -> history stopped and flushed.
+    /// Fonts are disposed separately (DisposeFonts) after the UI is gone.
+    /// </summary>
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        saveDueAt = 0; // Plugin saves once more after Dispose
+        try { capture.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose capture"); }
+        try { companion.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose companion"); }
+        try { desktop?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose desktop window"); }
+        try { offers.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose context menu"); }
+        try { colours.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose colours"); }
+        if (started)
+        {
+            try { Svc.Framework.Update -= OnUpdate; } catch { }
+            try { Svc.ClientState.Login -= OnLogin; } catch { }
+            try { Svc.ClientState.Logout -= OnLogout; } catch { }
+        }
+        sender.Clear();
+        RunOnFrameworkThread(() =>
+        {
+            try { focus.PadOff(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose controller mode"); }
+            // stop re-hiding, unregister the listeners, then restore (in that order)
+            try { hider.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose native chat restore"); }
+            try { diag.Write(this, final: true); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose diag"); }
+        });
+        try { history.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose history"); }
+    }
+
+    public void DisposeFonts()
+    {
+        try { fonts.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose fonts"); }
+    }
+
+    private static void RunOnFrameworkThread(Action action)
+    {
+        try
+        {
+            if (Svc.Framework.IsInFrameworkUpdateThread || Svc.Framework.IsFrameworkUnloading) action();
+            else if (!Svc.Framework.RunOnFrameworkThread(action).Wait(1000))
+                BridgeLog.Info("framework thread call timed out after 1 s (native chat restore may be late)");
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "framework thread call");
+            try { action(); } catch { }
+        }
+    }
+}

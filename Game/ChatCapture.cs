@@ -1,0 +1,275 @@
+// See docs/dev/DESIGN.md §6.2.
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Dalamud.Game.Chat;
+using Dalamud.Game.Text;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
+using Dalamud.Utility;
+using Lumina.Excel.Sheets;
+using PrimeChat.Core;
+
+namespace PrimeChat.Game;
+
+/// <summary>
+/// Captures the lines the game will actually show (IChatGui.ChatMessageUnhandled, i.e. after other plugins decided),
+/// converts them to Core messages and hands them to the ChatStore and the history queue.
+/// Read-only: never modifies, blocks or re-sends anything. Runs on the framework thread; never throws into the game.
+/// Logs carry no chat content (only the place and the exception).
+/// </summary>
+internal sealed class ChatCapture : IDisposable
+{
+    private readonly ChatHost host;
+    private readonly SegmentBuilder builder = new();
+    private readonly StringBuilder nameBuf = new();
+    private readonly Dictionary<uint, string> worldNames = new();
+    private static readonly byte[] LinkTerminator = SafeTerminator();
+    private bool subscribed;
+
+    public ChatCapture(ChatHost host)
+    {
+        this.host = host;
+    }
+
+    public void Start()
+    {
+        if (subscribed) return;
+        Svc.Chat.ChatMessageUnhandled += OnChat;
+        subscribed = true;
+    }
+
+    public void Dispose()
+    {
+        if (!subscribed) return;
+        Svc.Chat.ChatMessageUnhandled -= OnChat;
+        subscribed = false;
+    }
+
+    private void OnChat(IChatMessage message)
+    {
+        try
+        {
+            var msg = Convert(message);
+            if (msg == null) return;
+            host.Store.Add(msg);
+            host.AppendHistory(msg);
+            host.OnCaptured(msg);
+        }
+        catch (Exception ex)
+        {
+            builder.Reset();
+            BridgeLog.Warn(ex, "chat capture");
+        }
+    }
+
+    private ChatMessage? Convert(IChatMessage m)
+    {
+        var channel = (ChatChannel)(ushort)m.LogKind;
+        var time = m.Timestamp > 0 ? DateTimeOffset.FromUnixTimeSeconds(m.Timestamp) : DateTimeOffset.UtcNow;
+
+        // ---- sender ----
+        string name = "";
+        uint worldId = 0;
+        string world = "";
+        SeString? sender = null;
+        try { sender = m.Sender; } catch (Exception ex) { BridgeLog.Warn(ex, "chat capture: sender"); }
+        if (sender != null)
+        {
+            PlayerPayload? pp = null;
+            foreach (var p in sender.Payloads)
+                if (p is PlayerPayload x) { pp = x; break; }
+            if (pp != null)
+            {
+                name = CleanName(pp.PlayerName);
+                (worldId, world) = WorldFor(pp);
+            }
+            else
+            {
+                name = CleanName(sender.TextValue);
+            }
+        }
+
+        var local = host.LocalPlayerName;
+        var fromLocal = m.SourceKind == XivChatRelationKind.LocalPlayer
+                        || channel == ChatChannel.TellOutgoing
+                        || (name.Length > 0 && local.Length > 0 && string.Equals(name, local, StringComparison.Ordinal));
+
+        // ---- body ----
+        builder.Reset();
+        SeString? body = null;
+        try { body = m.Message; } catch (Exception ex) { BridgeLog.Warn(ex, "chat capture: message"); }
+        if (body != null)
+        {
+            foreach (var p in body.Payloads)
+            {
+                try { Walk(p, channel); }
+                catch (Exception ex) { BridgeLog.Warn(ex, "chat capture: payload " + p.GetType().Name); }
+            }
+        }
+        var segments = builder.Build();
+
+        return new ChatMessage
+        {
+            Time = time,
+            Channel = channel,
+            Source = (RelationKind)(byte)m.SourceKind,
+            Target = (RelationKind)(byte)m.TargetKind,
+            SenderName = name,
+            SenderWorldId = worldId,
+            SenderWorld = world,
+            FromLocalPlayer = fromLocal,
+            Segments = segments,
+        };
+    }
+
+    private void Walk(Payload p, ChatChannel channel)
+    {
+        switch (p)
+        {
+            case TextPayload t:
+                builder.Text(t.Text ?? "");
+                break;
+            case AutoTranslatePayload at:
+                builder.Text(at.Text ?? "");
+                break;
+            case UIForegroundPayload fg:
+                if (fg.IsEnabled)
+                {
+                    uint rgba;
+                    try { rgba = fg.RGBA | 0xFF; } // force opaque: a 0 alpha would make the text invisible
+                    catch { rgba = Channels.DefaultColor(channel); }
+                    builder.PushColor(rgba);
+                }
+                else builder.PopColor();
+                break;
+            case UIGlowPayload:
+                break;
+            case ItemPayload ip:
+            {
+                var id = ip.Kind == ItemKind.EventItem ? ip.RawItemId : ip.ItemId;
+                builder.BeginLink(LinkInfo.ForItem(id, ip.IsHQ, ip.Kind == ItemKind.Collectible));
+                break;
+            }
+            case MapLinkPayload mp:
+            {
+                string place = "";
+                float x = 0, y = 0;
+                try { place = mp.PlaceName ?? ""; } catch { /* sheet row missing */ }
+                try { x = mp.XCoord; y = mp.YCoord; } catch { }
+                builder.BeginLink(new LinkInfo
+                {
+                    Kind = LinkKind.Map,
+                    TerritoryId = mp.TerritoryType.RowId,
+                    MapId = mp.Map.RowId,
+                    RawX = mp.RawX,
+                    RawY = mp.RawY,
+                    X = x,
+                    Y = y,
+                    PlaceName = place,
+                });
+                break;
+            }
+            case PlayerPayload pp:
+            {
+                var (wid, wname) = WorldFor(pp);
+                builder.BeginLink(LinkInfo.ForPlayer(CleanName(pp.PlayerName), wid, wname));
+                break;
+            }
+            case QuestPayload qp:
+                builder.BeginLink(new LinkInfo { Kind = LinkKind.Quest, RowId = qp.Quest.RowId });
+                break;
+            case StatusPayload sp:
+                builder.BeginLink(new LinkInfo { Kind = LinkKind.Status, RowId = sp.Status.RowId });
+                break;
+            case PartyFinderPayload pf:
+                builder.BeginLink(new LinkInfo { Kind = LinkKind.PartyFinder, RowId = pf.ListingId });
+                break;
+            case DalamudLinkPayload:
+                // Other plugins' links: their handlers belong to them; shown as plain text (DESIGN §8.2).
+                builder.BeginLink(new LinkInfo { Kind = LinkKind.None });
+                break;
+            case RawPayload raw:
+                if (IsTerminator(raw)) builder.EndLink();
+                break;
+            case EmphasisItalicPayload it:
+                builder.Italic(it.IsEnabled);
+                break;
+            case NewLinePayload:
+                builder.NewLine();
+                break;
+            case IconPayload ic:
+                builder.Icon((uint)ic.Icon);
+                break;
+        }
+    }
+
+    /// <summary>World id/name for a player, only when it differs from the local player's current world (else 0/"").</summary>
+    private (uint Id, string Name) WorldFor(PlayerPayload pp)
+    {
+        uint wid;
+        try { wid = pp.World.RowId; } catch { return (0, ""); }
+        Remember(pp, wid);
+        if (wid == 0 || wid == host.LocalWorldId) return (0, "");
+        return (wid, WorldName(wid));
+    }
+
+    // 2026-12-06 tell world: name -> home world of players seen in chat, for completing "/t First Last" (memory only)
+    private readonly Dictionary<string, string> knownWorlds = new(StringComparer.OrdinalIgnoreCase);
+
+    private void Remember(PlayerPayload pp, uint wid)
+    {
+        if (wid == 0) return;
+        string name;
+        try { name = CleanName(pp.PlayerName); } catch { return; }
+        if (name.Length == 0) return;
+        var w = WorldName(wid);
+        if (w.Length == 0) return;
+        if (knownWorlds.Count > 2000) knownWorlds.Clear();
+        knownWorlds[name] = w;
+    }
+
+    internal string? KnownWorld(string playerName) =>
+        knownWorlds.TryGetValue((playerName ?? "").Trim(), out var w) ? w : null;
+
+    internal string WorldName(uint wid)
+    {
+        if (worldNames.TryGetValue(wid, out var n)) return n;
+        n = "";
+        try
+        {
+            var sheet = Svc.Data.GetExcelSheet<World>();
+            if (sheet.TryGetRow(wid, out var row)) n = row.Name.ExtractText();
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "world name lookup"); }
+        if (worldNames.Count > 512) worldNames.Clear();
+        worldNames[wid] = n;
+        return n;
+    }
+
+    /// <summary>Drops the game's private-use glyphs (party numbers, cross-world mark...) and trims.</summary>
+    private string CleanName(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var clean = true;
+        foreach (var c in s)
+            if (c is >= '' and <= '' || char.IsControl(c)) { clean = false; break; }
+        if (clean) return s.Trim();
+        nameBuf.Clear();
+        foreach (var c in s)
+            if (!(c is >= '' and <= '') && !char.IsControl(c)) nameBuf.Append(c);
+        return nameBuf.ToString().Trim();
+    }
+
+    private static bool IsTerminator(RawPayload raw)
+    {
+        var d = raw.Data;
+        return d != null && LinkTerminator.Length > 0 && d.AsSpan().SequenceEqual(LinkTerminator);
+    }
+
+    private static byte[] SafeTerminator()
+    {
+        try { return RawPayload.LinkTerminator.Data ?? Array.Empty<byte>(); }
+        catch { return Array.Empty<byte>(); }
+    }
+}

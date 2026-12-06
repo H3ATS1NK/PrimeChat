@@ -1,0 +1,129 @@
+// 2026-12-06: the desktop window (an OS window inside the plugin).
+using System.Text.RegularExpressions;
+using PrimeChat.Core;
+using Xunit;
+
+namespace PrimeChat.Tests;
+
+public class DesktopWindowTests
+{
+    [Fact]
+    public void OneLineAtATime_ASecondEnterIsRefusedNotQueued()
+    {
+        var q = new DesktopSendQueue();
+        Assert.True(q.TryQueue(SendChannel.FreeCompany, null, "hello", 100, out var id));
+        Assert.False(q.TryQueue(SendChannel.FreeCompany, null, "hello", 120, out _));
+        Assert.True(q.Busy);
+        var sent = new List<DesktopSend>();
+        Assert.True(q.Drain(s => { sent.Add(s); return (true, ""); }));
+        Assert.Single(sent);
+        Assert.Equal("hello", sent[0].Text);
+        Assert.Equal(SendChannel.FreeCompany, sent[0].Channel);
+        Assert.False(q.Busy);
+        Assert.True(q.TryTakeResult(out var rid, out var ok, out _));
+        Assert.Equal(id, rid);
+        Assert.True(ok);
+        Assert.False(q.Drain(_ => throw new Xunit.Sdk.XunitException("nothing waiting: never called")));
+    }
+
+    [Fact]
+    public void ClosingDropsTheWaitingLine_ItIsNeverSentLater()
+    {
+        var q = new DesktopSendQueue();
+        q.TryQueue(SendChannel.Say, null, "late", 0, out _);
+        q.Clear();
+        Assert.False(q.Drain(_ => throw new Xunit.Sdk.XunitException("dropped line was sent")));
+    }
+
+    [Fact]
+    public void AFailingSendReportsNotSent()
+    {
+        var q = new DesktopSendQueue();
+        q.TryQueue(SendChannel.Say, null, "x", 0, out _);
+        q.Drain(_ => throw new InvalidOperationException());
+        Assert.True(q.TryTakeResult(out _, out var ok, out var msg));
+        Assert.False(ok);
+        Assert.Contains("not sent", msg);
+        Assert.False(q.Busy);
+    }
+
+    [Fact]
+    public void TheCompanionChecksApply_StaleIsRefused()
+    {
+        // the framework thread passes the queue time on: a line that waited too long is refused, never sent late
+        var req = new CompanionClientMessage(CompanionClientKind.Send, Channel: SendChannel.Say, Text: "hi");
+        var v = CompanionInput.Prepare(req, loggedIn: true, receivedAtMs: 0, nowMs: CompanionInput.MaxWaitMs + 1, null, "Lamia");
+        Assert.False(v.Ok);
+        Assert.False(CompanionInput.Prepare(req, loggedIn: false, 0, 0, null, "Lamia").Ok);
+    }
+
+    [Theory]
+    [InlineData("a{b}c\\", @"a\{b\}c\\")]
+    [InlineData("x\ny", @"x\line y")]
+    [InlineData("é", @"\u233?")]
+    [InlineData("\u3042", "\\u12354?")]
+    [InlineData("\ue040", "\\u-8128?")] // game icon (private use): signed 16-bit
+    [InlineData("a\u0001b", "ab")]
+    public void RtfEscape(string input, string expected) => Assert.Equal(expected, DesktopRtf.Escape(input));
+
+    [Fact]
+    public void Rtf_IsOneDocument_WithEveryLine()
+    {
+        var lines = new List<ChatMessage>
+        {
+            new() { Channel = ChatChannel.FreeCompany, SenderName = "Ann Lee", Time = DateTimeOffset.UnixEpoch },
+            new() { Channel = ChatChannel.Say, SenderName = "", Time = DateTimeOffset.UnixEpoch },
+        };
+        var rtf = DesktopRtf.Build(lines, -5, 11f, showTags: true);
+        Assert.StartsWith(@"{\rtf1", rtf);
+        Assert.EndsWith("}", rtf);
+        Assert.Equal(2, Regex.Matches(rtf, @"\\par ").Count);
+        Assert.Contains("Ann Lee", rtf);
+        Assert.Contains(@"\fs22", rtf);
+    }
+
+    private static string Root()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PrimeChat.csproj"))) dir = dir.Parent;
+        Assert.NotNull(dir);
+        return dir!.FullName;
+    }
+
+    [Fact]
+    public void Source_SendsOnlyFromEnter_AndStopsWithThePlugin()
+    {
+        var code = Regex.Replace(File.ReadAllText(Path.Combine(Root(), "Game", "DesktopWindowHost.cs")), @"//.*?$", "", RegexOptions.Multiline);
+        // the only queueing is in the Enter handler, once per press
+        Assert.Single(Regex.Matches(code, @"Sends\.TryQueue\("));
+        var at = code.IndexOf("Sends.TryQueue(", StringComparison.Ordinal);
+        var handler = code.LastIndexOf("private void OnInputKeyDown", at, StringComparison.Ordinal);
+        Assert.True(handler > 0 && at - handler < 1200, "TryQueue must sit in OnInputKeyDown");
+        Assert.Contains("if (e.KeyCode != Keys.Enter) return;", code);
+        Assert.Contains("if (enterDown) return;", code);
+        // its own background STA thread, joined on unload; no WinForms error dialog; no Application-wide settings
+        Assert.Contains("IsBackground = true", code);
+        Assert.Contains("SetApartmentState(ApartmentState.STA)", code);
+        Assert.Contains("Application.ThreadException += OnThreadException", code);
+        Assert.Matches(new Regex(@"public void Dispose\(\)\s*\{\s*disposed = true;\s*Close\(\);[\s\S]*?\.Join\(3000\)"), code);
+        Assert.DoesNotContain("SetUnhandledExceptionMode", code);
+        Assert.DoesNotContain("EnableVisualStyles", code);
+        Assert.DoesNotContain("SetHighDpiMode", code);
+        // host side: drained on the framework thread, disposed with the host
+        var host = File.ReadAllText(Path.Combine(Root(), "Game", "ChatHost.cs"));
+        Assert.Contains("desktop?.Tick(this)", host);
+        Assert.Contains("desktop?.Dispose()", host);
+    }
+
+    [Fact]
+    public void Source_NoViewportForcing()
+    {
+        foreach (var f in Directory.GetFiles(Root(), "*.cs", SearchOption.AllDirectories))
+        {
+            if (f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) || f.Contains(Path.DirectorySeparatorChar + "tests" + Path.DirectorySeparatorChar)) continue;
+            var code = Regex.Replace(File.ReadAllText(f), @"//.*?$", "", RegexOptions.Multiline);
+            Assert.False(Regex.IsMatch(code, @"ViewportsEnable\s*[|&]?="), Path.GetFileName(f) + " sets ViewportsEnable");
+            Assert.DoesNotContain("dalamudConfig.json", code);
+        }
+    }
+}

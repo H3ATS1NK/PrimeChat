@@ -1,0 +1,1004 @@
+// One flat settings window (sections list on the left). See docs/dev/DESIGN.md §7.9.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Windowing;
+using PrimeChat.Core;
+using PrimeShared;
+
+namespace PrimeChat.UI;
+
+/// <summary>
+/// Settings: Appearance, Colours, Tabs, Spam, Input &amp; controller, History, About. Every section is one flat page;
+/// the section list is made of Selectables, so it works with mouse, keyboard and gamepad navigation. The settings
+/// object is edited in place; every change goes through ChatUi.Changed (which bumps the UI's settings version and
+/// calls IChatHost.SettingsChanged, which B debounces and saves).
+/// </summary>
+internal sealed class SettingsWindow : Window
+{
+    private enum Section { Appearance, Colours, Tabs, Spam, Input, History, About }
+
+    private static readonly (string Label, int Vk)[] FocusKeys = BuildFocusKeys();
+    private static readonly SpamCategory[] SpamCategories =
+    {
+        SpamCategory.Loot, SpamCategory.LootRolls, SpamCategory.Combat, SpamCategory.Crafting, SpamCategory.Gathering,
+        SpamCategory.Progress, SpamCategory.Emotes, SpamCategory.Npc, SpamCategory.LoginLogout, SpamCategory.Recruitment,
+    };
+
+    private readonly ChatUi ui;
+    private Section section = Section.Appearance;
+    private string? selectedTabId;
+    private bool onlyPlayerColours = true;
+    private HistoryStats stats;
+    private long statsAt;
+    private bool statsAfterDelete;
+    private bool confirmDelete;
+    private string newKeyword = "";
+    private string newHighlight = "";
+    private bool pushed;
+
+    public SettingsWindow(ChatUi ui) : base("Prime Chat settings###PrimeChatSettings")
+    {
+        this.ui = ui;
+        Size = new Vector2(780, 540);
+        SizeCondition = ImGuiCond.FirstUseEver;
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(560, 380), MaximumSize = new Vector2(4000, 4000) };
+    }
+
+    public void OpenAtTab(string tabId)
+    {
+        section = Section.Tabs;
+        selectedTabId = tabId;
+        IsOpen = true;
+        BringToFront();
+    }
+
+    public override void PreDraw()
+    {
+        try
+        {
+            PrimeTheme.PushWindow();
+            pushed = true;
+        }
+        catch (Exception ex)
+        {
+            ui.ReportError(ex, "settings pre-draw");
+        }
+    }
+
+    public override void PostDraw()
+    {
+        if (!pushed) return;
+        pushed = false;
+        try { PrimeTheme.PopWindow(); }
+        catch (Exception ex) { ui.ReportError(ex, "settings post-draw"); }
+    }
+
+    public override void Draw()
+    {
+        try
+        {
+            DrawInner();
+        }
+        catch (Exception ex)
+        {
+            ui.ReportError(ex, "settings draw");
+        }
+    }
+
+    private void DrawInner()
+    {
+        var listW = ImGui.GetFontSize() * 10f;
+        if (ImGui.BeginChild("##pc_sections", new Vector2(listW, 0), true))
+        {
+            foreach (Section s in Enum.GetValues(typeof(Section)))
+                if (ImGui.Selectable(SectionLabel(s), s == section)) section = s;
+        }
+        ImGui.EndChild();
+        ImGui.SameLine();
+        if (ImGui.BeginChild("##pc_page", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
+        {
+            switch (section)
+            {
+                case Section.Appearance: Appearance(); break;
+                case Section.Colours: Colours(); break;
+                case Section.Tabs: Tabs(); break;
+                case Section.Spam: Spam(); break;
+                case Section.Input: InputAndController(); break;
+                case Section.History: History(); break;
+                case Section.About: About(); break;
+            }
+        }
+        ImGui.EndChild();
+    }
+
+    private static string SectionLabel(Section s) => s switch
+    {
+        Section.Input => "Input & controller",
+        _ => s.ToString(),
+    };
+
+    private ChatSettings S => ui.Host.Settings;
+
+    private void Changed(bool tabs = false) => ui.Changed(tabs);
+
+    // ------------------------------------------------------------------ Appearance
+
+    private void Appearance()
+    {
+        var s = S;
+        Header("Text");
+        var font = (int)s.Font;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+        if (ImGui.Combo("Font", ref font, "Dalamud default (Noto Sans)\0Game font (Axis)\0"))
+        {
+            s.Font = (FontChoice)font;
+            Changed();
+        }
+        var size = s.FontSizePx;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+        if (ImGui.SliderFloat("Font size", ref size, 12f, 40f, "%.0f px")) s.FontSizePx = MathF.Round(Math.Clamp(size, 12f, 40f));
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        Hint("Applied when you let go of the slider. Ctrl+click to type a value.");
+
+        Check("Show timestamps", s.ShowTimestamps, v => s.ShowTimestamps = v);
+        if (s.ShowTimestamps)
+        {
+            ImGui.Indent();
+            Check("24-hour clock", s.Use24HourClock, v => s.Use24HourClock = v);
+            Check("Show seconds", s.ShowSeconds, v => s.ShowSeconds = v);
+            ImGui.Unindent();
+        }
+        Check("Bold sender names", s.BoldSenders, v => s.BoldSenders = v);
+        Check("Group messages from the same sender", s.GroupConsecutive, v => s.GroupConsecutive = v);
+        if (s.GroupConsecutive)
+        {
+            ImGui.Indent();
+            var gw = s.GroupWindowSeconds;
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+            if (ImGui.SliderInt("Group window", ref gw, 10, 900, "%d s")) s.GroupWindowSeconds = Math.Clamp(gw, 0, 3600);
+            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+            ImGui.Unindent();
+        }
+        Check("Date lines between days", s.DayDividers, v => s.DayDividers = v);
+        Check("Compact lines (the game's tight line spacing)", s.CompactMode, v => s.CompactMode = v);
+        Check("Standard emotes a little dimmer", s.DimEmotes, v => s.DimEmotes = v);
+        Check("Game font for the tab row, its menus and the headings", s.GameFontForUi, v =>
+        {
+            s.GameFontForUi = v;
+            if (PrimeTheme.Fonts != null) PrimeTheme.Fonts.Enabled = v;
+        });
+        Hint("Chat lines, the input and the buttons under the chat use the font chosen above.");
+
+        MentionsAndTells();
+
+        Header("Window");
+        var op = s.WindowOpacity;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+        if (ImGui.SliderFloat("Background opacity", ref op, 0.2f, 1f, "%.2f")) s.WindowOpacity = Math.Clamp(op, 0.2f, 1f);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        Check("Dim when idle", s.DimWhenIdle, v => s.DimWhenIdle = v);
+        if (s.DimWhenIdle)
+        {
+            ImGui.Indent();
+            var secs = s.IdleSeconds;
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+            if (ImGui.SliderInt("After", ref secs, 3, 300, "%d s without mouse or new messages")) s.IdleSeconds = Math.Clamp(secs, 1, 3600);
+            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+            ImGui.Unindent();
+        }
+        Check("Dim while the mouse is elsewhere", s.DimWhenNotHovered, v => s.DimWhenNotHovered = v);
+        if (s.DimWhenIdle || s.DimWhenNotHovered)
+        {
+            ImGui.Indent();
+            var io = s.IdleOpacity;
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+            if (ImGui.SliderFloat("Dimmed opacity", ref io, 0.05f, 1f, "%.2f")) s.IdleOpacity = Math.Clamp(io, 0.05f, 1f);
+            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+            ImGui.Unindent();
+        }
+        Check("Hide the title bar", s.HideTitleBar, v => s.HideTitleBar = v);
+        Hint("Search, controller, pop out and settings then sit at the end of the tab row. Dalamud's pin and click-through menu needs the title bar.");
+        PopOutControls();
+        DesktopWindowControls();
+        CompanionControls();
+
+        Header("Tabs and memory");
+        Check("Open a tab for each person who sends you a tell", s.AutoTellTabs, v => { s.AutoTellTabs = v; ui.Host.Store.AutoTellTabs = v; });
+        var mt = s.MaxTellTabs;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+        if (ImGui.SliderInt("Max tell tabs", ref mt, 1, 30)) { s.MaxTellTabs = mt; ui.Host.Store.MaxTellTabs = mt; }
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        var mem = s.MaxMessagesInMemory;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+        if (ImGui.SliderInt("Messages kept in memory", ref mem, 500, 50000)) s.MaxMessagesInMemory = Math.Clamp(mem, 500, 50000);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        Hint("Applies after the plugin reloads. Older lines stay searchable in the history.");
+    }
+
+    private void MentionsAndTells()
+    {
+        var s = S;
+        Header("Mentions");
+        Check("Highlight lines that mention my name", s.HighlightMyName, v => s.HighlightMyName = v);
+        if (s.HighlightMyName)
+        {
+            ImGui.Indent();
+            Check("My last name counts too", s.HighlightLastName, v => s.HighlightLastName = v);
+            ImGui.Unindent();
+        }
+        Hint("Whole words in other players' chat, any case. Extra words to highlight (a nickname, your FC's name):");
+        var remove = -1;
+        for (var i = 0; i < s.HighlightKeywords.Count; i++)
+        {
+            ImGui.PushID((nint)(5000 + i));
+            var k = s.HighlightKeywords[i];
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+            if (ImGui.InputText("##hl", ref k, 40)) s.HighlightKeywords[i] = k;
+            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+            ImGui.SameLine();
+            if (PrimeTheme.SmallButton("Delete")) remove = i;
+            ImGui.PopID();
+        }
+        if (remove >= 0) { s.HighlightKeywords.RemoveAt(remove); Changed(); }
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+        var add = ImGui.InputTextWithHint("##hlnew", "New word", ref newHighlight, 40, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine();
+        if ((PrimeTheme.SmallButton("Add##hladd") || add) && newHighlight.Trim().Length > 0)
+        {
+            if (newHighlight.Trim().Length < 2) ui.SetStatus("Highlight words need at least 2 letters.", StatusKind.Info);
+            else if (!s.HighlightKeywords.Exists(x => string.Equals(x.Trim(), newHighlight.Trim(), StringComparison.OrdinalIgnoreCase)))
+            {
+                s.HighlightKeywords.Add(newHighlight.Trim());
+                Changed();
+            }
+            newHighlight = "";
+        }
+        Check("Play a sound for a mention", s.MentionSound, v => s.MentionSound = v);
+        if (s.MentionSound) SoundPicker("##pc_msnd", s.MentionSoundId, v => s.MentionSoundId = v);
+
+        Header("Tells");
+        Check("Show \"Tell from ...\" with a Reply button under the chat", s.TellNotice, v => s.TellNotice = v);
+        Hint("It stays until you have seen the tell. Ctrl+R (or /pchat reply) answers the last tell from anywhere in Prime Chat.");
+        Check("Play a sound for an incoming tell", s.TellSound, v => s.TellSound = v);
+        if (s.TellSound) SoundPicker("##pc_tsnd", s.TellSoundId, v => s.TellSoundId = v);
+    }
+
+    /// <summary>The game's chat sound effects 1-16 (like &lt;se.1&gt;), with a Test button. Played only for you.</summary>
+    private void SoundPicker(string id, int value, Action<int> set)
+    {
+        ImGui.Indent();
+        var v = Math.Clamp(value, 1, 16);
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
+        if (ImGui.SliderInt("Sound" + id, ref v, 1, 16, "<se.%d>")) set(Math.Clamp(v, 1, 16));
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        ImGui.SameLine();
+        if (PrimeTheme.SmallButton("Test" + id)) ui.Host.PreviewSound(v);
+        PrimeTheme.Tooltip("Plays the sound for you only (the same sounds as <se.1> to <se.16>). Nothing goes to chat.");
+        ImGui.Unindent();
+    }
+
+    private void PopOutControls()
+    {
+        var s = S;
+        // the window pops back in by itself when multi-monitor windows are off, so PoppedOut alone tells where it is
+        var popped = s.PoppedOut;
+        if (PrimeTheme.SecondaryButton(popped ? "Pop in (back into the game)" : "Pop out (its own window)")) ui.Main.TogglePopOut();
+        var why = ui.Main.Blocked;
+        if (why != PopOutBlock.None && !popped)
+        {
+            // a whole sentence: its own (wrapped) line under the button; the button opens the details
+            Hint(ChatWindow.BlockedHint(why) + " Press Pop out for details.");
+        }
+        else
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(Theme.Muted, popped ? "Popped out: drag it anywhere, also to another monitor." : "In the game window.");
+        }
+        Hint("A popped-out Prime Chat remembers where it was, monitor included, and so does the in-game one. Play in borderless windowed mode so the game does not minimise when you click the other window.");
+    }
+
+    /// <summary>The desktop window: an ordinary Windows window inside the plugin (no extra app), works with one monitor.</summary>
+    private void DesktopWindowControls()
+    {
+        var open = ui.Host.DesktopWindowOpen;
+        if (PrimeTheme.SecondaryButton(open ? "Close the desktop window" : "Open the desktop window")) ui.ToggleDesktopWindow();
+        Hint("Chat in its own Windows window that you can move anywhere, even with one monitor (/pchat popout). It shows one tab, "
+             + "can stay on top of the game, and sends only lines you type there and confirm with Enter. It closes when the plugin reloads.");
+    }
+
+    /// <summary>The companion app: a separate desktop window for chat, next to the game (works with one monitor).</summary>
+    private void CompanionControls()
+    {
+        var s = S;
+        var host = ui.Host;
+        Check("Companion window (chat outside the game)", s.CompanionEnabled, v => s.CompanionEnabled = v);
+        Hint("A separate Prime Chat window on your desktop, beside the game. It works with one monitor, where Pop out cannot. "
+             + "It shows the same tabs and sends only lines you type there and confirm with Enter. It talks to the game "
+             + "only on this PC, through a private Windows connection for your user; nothing goes online.");
+        if (!s.CompanionEnabled) return;
+        ImGui.Indent();
+        var connected = host.CompanionConnected;
+        var found = host.CompanionAppFound;
+        if (PrimeTheme.SecondaryButton("Open the companion", disabled: connected || !found))
+        {
+            if (!host.OpenCompanion())
+                ui.SetStatus("Could not start the companion app. Start Prime Chat Companion yourself.", StatusKind.Warning);
+        }
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(connected ? Theme.Accent : Theme.Muted,
+            connected ? "Connected." : found ? "Not connected yet." : "Waiting for the companion app.");
+        if (!found && !connected)
+            Hint("Start Prime Chat Companion yourself once (PrimeChat.Companion.exe). After that, this button can open it for you.");
+        ImGui.Unindent();
+    }
+
+    // ------------------------------------------------------------------ Colours
+
+    private void Colours()
+    {
+        var s = S;
+        Check("Use the colours from the game's Log Window settings", s.UseGameColours, v => s.UseGameColours = v);
+        ImGui.Checkbox("Only show player chat channels", ref onlyPlayerColours);
+        Hint("Click a colour to change it. Reset goes back to the game's colour.");
+        ImGui.Spacing();
+
+        if (!ImGui.BeginTable("##pc_colours", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerH, ImGui.GetContentRegionAvail()))
+            return;
+        try
+        {
+            ImGui.TableSetupScrollFreeze(0, 1);
+            ImGui.TableSetupColumn("Channel", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Colour", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 4f);
+            ImGui.TableSetupColumn("Game", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 3f);
+            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 4f);
+            PrimeTheme.TableHeadersRow();
+            foreach (var c in Channels.All)
+            {
+                if (c is ChatChannel.None or ChatChannel.Debug) continue;
+                if (onlyPlayerColours && !Channels.IsPlayerChat(c)) continue;
+                ImGui.PushID((nint)(ushort)c);
+                ImGui.TableNextRow();
+                ImGui.TableNextColumn();
+                var col = ui.Host.ChannelColour(c);
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextColored(col, Channels.DisplayName(c));
+                ImGui.TableNextColumn();
+                if (ImGui.ColorEdit4("##col", ref col, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoLabel))
+                {
+                    col.W = 1f;
+                    s.ColourOverrides[c] = Theme.ToRgba(col);
+                }
+                if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+                ImGui.TableNextColumn();
+                var game = ui.Host.GameChannelColour(c);
+                ImGui.ColorButton("##game", game, ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoAlpha);
+                PrimeTheme.Tooltip("The game's colour for this channel");
+                ImGui.TableNextColumn();
+                var has = s.ColourOverrides.ContainsKey(c);
+                ImGui.BeginDisabled(!has);
+                if (PrimeTheme.SmallButton("Reset"))
+                {
+                    s.ColourOverrides.Remove(c);
+                    Changed();
+                }
+                ImGui.EndDisabled();
+                ImGui.PopID();
+            }
+        }
+        finally
+        {
+            ImGui.EndTable();
+        }
+    }
+
+    // ------------------------------------------------------------------ Tabs
+
+    private void Tabs()
+    {
+        var s = S;
+        var tabs = s.Tabs;
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Add a tab:");
+        TabBar.PresetButtons("##add", key =>
+        {
+            var t = TabPresets.Create(key);
+            tabs.Add(t);
+            selectedTabId = t.Id;
+            Changed(true);
+        }, sameLineFirst: true, custom: () =>
+        {
+            var t = new TabDefinition { Name = "New tab" };
+            tabs.Add(t);
+            selectedTabId = t.Id;
+            Changed(true);
+        });
+        PrimeTheme.Divider(2f);
+
+        var listW = ImGui.GetFontSize() * 11f;
+        if (ImGui.BeginChild("##pc_tablist", new Vector2(listW, 0), true))
+        {
+            for (var i = 0; i < tabs.Count; i++)
+            {
+                var t = tabs[i];
+                ImGui.PushID((nint)i);
+                if (ImGui.ArrowButton("##up", ImGuiDir.Up) && i > 0)
+                {
+                    (tabs[i - 1], tabs[i]) = (tabs[i], tabs[i - 1]);
+                    Changed(true);
+                }
+                ImGui.SameLine(0, 2);
+                if (ImGui.ArrowButton("##dn", ImGuiDir.Down) && i < tabs.Count - 1)
+                {
+                    (tabs[i + 1], tabs[i]) = (tabs[i], tabs[i + 1]);
+                    Changed(true);
+                }
+                ImGui.SameLine();
+                if (ImGui.Selectable(t.Name, t.Id == selectedTabId)) selectedTabId = t.Id;
+                ImGui.PopID();
+            }
+            if (tabs.Count == 0) ImGui.TextColored(Theme.Muted, "No tabs.");
+        }
+        ImGui.EndChild();
+        ImGui.SameLine();
+
+        if (ImGui.BeginChild("##pc_tabedit", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
+        {
+            var idx = ChatUi.IndexOfTab(tabs, selectedTabId);
+            if (idx < 0 && tabs.Count > 0) { idx = 0; selectedTabId = tabs[0].Id; }
+            if (idx >= 0) TabEditor(tabs, idx);
+        }
+        ImGui.EndChild();
+    }
+
+    private void TabEditor(List<TabDefinition> tabs, int idx)
+    {
+        var tab = tabs[idx];
+        var name = tab.Name;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
+        if (ImGui.InputText("Name", ref name, 40)) { if (name.Trim().Length > 0) tab.Name = name; }
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed(true);
+        ImGui.SameLine();
+        if (tab.TellPartner != null)
+        {
+            if (PrimeTheme.SecondaryButton("Close tell tab")) { ui.RemoveTab(tab.Id); return; }
+        }
+        else if (!confirmDelete)
+        {
+            if (PrimeTheme.SecondaryButton("Remove...")) confirmDelete = true;
+        }
+        else
+        {
+            ImGui.TextColored(Theme.Warning, "Remove this tab?");
+            ImGui.SameLine();
+            if (PrimeTheme.SecondaryButton("Remove")) { confirmDelete = false; ui.RemoveTab(tab.Id); return; }
+            ImGui.SameLine();
+            if (PrimeTheme.SecondaryButton("Keep")) confirmDelete = false;
+        }
+        if (tab.TellPartner != null) ImGui.TextColored(Theme.Muted, "Tells with " + tab.TellPartner);
+
+        Check("Fold / hide spam in this tab", tab.FoldSpam, v => tab.FoldSpam = v, true);
+        ImGui.SameLine();
+        Check("Count unread", tab.CountUnread, v => tab.CountUnread = v, true);
+        ImGui.SameLine();
+        Check("Channel tags", tab.ShowChannelTag, v => tab.ShowChannelTag = v, true);
+
+        if (tab.PresetKey != null && tab.TellPartner == null)
+        {
+            if (PrimeTheme.SmallButton("Reset channels to the preset"))
+            {
+                tab.Channels = TabPresets.Create(tab.PresetKey).Channels;
+                Changed(true);
+            }
+        }
+
+        // ---- rules
+        Header("Keyword and sender rules");
+        Hint("Exclude rules win. If there are Include rules, a line must match at least one of them.");
+        var invalid = ui.Host.Store.InvalidRules(tab.Id);
+        if (tab.Rules.Count > 0 && ImGui.BeginTable("##pc_rules", 7, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
+        {
+            try
+            {
+                ImGui.TableSetupColumn("On");
+                ImGui.TableSetupColumn("Mode");
+                ImGui.TableSetupColumn("Field");
+                ImGui.TableSetupColumn("Pattern", ImGuiTableColumnFlags.WidthStretch);
+                ImGui.TableSetupColumn("Regex");
+                ImGui.TableSetupColumn("Case");
+                ImGui.TableSetupColumn("");
+                PrimeTheme.TableHeadersRow();
+                var remove = -1;
+                for (var r = 0; r < tab.Rules.Count; r++)
+                {
+                    var rule = tab.Rules[r];
+                    ImGui.PushID((nint)r);
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    var en = rule.Enabled;
+                    if (ImGui.Checkbox("##en", ref en)) { rule.Enabled = en; Changed(true); }
+                    ImGui.TableNextColumn();
+                    if (PrimeTheme.SmallButton(rule.Mode == RuleMode.Include ? "Include" : "Exclude"))
+                    {
+                        rule.Mode = rule.Mode == RuleMode.Include ? RuleMode.Exclude : RuleMode.Include;
+                        Changed(true);
+                    }
+                    ImGui.TableNextColumn();
+                    if (PrimeTheme.SmallButton(rule.Field == RuleField.Text ? "Text" : "Sender"))
+                    {
+                        rule.Field = rule.Field == RuleField.Text ? RuleField.Sender : RuleField.Text;
+                        Changed(true);
+                    }
+                    ImGui.TableNextColumn();
+                    var pat = rule.Pattern;
+                    ImGui.SetNextItemWidth(-1);
+                    if (ImGui.InputText("##pat", ref pat, 200)) rule.Pattern = pat;
+                    if (ImGui.IsItemDeactivatedAfterEdit()) Changed(true);
+                    if (Contains(invalid, r))
+                    {
+                        ImGui.TextColored(Theme.Error, "Invalid regex: this rule never matches.");
+                    }
+                    ImGui.TableNextColumn();
+                    var rx = rule.IsRegex;
+                    if (ImGui.Checkbox("##rx", ref rx)) { rule.IsRegex = rx; Changed(true); }
+                    ImGui.TableNextColumn();
+                    var cs = rule.CaseSensitive;
+                    if (ImGui.Checkbox("##cs", ref cs)) { rule.CaseSensitive = cs; Changed(true); }
+                    ImGui.TableNextColumn();
+                    if (PrimeTheme.SmallButton("Delete")) remove = r;
+                    ImGui.PopID();
+                }
+                if (remove >= 0) { tab.Rules.RemoveAt(remove); Changed(true); }
+            }
+            finally
+            {
+                ImGui.EndTable();
+            }
+        }
+        if (PrimeTheme.SmallButton("Add include rule")) { tab.Rules.Add(new FilterRule { Mode = RuleMode.Include }); Changed(true); }
+        ImGui.SameLine();
+        if (PrimeTheme.SmallButton("Add exclude rule")) { tab.Rules.Add(new FilterRule { Mode = RuleMode.Exclude }); Changed(true); }
+
+        // ---- channels
+        Header("Channels in this tab");
+        ChatChannel? groupStart = null;
+        ChannelGroup? last = null;
+        var col = 0;
+        foreach (var c in Channels.All)
+        {
+            if (c is ChatChannel.None or ChatChannel.Debug) continue;
+            var g = Channels.GroupOf(c);
+            if (g != last)
+            {
+                last = g;
+                groupStart = c;
+                col = 0;
+                ImGui.Spacing();
+                ImGui.TextColored(PrimeColors.Gold, Channels.GroupName(g));
+                ImGui.SameLine();
+                ImGui.PushID((nint)(1000 + (int)g));
+                if (PrimeTheme.SmallButton("all")) { SetGroup(tab, g, true); }
+                ImGui.SameLine();
+                if (PrimeTheme.SmallButton("none")) { SetGroup(tab, g, false); }
+                ImGui.PopID();
+            }
+            if (col > 0 && col % 3 != 0) ImGui.SameLine(ImGui.GetFontSize() * 11f * (col % 3));
+            col++;
+            var on = tab.Channels.Contains(c);
+            ImGui.PushID((nint)(ushort)c);
+            if (ImGui.Checkbox(Channels.DisplayName(c), ref on))
+            {
+                if (on) tab.Channels.Add(c); else tab.Channels.Remove(c);
+                Changed(true);
+            }
+            ImGui.PopID();
+        }
+        _ = groupStart;
+    }
+
+    private void SetGroup(TabDefinition tab, ChannelGroup g, bool on)
+    {
+        foreach (var c in Channels.All)
+        {
+            if (c is ChatChannel.None or ChatChannel.Debug || Channels.GroupOf(c) != g) continue;
+            if (on) tab.Channels.Add(c); else tab.Channels.Remove(c);
+        }
+        Changed(true);
+    }
+
+    private static bool Contains(IReadOnlyList<int> list, int v)
+    {
+        for (var i = 0; i < list.Count; i++) if (list[i] == v) return true;
+        return false;
+    }
+
+    // ------------------------------------------------------------------ Spam
+
+    private void Spam()
+    {
+        var s = S;
+        Hint("Show: like any line. Fold: a run of these becomes one line \"12 loot messages\" (click to open). Hide: not shown (still saved in history).");
+        Hint("Tabs with \"Fold / hide spam\" off (like System / Loot) always show everything.");
+        if (ImGui.BeginTable("##pc_spam", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
+        {
+            try
+            {
+                foreach (var cat in SpamCategories)
+                {
+                    ImGui.PushID((nint)(int)cat);
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    ImGui.AlignTextToFramePadding();
+                    ImGui.TextUnformatted(SpamLabel(cat));
+                    var mode = s.Spam.TryGetValue(cat, out var m) ? m : SpamMode.Show;
+                    foreach (var opt in new[] { SpamMode.Show, SpamMode.Fold, SpamMode.Hide })
+                    {
+                        ImGui.TableNextColumn();
+                        if (ImGui.RadioButton(opt.ToString(), mode == opt) && mode != opt)
+                        {
+                            s.Spam[cat] = opt;
+                            Changed();
+                        }
+                    }
+                    ImGui.PopID();
+                }
+            }
+            finally
+            {
+                ImGui.EndTable();
+            }
+        }
+        var run = s.FoldMinRun;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
+        if (ImGui.SliderInt("Fold runs of at least", ref run, 2, 20, "%d lines")) s.FoldMinRun = Math.Clamp(run, 2, 100);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+
+        Header("Loot keywords");
+        Hint("System messages containing one of these count as loot (match ignores case).");
+        var remove = -1;
+        for (var i = 0; i < s.LootKeywords.Count; i++)
+        {
+            ImGui.PushID((nint)i);
+            var k = s.LootKeywords[i];
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
+            if (ImGui.InputText("##kw", ref k, 80)) s.LootKeywords[i] = k;
+            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+            ImGui.SameLine();
+            if (PrimeTheme.SmallButton("Delete")) remove = i;
+            ImGui.PopID();
+        }
+        if (remove >= 0) { s.LootKeywords.RemoveAt(remove); Changed(); }
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
+        var add = ImGui.InputTextWithHint("##kwnew", "New keyword", ref newKeyword, 80, ImGuiInputTextFlags.EnterReturnsTrue);
+        ImGui.SameLine();
+        if ((PrimeTheme.SmallButton("Add") || add) && newKeyword.Length > 0)
+        {
+            s.LootKeywords.Add(newKeyword);
+            newKeyword = "";
+            Changed();
+        }
+    }
+
+    internal static string SpamLabel(SpamCategory c) => c switch
+    {
+        SpamCategory.Loot => "Loot (\"You obtain...\")",
+        SpamCategory.LootRolls => "Loot rolls (Need / Greed)",
+        SpamCategory.Combat => "Combat (damage, buffs...)",
+        SpamCategory.Crafting => "Crafting",
+        SpamCategory.Gathering => "Gathering",
+        SpamCategory.Progress => "Progress (EXP, levels)",
+        SpamCategory.Emotes => "Standard emotes",
+        SpamCategory.Npc => "NPC dialogue",
+        SpamCategory.LoginLogout => "FC / PvP login and logout",
+        SpamCategory.Recruitment => "Recruitment notices",
+        _ => c.ToString(),
+    };
+
+    // ------------------------------------------------------------------ Input & controller
+
+    private void InputAndController()
+    {
+        var s = S;
+        Header("Native chat");
+        Check("Hide the game's chat window while Prime Chat is open", s.HideNativeChat, v => s.HideNativeChat = v);
+        Hint("On by default. It comes back when Prime Chat is closed, collapsed, disabled or unloaded, after logout, and in group pose while Dalamud hides plugin windows there. In cutscenes and with the UI hidden the game hides its chat itself; Prime Chat takes over again shortly after.");
+        if (s.HideNativeChat)
+        {
+            ImGui.Indent();
+            Check("The game's chat key (Enter, /) opens Prime Chat's input instead", s.RedirectGameChatKey, v => s.RedirectGameChatKey = v);
+            ImGui.Unindent();
+            Check("\"Link in chat (Prime Chat)\" in the inventory right-click menu", s.InventoryLinkMenu, v => s.InventoryLinkMenu = v);
+            ImGui.TextColored(Theme.Muted, ui.Host.NativeChatHidden ? "The game's chat window is hidden right now." : "The game's chat window is visible right now.");
+        }
+
+        Header("Keyboard");
+        Check("Stay in the input box after sending", s.StayInInputAfterSend, v => s.StayInInputAfterSend = v);
+        Hint("Off (default): like the game's chat, Enter sends and leaves the box, so WASD moves your character again.");
+        var current = Array.FindIndex(FocusKeys, k => k.Vk == s.FocusKey);
+        if (current < 0) current = 0;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
+        if (ImGui.BeginCombo("Focus key", FocusKeys[current].Label))
+        {
+            for (var i = 0; i < FocusKeys.Length; i++)
+            {
+                if (ImGui.Selectable(FocusKeys[i].Label, i == current))
+                {
+                    s.FocusKey = FocusKeys[i].Vk;
+                    Changed();
+                }
+                if (i == current) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        ImGui.SameLine();
+        Check("Ctrl", s.FocusKeyCtrl, v => s.FocusKeyCtrl = v);
+        ImGui.SameLine();
+        Check("Shift", s.FocusKeyShift, v => s.FocusKeyShift = v);
+        ImGui.SameLine();
+        Check("Alt", s.FocusKeyAlt, v => s.FocusKeyAlt = v);
+        Hint("Optional: puts the cursor in Prime Chat's input from anywhere. You can also use /pchat focus.");
+        var hs = s.InputHistorySize;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
+        if (ImGui.SliderInt("Lines remembered for Up / Down", ref hs, 10, 500)) s.InputHistorySize = Math.Clamp(hs, 1, 1000);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+
+        KeyTable();
+
+        Header("Controller (optional)");
+        var padOn = ui.Host.Pad.PadMode;
+        if (PrimeTheme.SecondaryButton(padOn ? "Leave controller mode" : "Controller mode")) ui.Pad.Toggle();
+        ImGui.SameLine();
+        ImGui.TextColored(Theme.Muted, padOn ? "On: the pad controls Prime Chat." : "Off: the pad controls the game.");
+        if (ui.Pad.NotAvailable) ImGui.TextColored(Theme.Warning, PadNav.Unavailable);
+        Check("Leave controller mode when combat starts", s.PadModeExitOnCombat, v => s.PadModeExitOnCombat = v);
+        Hint("Tip: put /pchat pad in a macro on your cross hotbar. Typing is always on the keyboard.");
+        PadTable();
+    }
+
+    private static void KeyTable()
+    {
+        if (!ImGui.CollapsingHeader("Keyboard and mouse shortcuts")) return;
+        Table("##pc_keys", new[]
+        {
+            ("Enter (in the input)", "Send - the only way Prime Chat sends anything"),
+            ("Enter (window focused)", "Put the cursor in the input"),
+            ("Esc", "Leave the input / close search / close a menu (never closes the window)"),
+            ("Up / Down (in the input)", "Lines you sent before"),
+            ("Ctrl+Up / Ctrl+Down (in the input)", "Previous / next channel"),
+            ("Ctrl+Tab / Ctrl+Shift+Tab", "Next / previous tab"),
+            ("Ctrl+PageDown / Ctrl+PageUp", "Next / previous tab"),
+            ("Alt+1 ... Alt+9", "Go to tab 1-9"),
+            ("PageUp / PageDown", "Scroll a page"),
+            ("Ctrl+Home / Ctrl+End", "Oldest / newest"),
+            ("Ctrl+F", "Search (again: back to the search box)"),
+            ("Alt+F", "Filter this tab (show only lines that contain...)"),
+            ("Ctrl+R", "Reply to the last tell (fills in the input; you still press Enter)"),
+            ("Alt+U", "Next tab with unread lines"),
+            ("Ctrl+U", "Back to the \"New\" marker"),
+            ("/", "Start typing a command"),
+            ("Menu key or Shift+F10", "Menu of the focused message or link"),
+            ("Mouse", "Wheel scrolls, hover shows details, click opens, right-click shows a menu"),
+        });
+    }
+
+    private static void PadTable()
+    {
+        if (!ImGui.CollapsingHeader("Controller buttons")) return;
+        Table("##pc_pad", new[]
+        {
+            ("D-pad / left stick", "Move between tabs, messages, links, input and buttons"),
+            ("A / Cross", "Open (a link's menu, a folded group, a tab)"),
+            ("B / Circle", "Back (close a menu, leave the input)"),
+            ("Y / Triangle", "Edit the focused text field"),
+            ("L1 / R1", "Previous / next tab"),
+            ("L2", "Next tab with unread lines"),
+            ("Right stick", "Scroll"),
+            ("R3", "Jump to the newest message"),
+            ("Select", "Menu of the focused message or link"),
+            ("Start", "Leave controller mode"),
+        });
+    }
+
+    private static void Table(string id, (string Key, string What)[] rows)
+    {
+        if (!ImGui.BeginTable(id, 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp)) return;
+        foreach (var (k, w) in rows)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            ImGui.TextUnformatted(k);
+            ImGui.TableNextColumn();
+            ImGui.TextWrapped(w);
+        }
+        ImGui.EndTable();
+    }
+
+    // ------------------------------------------------------------------ History
+
+    private void History()
+    {
+        var s = S;
+        Hint("History is saved only on this PC, in the plugin's config folder. Nothing is uploaded anywhere.");
+        Check("Save chat history", s.HistoryEnabled, v => s.HistoryEnabled = v);
+        if (s.HistoryEnabled)
+        {
+            ImGui.SameLine();
+            var paused = ui.Host.HistoryPaused;
+            if (ImGui.Checkbox("Pause (until the game restarts)", ref paused)) ui.Host.HistoryPaused = paused;
+            PrimeTheme.Tooltip("Nothing new is saved while paused. Not remembered: saving starts again after a restart.");
+            var tellsOff = TellChannels.TrueForAll(c => s.HistoryExcludedChannels.Contains(c));
+            if (ImGui.Checkbox("Don't save tells", ref tellsOff))
+            {
+                foreach (var c in TellChannels)
+                    if (tellsOff) s.HistoryExcludedChannels.Add(c); else s.HistoryExcludedChannels.Remove(c);
+                Changed();
+            }
+            PrimeTheme.Tooltip("Tells (in, out and GM) are shown but never written to the history files.");
+        }
+        var days = s.HistoryRetentionDays;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
+        if (ImGui.InputInt("Keep for (days, 0 = until the size limit)", ref days, 1, 30)) s.HistoryRetentionDays = Math.Clamp(days, 0, 3650);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        var total = s.HistoryMaxTotalMb;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
+        if (ImGui.InputInt("Max total size (MB)", ref total, 8, 64)) s.HistoryMaxTotalMb = Math.Clamp(total, 8, 4096);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        var file = s.HistoryMaxFileMb;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
+        if (ImGui.InputInt("Max file size (MB)", ref file, 1, 4)) s.HistoryMaxFileMb = Math.Clamp(file, 1, 64);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        var restore = s.RestoreOnStart;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
+        if (ImGui.InputInt("Lines put back in the chat at start", ref restore, 100, 500)) s.RestoreOnStart = Math.Clamp(restore, 0, 20000);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+
+        var excl = s.HistoryExcludedChannels.Count;
+        if (PrimeTheme.SecondaryButton("Channels not saved (" + excl.ToString(CultureInfo.InvariantCulture) + ")...")) ImGui.OpenPopup("##pc_hexcl");
+        if (ImGui.BeginPopup("##pc_hexcl"))
+        {
+            try
+            {
+                if (PrimeTheme.SmallButton("Only combat"))
+                {
+                    s.HistoryExcludedChannels.Clear();
+                    foreach (var c in Channels.All) if (Channels.IsCombat(c)) s.HistoryExcludedChannels.Add(c);
+                    Changed();
+                }
+                ImGui.SameLine();
+                if (PrimeTheme.SmallButton("Save everything")) { s.HistoryExcludedChannels.Clear(); Changed(); }
+                if (ImGui.BeginChild("##pc_hexlist", new Vector2(ImGui.GetFontSize() * 16f, ImGui.GetFontSize() * 18f)))
+                {
+                    foreach (var c in Channels.All)
+                    {
+                        if (c is ChatChannel.None or ChatChannel.Debug) continue;
+                        var on = s.HistoryExcludedChannels.Contains(c);
+                        ImGui.PushID((nint)(ushort)c);
+                        if (ImGui.Checkbox(Channels.DisplayName(c), ref on))
+                        {
+                            if (on) s.HistoryExcludedChannels.Add(c); else s.HistoryExcludedChannels.Remove(c);
+                            Changed();
+                        }
+                        ImGui.PopID();
+                    }
+                }
+                ImGui.EndChild();
+            }
+            finally
+            {
+                ImGui.EndPopup();
+            }
+        }
+
+        Header("Stored");
+        var now = Environment.TickCount64;
+        if (now - statsAt > 3000)
+        {
+            statsAt = now;
+            try { stats = ui.Host.History.GetStats(); }
+            catch (Exception ex) { ui.ReportError(ex, "history stats"); }
+        }
+        ImGui.TextUnformatted(string.Format(CultureInfo.InvariantCulture, "{0} files, {1:0.0} MB", stats.Files, stats.TotalBytes / 1048576.0));
+        if (stats.Oldest.HasValue && stats.Newest.HasValue)
+            ImGui.TextUnformatted("From " + stats.Oldest.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                                 + " to " + stats.Newest.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+        if (ui.Host.HistoryDeletePending)
+        {
+            ImGui.TextColored(Theme.Warning, "Deleting history...");
+            statsAfterDelete = true;
+        }
+        else if (statsAfterDelete)
+        {
+            statsAfterDelete = false;
+            statsAt = 0; // refresh on the next frame
+        }
+        else if (stats.Pending > 0) ImGui.TextColored(Theme.Muted, stats.Pending.ToString(CultureInfo.InvariantCulture) + " lines waiting to be written");
+        var err = ui.Host.History.LastError;
+        if (err != null) ImGui.TextColored(Theme.Error, "Last error: " + err);
+
+        if (PrimeTheme.SecondaryButton("Open history folder")) ui.Host.OpenHistoryFolder();
+        ImGui.SameLine();
+        if (PrimeTheme.SecondaryButton("Delete all history...")) ImGui.OpenPopup("Delete history?##pc_hdel");
+        if (ImGui.BeginPopupModal("Delete history?##pc_hdel", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            try
+            {
+                ImGui.TextUnformatted("Delete every saved chat line on this PC?");
+                ImGui.TextColored(Theme.Warning, "This cannot be undone. The chat on screen stays until you close the game.");
+                if (PrimeTheme.SecondaryButton("Delete"))
+                {
+                    try
+                    {
+                        ui.Host.DeleteAllHistory(); // done by the background history worker, not in the draw
+                        statsAt = 0;
+                        ui.SetStatus("Deleting history...", StatusKind.Info);
+                    }
+                    catch (Exception ex) { ui.ReportError(ex, "history delete"); }
+                    ImGui.CloseCurrentPopup();
+                }
+                ImGui.SameLine();
+                if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+                if (PrimeTheme.SecondaryButton("Cancel") || ImGui.IsKeyPressed(ImGuiKey.Escape)) ImGui.CloseCurrentPopup();
+                ImGui.SetItemDefaultFocus();
+            }
+            finally
+            {
+                ImGui.EndPopup();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ About
+
+    private static readonly List<ChatChannel> TellChannels = new() { ChatChannel.TellIncoming, ChatChannel.TellOutgoing, ChatChannel.GmTell };
+
+    private static void About()
+    {
+        ImGui.TextUnformatted("Prime Chat - a readable, searchable chat window.");
+        ImGui.Spacing();
+        ImGui.PushTextWrapPos(0);
+        ImGui.BulletText("It only sends what you typed and confirmed with Enter. No automation, no auto-replies, no macros.");
+        ImGui.BulletText("It never posts anything about plugins in chat.");
+        ImGui.BulletText("Your chat history stays on this PC (plugin config folder). No telemetry, no translation, no uploads.");
+        ImGui.BulletText("The only web action is opening a link you clicked and then confirmed.");
+        ImGui.BulletText("Other players' names and messages stay local and are never written to the plugin log.");
+        ImGui.BulletText("The game's chat window is always restored when Prime Chat closes or unloads.");
+        ImGui.PopTextWrapPos();
+        ImGui.Spacing();
+        ImGui.TextColored(Theme.Muted, "Commands: /pchat (window), /pchat settings, /pchat focus, /pchat reply, /pchat pad (controller mode).");
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private void Check(string label, bool value, Action<bool> set, bool tabs = false)
+    {
+        var v = value;
+        if (ImGui.Checkbox(label, ref v))
+        {
+            set(v);
+            Changed(tabs);
+        }
+    }
+
+    private static void Header(string text) => PrimeTheme.Section(text);
+
+    private static void Hint(string text) => PrimeTheme.Muted(text);
+
+    private static (string, int)[] BuildFocusKeys()
+    {
+        var list = new List<(string, int)> { ("None", 0) };
+        for (var i = 1; i <= 12; i++) list.Add(("F" + i.ToString(CultureInfo.InvariantCulture), 0x6F + i));
+        for (var c = 'A'; c <= 'Z'; c++) list.Add((c.ToString(), c));
+        for (var c = '0'; c <= '9'; c++) list.Add((c.ToString(), c));
+        list.Add(("Insert", 0x2D));
+        list.Add(("Home", 0x24));
+        list.Add(("End", 0x23));
+        list.Add(("Pause", 0x13));
+        list.Add(("Scroll Lock", 0x91));
+        return list.ToArray();
+    }
+}

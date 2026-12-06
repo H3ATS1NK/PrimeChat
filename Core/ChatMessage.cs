@@ -1,0 +1,127 @@
+// Pure. See docs/dev/DESIGN.md §4.2.
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace PrimeChat.Core;
+
+/// <summary>
+/// One chat line, text-only model (no SeString). Immutable after it is added to a ChatStore,
+/// except Id which the store assigns. Safe to share between threads once added.
+/// </summary>
+public sealed class ChatMessage
+{
+    /// <summary>Session-unique, increasing in arrival order. Assigned by ChatStore.Add/AddHistory; 0 before that. Not persisted.</summary>
+    public long Id { get; internal set; }
+
+    /// <summary>UTC time the game stamped (IChatMessage.Timestamp), or capture time if the game gave 0.</summary>
+    public DateTimeOffset Time { get; init; }
+
+    public ChatChannel Channel { get; init; }
+    public RelationKind Source { get; init; }
+    public RelationKind Target { get; init; }
+
+    /// <summary>
+    /// Plain sender name without world or party-number glyphs; "" for system lines.
+    /// For TellOutgoing the game puts the RECIPIENT here; tell tabs treat it as "the partner" in both directions.
+    /// </summary>
+    public string SenderName { get; init; } = "";
+
+    /// <summary>Sender home world row id (World sheet), 0 if same world as the player or unknown.</summary>
+    public uint SenderWorldId { get; init; }
+
+    /// <summary>Sender world name ("Lamia"), "" if unknown/same world.</summary>
+    public string SenderWorld { get; init; } = "";
+
+    /// <summary>True when the local player sent it (Source == LocalPlayer or outgoing tell, or the sender is the local player).</summary>
+    public bool FromLocalPlayer { get; init; }
+
+    /// <summary>Message body as styled runs. Never null; may be empty.</summary>
+    public IReadOnlyList<Segment> Segments { get; init; } = Array.Empty<Segment>();
+
+    private string? plain;
+
+    /// <summary>Concatenated segment text (what search, filters and "copy text" use). Cached.</summary>
+    public string PlainText => plain ??= BuildPlain();
+
+    private string BuildPlain()
+    {
+        if (Segments.Count == 1) return Segments[0].Text;
+        var sb = new StringBuilder();
+        foreach (var s in Segments) sb.Append(s.Text);
+        return sb.ToString();
+    }
+
+    /// <summary>"Name@World" when the world is known and differs, else "Name". "" for system lines.</summary>
+    public string SenderDisplay => SenderWorld.Length > 0 && SenderName.Length > 0 ? SenderName + "@" + SenderWorld : SenderName;
+}
+
+/// <summary>A styled run of text. Links span one or more consecutive segments that share the same LinkInfo instance.</summary>
+public sealed class Segment
+{
+    public string Text { get; init; } = "";
+
+    /// <summary>Explicit colour from the message (UIForeground), 0xRRGGBBAA; null = use the channel colour.</summary>
+    public uint? Color { get; init; }
+
+    public bool Italic { get; init; }
+
+    /// <summary>The link this run belongs to, or null. Consecutive runs of the same link share the same instance (reference equality).</summary>
+    public LinkInfo? Link { get; init; }
+
+    public static Segment Plain(string text) => new() { Text = text };
+}
+
+public enum LinkKind : byte
+{
+    None = 0,
+    Item = 1,
+    Map = 2,
+    Player = 3,
+    Url = 4,
+    Quest = 5,
+    Status = 6,
+    PartyFinder = 7,
+}
+
+/// <summary>
+/// Everything needed to act on a link without the original SeString. Flat (one class, unused fields default)
+/// so it serialises trivially into history. Only the fields of the given Kind are meaningful.
+/// </summary>
+public sealed class LinkInfo
+{
+    public LinkKind Kind { get; init; }
+
+    // Item: ItemId is the base id (no HQ/collectible offset). EventItem ids (>= 2,000,000) are kept as-is.
+    public uint ItemId { get; init; }
+    public bool Hq { get; init; }
+    public bool Collectible { get; init; }
+
+    // Map: raw values rebuild the flag exactly (MapLinkPayload(territory, map, rawX, rawY)); X/Y are the "nice" map coords for display.
+    public uint TerritoryId { get; init; }
+    public uint MapId { get; init; }
+    public int RawX { get; init; }
+    public int RawY { get; init; }
+    public float X { get; init; }
+    public float Y { get; init; }
+    public string PlaceName { get; init; } = "";
+
+    // Player
+    public string PlayerName { get; init; } = "";
+    public uint WorldId { get; init; }
+    public string WorldName { get; init; } = "";
+
+    // Url (already normalised: has a scheme, http or https only)
+    public string Url { get; init; } = "";
+
+    /// <summary>Quest / Status / PartyFinder listing row id.</summary>
+    public uint RowId { get; init; }
+
+    public static LinkInfo ForItem(uint itemId, bool hq, bool collectible = false) => new() { Kind = LinkKind.Item, ItemId = itemId, Hq = hq, Collectible = collectible };
+    public static LinkInfo ForPlayer(string name, uint worldId, string worldName) => new() { Kind = LinkKind.Player, PlayerName = name, WorldId = worldId, WorldName = worldName };
+    public static LinkInfo ForUrl(string url) => new() { Kind = LinkKind.Url, Url = url };
+    public static LinkInfo ForMap(uint territoryId, uint mapId, int rawX, int rawY, float x, float y, string placeName) =>
+        new() { Kind = LinkKind.Map, TerritoryId = territoryId, MapId = mapId, RawX = rawX, RawY = rawY, X = x, Y = y, PlaceName = placeName ?? "" };
+    /// <summary>Quest / Status / PartyFinder link (row id = quest id, status id, or listing id).</summary>
+    public static LinkInfo ForRow(LinkKind kind, uint rowId) => new() { Kind = kind, RowId = rowId };
+}

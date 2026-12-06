@@ -1,0 +1,166 @@
+// SHARED CONTRACT between B (game bridge, implements IChatHost) and C (UI, implements IChatUi).
+// Frozen: changing anything here needs agreement of B and C (and A if a Core type is involved). See DESIGN.md §5.
+// May use Core types, System.*, and Dalamud's ImGui/gamepad value types; never FFXIVClientStructs or Svc.
+using System;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.GamePad;
+using PrimeChat.Core;
+
+namespace PrimeChat.Contracts;
+
+public enum FontRole : byte
+{
+    /// <summary>Message text.</summary>
+    Regular,
+    /// <summary>Sender names (and headers).</summary>
+    Bold,
+    /// <summary>Timestamps, channel tags, badges (about 80% of Regular).</summary>
+    Small,
+}
+
+/// <summary>Item facts for the hover tooltip (Lumina Item / EventItem sheet). Strings are plain text.</summary>
+public sealed record ItemTooltip(
+    uint ItemId, bool Hq, string Name, uint IconId, int ItemLevel, int EquipLevel,
+    string Category, byte Rarity, string Description, bool Untradable, bool Unique);
+
+/// <summary>One frame of controller input as seen by PrimeChat. Pressed = went down this frame.</summary>
+public readonly record struct PadFrame(bool PadMode, GamepadButtons Pressed, GamepadButtons Held, Vector2 LeftStick, Vector2 RightStick);
+
+public enum SendStatus : byte
+{
+    /// <summary>Queued; the game will process it on the next framework tick.</summary>
+    Queued,
+    /// <summary>OutgoingLine was not Ok (see Reason).</summary>
+    Rejected,
+    /// <summary>More than 5 sends in 3 seconds, or one already queued this frame.</summary>
+    RateLimited,
+    NotLoggedIn,
+    /// <summary>The game refused it before processing (e.g. the sanitiser would change the text). Message explains.</summary>
+    Refused,
+}
+
+public readonly record struct SendResult(SendStatus Status, SendRejectReason Reason, string Message)
+{
+    public bool Ok => Status == SendStatus.Queued;
+}
+
+/// <summary>
+/// Everything the UI needs from the game side. Implemented by B (Game/ChatHost.cs).
+/// Threading: all members are called from the UI draw (game main thread). None of them throws: failures return
+/// false/null/a SendResult and are logged by B (without chat content).
+/// </summary>
+public interface IChatHost
+{
+    // ---- model ----
+    ChatStore Store { get; }
+    IHistoryStore History { get; }
+    /// <summary>Deletes every history file and the write queue on the background history worker (never in the draw).</summary>
+    void DeleteAllHistory();
+    /// <summary>True from DeleteAllHistory until the background worker has finished deleting.</summary>
+    bool HistoryDeletePending { get; }
+    /// <summary>The live settings object (part of B's Configuration). The UI edits it in place, then calls SettingsChanged.</summary>
+    ChatSettings Settings { get; }
+    /// <summary>
+    /// Persist (debounced ~1 s) and apply: font rebuild if family/size changed, Store.SetTabs when tabsChanged,
+    /// history options, native-chat hide state, focus key.
+    /// </summary>
+    void SettingsChanged(bool tabsChanged = false);
+
+    // ---- identity (local only, never logged or sent anywhere) ----
+    bool IsLoggedIn { get; }
+    /// <summary>"First Last", "" when logged out.</summary>
+    string LocalPlayerName { get; }
+    string LocalWorldName { get; }
+    /// <summary>2026-12-06 tell world: the home world PrimeChat last saw this "First Last" on (chat, links), or null.</summary>
+    string? KnownWorld(string playerName) => null;
+    /// <summary>2026-12-06 pop out: the game's ScreenMode (0 windowed, 1 full screen, 2 borderless windowed), -1 unknown.</summary>
+    int GameScreenMode => -1;
+
+    // ---- companion window (DESIGN.md §10) ----
+    /// <summary>The companion app is connected right now.</summary>
+    bool CompanionConnected => false;
+    /// <summary>The desktop window (an OS window inside the plugin) is open.</summary>
+    bool DesktopWindowOpen => false;
+    /// <summary>Opens the desktop window on that tab, or closes it.</summary>
+    void ToggleDesktopWindow(string? tabId) { }
+    /// <summary>The companion app has run on this PC before (so OpenCompanion can start it).</summary>
+    bool CompanionAppFound => false;
+    /// <summary>Starts the companion app the player installed. False when it is not found or could not start.</summary>
+    bool OpenCompanion() => false;
+
+    // ---- sending: called ONLY by the input box when the player presses Enter ----
+    /// <summary>Re-checks line.Ok, rate-limits, and queues it for the game's own chat processing on the framework thread.</summary>
+    SendResult Send(OutgoingLine line);
+
+    // ---- links ----
+    ItemTooltip? GetItemTooltip(uint itemId, bool hq);
+    /// <summary>Quest or Status name for LinkKind.Quest/Status tooltips; null if unknown.</summary>
+    string? GetRowName(LinkKind kind, uint rowId);
+    /// <summary>Game icon texture (cached by Dalamud). False while loading or unknown.</summary>
+    bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size);
+    /// <summary>Opens the game map at the link's flag (IGameGui.OpenMapWithMapLink). False if the game refused.</summary>
+    bool OpenMap(LinkInfo map);
+    /// <summary>Opens an http(s) URL in the default browser. The UI MUST have shown its confirm popup first; B re-checks UrlDetector.IsSafeToOpen.</summary>
+    void OpenUrl(string url);
+    /// <summary>Builds the token + data for "Link in chat" ("[Iron Ingot]" plus the HQ glyph when hq).</summary>
+    PendingItemLink MakeItemLink(uint itemId, bool hq);
+    /// <summary>Opens the history folder in Windows Explorer (local only).</summary>
+    void OpenHistoryFolder();
+
+    // ---- native chat ----
+    /// <summary>True while B is currently keeping the game's chat log hidden.</summary>
+    bool NativeChatHidden { get; }
+
+    // ---- history pause (session only; not saved) ----
+    /// <summary>While true, new lines are not written to the history files (they stay in the window). Off at every start.</summary>
+    bool HistoryPaused { get; set; }
+
+    // ---- sounds ----
+    /// <summary>Plays the game's chat sound effect &lt;se.N&gt; (1-16) once: the settings window's "Test" button.</summary>
+    void PreviewSound(int seId);
+
+    // ---- fonts & colours ----
+    /// <summary>Pushes the font for a role; dispose to pop. Never throws; returns a no-op when fonts are not ready.</summary>
+    IDisposable PushFont(FontRole role);
+    bool FontsReady { get; }
+    /// <summary>Changes whenever fonts were rebuilt: the UI drops its text layout cache.</summary>
+    int FontGeneration { get; }
+    /// <summary>Colour for a channel: player override, else game colour (if UseGameColours), else Channels.DefaultColor. Alpha 1.</summary>
+    Vector4 ChannelColour(ChatChannel channel);
+    /// <summary>The colour the game's own Log Window settings use for this channel (for "reset to game colour").</summary>
+    Vector4 GameChannelColour(ChatChannel channel);
+
+    // ---- controller ----
+    PadFrame Pad { get; }
+    /// <summary>Controller mode on: gamepad drives PrimeChat (ImGui gamepad nav, game gets no pad input). Off: back to the game.</summary>
+    void SetPadMode(bool on);
+}
+
+/// <summary>
+/// The UI as seen by B. Implemented by C (UI/ChatUi.cs), constructed by Plugin as new ChatUi(host, windowSystem).
+/// Threading: FocusInput/OfferItemLink may be called from the framework thread or a context-menu callback; the
+/// implementation only enqueues (thread-safe) and acts in the next Draw.
+/// </summary>
+public interface IChatUi : IDisposable
+{
+    /// <summary>The main chat window is open (and not collapsed). B hides the native chat only while this is true.</summary>
+    bool IsOpen { get; }
+    void Toggle();
+    void Open();
+    void OpenSettings();
+    /// <summary>Open the window if needed and put the keyboard cursor in the input. prefill (e.g. "/tell Name@World ") replaces an EMPTY input only.</summary>
+    void FocusInput(string? prefill = null);
+    /// <summary>
+    /// The game's own "open chat" key was redirected to PrimeChat (native chat hidden). Like FocusInput, but if the key was
+    /// '/', the input starts with '/' (so a command is not sent as plain text).
+    /// </summary>
+    void FocusInputFromGameKey();
+    /// <summary>
+    /// The game opened its chat input with a tell target (party list "Send Tell", the Reply key...) while the native chat
+    /// is hidden: switch PrimeChat's input to a tell to target ("First Last" or "First Last@World") and focus it. Nothing is sent.
+    /// </summary>
+    void StartTellFromGame(string target);
+    /// <summary>Insert an item link token into the input, then focus it. Ignored unless ItemLinkPolicy.Allowed(source): only an explicit "Link in chat".</summary>
+    void OfferItemLink(PendingItemLink link, ItemLinkSource source);
+}

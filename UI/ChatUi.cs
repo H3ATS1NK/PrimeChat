@@ -1,0 +1,429 @@
+// IChatUi implementation; creates and owns the windows. See docs/dev/DESIGN.md §7.
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Windowing;
+using PrimeChat.Contracts;
+using PrimeChat.Core;
+using PrimeShared;
+
+namespace PrimeChat.UI;
+
+internal enum StatusKind : byte { Info, Warning, Error }
+
+/// <summary>
+/// The UI as seen by the bridge, and the shared per-frame state of the UI parts (fonts, colours, input state).
+/// The UI reaches the game only through <see cref="IChatHost"/>. Every draw entry point is wrapped in try/catch.
+/// </summary>
+public sealed class ChatUi : IChatUi
+{
+    /// <summary>
+    /// Optional error sink set by the bridge (e.g. to Svc.Log.Warning). Receives only the place, the exception type and
+    /// its stack trace: never chat text, names or exception messages (they could contain chat text).
+    /// </summary>
+    public static Action<string>? ErrorLog { get; set; }
+
+    private readonly WindowSystem windows;
+    private readonly Dictionary<string, long> errorTimes = new();
+    private readonly uint[] colourCache = new uint[256];
+    private readonly int[] colourStamp = new int[256];
+    private readonly Dictionary<int, string> jumpLabels = new();
+    private readonly List<string> storePartners = new();
+    private List<string> recentPartners = new();
+    private long recentPartnersVersion = -1;
+    private int recentPartnersTabs = -1;
+    private int frame;
+    // what the mention matcher was last built from (compared part by part: no string is built per frame)
+    private string? mentionName;
+    private bool mentionFirst;
+    private bool mentionLast;
+    private int mentionVersion = -1;
+
+    /// <summary>Requests from other threads (focus / item link), drained at the start of the main window's Draw.</summary>
+    internal readonly ConcurrentQueue<Action> Pending = new();
+
+    public ChatUi(IChatHost host, WindowSystem windows)
+    {
+        Host = host;
+        this.windows = windows;
+        Links = new LinkInteraction(this);
+        Url = new UrlConfirm(this);
+        Search = new SearchPanel(this);
+        Pad = new PadNav(this);
+        Input = new InputBar(this);
+        Main = new ChatWindow(this);
+        SettingsWin = new SettingsWindow(this);
+        windows.AddWindow(Main);
+        windows.AddWindow(SettingsWin);
+    }
+
+    internal IChatHost Host { get; }
+    internal ChatWindow Main { get; }
+    internal SettingsWindow SettingsWin { get; }
+    internal LinkInteraction Links { get; }
+    internal UrlConfirm Url { get; }
+    internal SearchPanel Search { get; }
+    internal PadNav Pad { get; }
+    internal InputBar Input { get; }
+
+    /// <summary>Bumped by every UI edit of the settings: feeds re-run RowBuilder and drop cached layouts.</summary>
+    internal int SettingsVersion { get; private set; }
+
+    // ---- per-frame state (set by ChatWindow.BeginFrame)
+    internal FontSet Fonts;
+    internal LayoutStyle Style;
+    internal bool NavVisible { get; private set; }
+    internal bool PadMode => Pad.Active;
+    internal bool PadBackPressed => Pad.BackPressed;
+    /// <summary>Select on the pad, the Menu key or Shift+F10 this frame: opens the focused item's menu.</summary>
+    internal bool ContextPressed { get; private set; }
+    /// <summary>The main window is drawn and not idle-hidden (used to mark tabs read).</summary>
+    internal bool WindowVisible => Main.DrawnRecently;
+    internal TabDefinition? CurrentTab => Main.CurrentTab;
+
+    // ------------------------------------------------------------------ IChatUi
+
+    public bool IsOpen => Main.IsOpen && Main.DrawnRecently;
+
+    // ---- diag.txt only (states and counts)
+    internal bool DiagMainOpen => Main.IsOpen;
+    internal bool DiagDrawnRecently => Main.DrawnRecently;
+    /// <summary>How often the input got a '/' because the redirected game key was '/'.</summary>
+    internal static int DiagSlashPrefills;
+
+    /// <summary>/pchat popout and the settings button: the desktop window, on the tab shown here.</summary>
+    public void ToggleDesktopWindow()
+    {
+        var wasOpen = Host.DesktopWindowOpen;
+        Host.ToggleDesktopWindow(Main.Tabs.Current?.Id);
+        SetStatus(wasOpen ? "Desktop window closed." : "Desktop window opened: it sits on your desktop, outside the game.", StatusKind.Info);
+    }
+
+    public void Toggle()
+    {
+        // Open but collapsed (not drawn) counts as closed: bring it back instead of closing it.
+        if (IsOpen) Main.RequestClose();
+        else Open();
+    }
+
+    /// <summary>/pchat pad: open the window and toggle controller mode through PadNav, so the "turn on plugin gamepad input" hint shows.</summary>
+    internal void TogglePadMode()
+    {
+        Open();
+        Pad.Toggle();
+    }
+
+    public void Open()
+    {
+        Main.IsOpen = true;
+        Main.Uncollapse();
+    }
+
+    /// <summary>
+    /// Neither PrimeChat nor the game's chat log has been on screen for a few seconds (NoChatGuard): a small box in the
+    /// bottom-left corner with a way back. Opening PrimeChat is the only thing it does.
+    /// </summary>
+    internal void DrawNoChatRescue(NoChatGuard guard)
+    {
+        if (!guard.Showing) return;
+        var vp = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(new System.Numerics.Vector2(vp.WorkPos.X + 16, vp.WorkPos.Y + vp.WorkSize.Y - 16), ImGuiCond.Always,
+            new System.Numerics.Vector2(0, 1));
+        ImGui.SetNextWindowBgAlpha(0.9f);
+        const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings
+                                       | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoMove; // no NoNav: a controller can reach "Open chat"
+        if (ImGui.Begin("##PrimeChatNoChat", flags))
+        {
+            ImGui.TextUnformatted("No chat on screen.");
+            if (PrimeTheme.PrimaryButton("Open chat")) Open();
+            if (ImGui.IsItemHovered())
+            {
+                PrimeTheme.BeginTooltip();
+                ImGui.TextUnformatted("Opens Prime Chat. You can also type /pchat.");
+                ImGui.TextUnformatted("The game's own chat may be hidden by your HUD layout.");
+                PrimeTheme.EndTooltip();
+            }
+            ImGui.SameLine();
+            if (PrimeTheme.SecondaryButton("Not now")) guard.Dismiss();
+        }
+        ImGui.End();
+    }
+
+    public void OpenSettings()
+    {
+        SettingsWin.IsOpen = true;
+        SettingsWin.BringToFront();
+    }
+
+    public void FocusInput(string? prefill = null)
+    {
+        Open();
+        Main.RequestFocus = true;
+        Pending.Enqueue(() => Input.RequestFocus(prefill));
+    }
+
+    public void FocusInputFromGameKey()
+    {
+        Open();
+        Main.RequestFocus = true;
+        Pending.Enqueue(() => Input.RequestFocusFromGame());
+    }
+
+    public void StartTellFromGame(string target)
+    {
+        if (string.IsNullOrWhiteSpace(target)) { FocusInputFromGameKey(); return; }
+        Open();
+        Main.RequestFocus = true;
+        Pending.Enqueue(() =>
+        {
+            Input.StartTell(target.Trim());
+            SetStatus("Tell to " + target.Trim() + ": type your line and press Enter.", StatusKind.Info);
+        });
+    }
+
+    /// <summary>/pchat reply, Ctrl+R, the "Reply" button: a tell to whoever sent the last tell. Nothing is sent.</summary>
+    internal void ReplyToLastTell()
+    {
+        Open();
+        Main.RequestFocus = true;
+        Pending.Enqueue(() =>
+        {
+            var (from, id) = Host.Store.LastIncomingTell;
+            if (from.Length == 0)
+            {
+                SetStatus("No tell received yet this session.", StatusKind.Info);
+                Input.RequestFocus();
+                return;
+            }
+            TellSeenId = Math.Max(TellSeenId, id);
+            Input.StartTell(from);
+        });
+    }
+
+    /// <summary>Id of the newest incoming tell the player has seen (the status-line notice shows newer ones).</summary>
+    internal long TellSeenId { get; set; }
+
+    public void OfferItemLink(PendingItemLink link, ItemLinkSource source)
+    {
+        if (link == null || !ItemLinkPolicy.Allowed(source)) return; // only an explicit "Link in chat" (DESIGN §6.4)
+        Open();
+        Main.RequestFocus = true;
+        Pending.Enqueue(() => Input.InsertItemLink(link, source));
+    }
+
+    public void Dispose()
+    {
+        try { Search.Dispose(); } catch (Exception) { /* nothing to recover */ }
+    }
+
+    // ------------------------------------------------------------------ shared helpers for the UI parts
+
+    internal void BeginFrame()
+    {
+        frame++;
+        var io = ImGui.GetIO();
+        NavVisible = io.NavVisible;
+        // Typed characters reach ImGui's queue even when the game has the keyboard; remember when a '/' was typed so a
+        // redirected "open chat" keypress can tell '/' (start a command) from Enter.
+        foreach (var ch in io.InputQueueCharacters.AsSpan())
+            if (ch == '/') { slashTypedAt = Environment.TickCount64; break; }
+        ContextPressed = ImGui.IsKeyPressed(ImGuiKey.Menu, false) || (io.KeyShift && ImGui.IsKeyPressed(ImGuiKey.F10, false));
+
+        var s = Host.Settings;
+        var name = Host.LocalPlayerName ?? "";
+        // Rebuilt only when the name or the mention settings change (SettingsVersion covers keyword edits).
+        if (!string.Equals(name, mentionName, StringComparison.Ordinal) || s.HighlightMyName != mentionFirst
+            || s.HighlightLastName != mentionLast || SettingsVersion != mentionVersion)
+        {
+            mentionName = name;
+            mentionFirst = s.HighlightMyName;
+            mentionLast = s.HighlightLastName;
+            mentionVersion = SettingsVersion;
+            var mm = MentionMatcher.For(name, s.HighlightMyName, s.HighlightLastName, s.HighlightKeywords);
+            Style.Mentions = mm.IsEmpty ? null : mm;
+            Style.MentionKey = mm.Key;
+        }
+        Style.Timestamps = s.ShowTimestamps;
+        Style.H24 = s.Use24HourClock;
+        Style.Seconds = s.ShowSeconds;
+        Style.BoldSenders = s.BoldSenders;
+        if (PrimeTheme.Fonts != null && PrimeTheme.Fonts.Enabled != s.GameFontForUi) PrimeTheme.Fonts.Enabled = s.GameFontForUi;
+    }
+
+    private long slashTypedAt = long.MinValue / 2;
+
+    /// <summary>A '/' character was typed within the last 400 ms (seen in ImGui's input queue).</summary>
+    internal bool SlashTypedRecently() => Environment.TickCount64 - slashTypedAt < 400;
+
+    /// <summary>Called after Pad.Update so Select counts for this frame.</summary>
+    internal void RefreshContextKey()
+    {
+        ContextPressed |= Pad.ContextPressed;
+    }
+
+    /// <summary>Channel colour as ImGui ABGR, cached per frame.</summary>
+    internal uint ChannelU32(ChatChannel c)
+    {
+        var i = (ushort)c;
+        if (i >= colourCache.Length) return Theme.Pack(Host.ChannelColour(c));
+        if (colourStamp[i] != frame)
+        {
+            colourStamp[i] = frame;
+            colourCache[i] = Theme.Pack(Host.ChannelColour(c));
+        }
+        return colourCache[i];
+    }
+
+    /// <summary>Settings were edited by the UI. layout=false for changes that do not affect the feed (e.g. last channel).</summary>
+    internal void Changed(bool tabsChanged, bool layout = true)
+    {
+        if (layout || tabsChanged) SettingsVersion++;
+        try { Host.SettingsChanged(tabsChanged); }
+        catch (Exception ex) { ReportError(ex, "settings changed"); }
+    }
+
+    private string status = "";
+    private StatusKind statusKind;
+    private long statusAt;
+
+    internal void SetStatus(string text, StatusKind kind)
+    {
+        status = text ?? "";
+        statusKind = kind;
+        statusAt = Environment.TickCount64;
+    }
+
+    /// <summary>The current status line text (empty when expired).</summary>
+    internal (string Text, StatusKind Kind) CurrentStatus()
+    {
+        if (status.Length == 0) return ("", StatusKind.Info);
+        var life = statusKind == StatusKind.Info ? 5000 : statusKind == StatusKind.Warning ? 10000 : 15000;
+        if (Environment.TickCount64 - statusAt > life) { status = ""; return ("", StatusKind.Info); }
+        return (status, statusKind);
+    }
+
+    internal void ReportError(Exception ex, string where)
+    {
+        var now = Environment.TickCount64;
+        if (errorTimes.TryGetValue(where, out var last) && now - last < 10_000) return;
+        if (errorTimes.Count > 64) errorTimes.Clear();
+        errorTimes[where] = now;
+        SetStatus("Something went wrong (" + where + "). Prime Chat keeps running.", StatusKind.Error);
+        try { ErrorLog?.Invoke("PrimeChat UI: " + where + ": " + ex.GetType().FullName + Environment.NewLine + ex.StackTrace); }
+        catch (Exception) { /* never throw from error reporting */ }
+    }
+
+    internal string JumpLabel(int n)
+    {
+        if (!jumpLabels.TryGetValue(n, out var s))
+        {
+            if (jumpLabels.Count > 100) jumpLabels.Clear();
+            s = "Newest (" + (n >= 999 ? "999+" : n.ToString(CultureInfo.InvariantCulture)) + ")";
+            jumpLabels[n] = s;
+        }
+        return s;
+    }
+
+    internal static int IndexOfTab(List<TabDefinition> tabs, string? id)
+    {
+        if (id == null) return -1;
+        for (var i = 0; i < tabs.Count; i++) if (tabs[i].Id == id) return i;
+        return -1;
+    }
+
+    internal void OpenSettingsAtTab(string tabId) => SettingsWin.OpenAtTab(tabId);
+
+    internal void RemoveTab(string tabId) => Main.Tabs.RemoveTab(tabId);
+
+    /// <summary>Select the tell tab for partner ("Name" or "Name@World"), creating it if needed.</summary>
+    internal void OpenTellTab(string partner)
+    {
+        if (string.IsNullOrWhiteSpace(partner)) return;
+        var tabs = Host.Settings.Tabs;
+        var name = NameOnly(partner);
+        foreach (var t in tabs)
+        {
+            if (t.TellPartner == null) continue;
+            if (string.Equals(t.TellPartner, partner, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(NameOnly(t.TellPartner), name, StringComparison.OrdinalIgnoreCase))
+            {
+                Main.Tabs.Select(t.Id);
+                return;
+            }
+        }
+        var tab = TabPresets.TellTab(partner);
+        tabs.Add(tab);
+        Changed(true);
+        Main.Tabs.Select(tab.Id);
+    }
+
+    /// <summary>Adds a Sender include/exclude rule to the current tab (from a player's menu).</summary>
+    internal void AddQuickFilter(string playerName, RuleMode mode)
+    {
+        var tab = CurrentTab;
+        if (tab == null || string.IsNullOrWhiteSpace(playerName)) return;
+        // Whole-name match ("Ann Lee" or "Ann Lee@World"), never a substring: hiding "Ann Lee" must not hide "Joann Leeroy".
+        var nameOnly = NameOnly(playerName.Trim());
+        tab.Rules.Add(new FilterRule
+        {
+            Enabled = true, Field = RuleField.Sender, Mode = mode, IsRegex = true,
+            Pattern = QuickFilterPattern(nameOnly),
+        });
+        Changed(true);
+        SetStatus((mode == RuleMode.Include ? "Showing only that player" : "Hiding that player") + " in \"" + tab.Name
+                  + "\". Undo: right-click the tab > Clear filter rules.", StatusKind.Info);
+    }
+
+    /// <summary>
+    /// Tell partners for the target picker: tell tabs first, then the store's recent partners (tracked as tells arrive,
+    /// so nothing is copied while the popup is open). Rebuilt only when either changes.
+    /// </summary>
+    internal List<string> RecentTellPartners()
+    {
+        var tabs = Host.Settings.Tabs;
+        var v = Host.Store.TellPartnersVersion;
+        var tabKey = tabs.Count * 31 + SettingsVersion;
+        if (v == recentPartnersVersion && tabKey == recentPartnersTabs) return recentPartners;
+        recentPartnersVersion = v;
+        recentPartnersTabs = tabKey;
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in tabs)
+            if (t.TellPartner != null && seen.Add(t.TellPartner)) list.Add(t.TellPartner);
+        Host.Store.CopyRecentTellPartners(storePartners);
+        foreach (var p in storePartners)
+        {
+            if (list.Count >= 20) break;
+            if (seen.Add(p)) list.Add(p);
+        }
+        recentPartners = list;
+        return list;
+    }
+
+    /// <summary>Closes every tell tab (the Tells tab and the history keep the lines).</summary>
+    internal void CloseAllTellTabs()
+    {
+        var tabs = Host.Settings.Tabs;
+        var n = tabs.RemoveAll(t => t.TellPartner != null);
+        if (n == 0) { SetStatus("There are no tell tabs.", StatusKind.Info); return; }
+        Changed(true);
+        SetStatus(n.ToString(CultureInfo.InvariantCulture) + (n == 1 ? " tell tab closed." : " tell tabs closed."), StatusKind.Info);
+    }
+
+    internal void MarkAllRead()
+    {
+        Host.Store.MarkAllRead();
+        TellSeenId = Math.Max(TellSeenId, Host.Store.LastIncomingTell.Id);
+    }
+
+    /// <summary>Anchored, escaped regex for a quick player filter (matches the name with or without "@World").</summary>
+    internal static string QuickFilterPattern(string name) => SenderRules.ExactNamePattern(name);
+
+    private static string NameOnly(string partner)
+    {
+        var at = partner.IndexOf('@');
+        return at >= 0 ? partner.Substring(0, at) : partner;
+    }
+}

@@ -1,0 +1,322 @@
+// Hover tooltips and click/right-click menus for links and messages. See docs/dev/DESIGN.md §7.4.
+using System;
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using Dalamud.Bindings.ImGui;
+using PrimeChat.Contracts;
+using PrimeChat.Core;
+using PrimeShared;
+
+namespace PrimeChat.UI;
+
+/// <summary>
+/// Link and message interaction. The painter reports hover/click/context; menus are opened here at the main
+/// window's root (OpenPopup and BeginPopup must share one ID stack). Nothing here sends chat: "Send a tell" and
+/// "Reply" only prepare the input box; the player still types and presses Enter.
+/// </summary>
+internal sealed class LinkInteraction
+{
+    private const string PopupId = "##pc_linkmenu";
+
+    private readonly ChatUi ui;
+    private LinkInfo? menuLink;
+    private ChatMessage? menuMessage;
+    private bool openRequested;
+
+    public LinkInteraction(ChatUi ui) => this.ui = ui;
+
+    // ------------------------------------------------------------------ events from the painter
+
+    public void Tooltip(LinkInfo link, ChatMessage m)
+    {
+        var host = ui.Host;
+        PrimeTheme.BeginTooltip();
+        try
+        {
+            switch (link.Kind)
+            {
+                case LinkKind.Item:
+                    ItemTooltip(link, m);
+                    break;
+                case LinkKind.Map:
+                    ImGui.TextUnformatted(MapText(link));
+                    ImGui.TextColored(Theme.Muted, "Click: open the map at this flag. Right-click: more.");
+                    break;
+                case LinkKind.Player:
+                    ImGui.TextUnformatted(PlayerText(link));
+                    ImGui.TextColored(Theme.Muted, "Click or right-click: tell, tell tab, filter, copy.");
+                    break;
+                case LinkKind.Url:
+                    ImGui.PushTextWrapPos(ImGui.GetFontSize() * 30f);
+                    ImGui.TextUnformatted(link.Url);
+                    ImGui.PopTextWrapPos();
+                    ImGui.TextColored(Theme.Muted, "Click: open in your browser (asks first). Right-click: copy.");
+                    break;
+                case LinkKind.Quest:
+                case LinkKind.Status:
+                    ImGui.TextUnformatted(host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m));
+                    ImGui.TextColored(Theme.Muted, link.Kind == LinkKind.Quest ? "Quest" : "Status effect");
+                    break;
+                case LinkKind.PartyFinder:
+                    ImGui.TextUnformatted("Party Finder listing #" + link.RowId.ToString(CultureInfo.InvariantCulture));
+                    ImGui.TextColored(Theme.Muted, "Open it from the game's Party Finder window.");
+                    break;
+                default:
+                    ImGui.TextUnformatted(LinkText(link, m));
+                    break;
+            }
+        }
+        finally
+        {
+            PrimeTheme.EndTooltip();
+        }
+    }
+
+    public void Click(LinkInfo link, ChatMessage m)
+    {
+        switch (link.Kind)
+        {
+            case LinkKind.Map:
+                if (!ui.Host.OpenMap(link)) ui.SetStatus("The game did not open the map for this flag.", StatusKind.Warning);
+                break;
+            case LinkKind.Url:
+                ui.Url.Ask(link.Url);
+                break;
+            case LinkKind.None:
+                break;
+            default:
+                Context(link, m);
+                break;
+        }
+    }
+
+    /// <summary>Right-click / Select / Menu key: link menu, or the message menu when link is null.</summary>
+    public void Context(LinkInfo? link, ChatMessage m)
+    {
+        menuLink = link is { Kind: LinkKind.None } ? null : link;
+        menuMessage = m;
+        openRequested = true;
+    }
+
+    // ------------------------------------------------------------------ menus (called at the window root)
+
+    public void DrawPopups()
+    {
+        if (openRequested)
+        {
+            openRequested = false;
+            ImGui.OpenPopup(PopupId);
+        }
+        if (!ImGui.BeginPopup(PopupId)) return;
+        try
+        {
+            var m = menuMessage;
+            if (m == null) { ImGui.CloseCurrentPopup(); return; }
+            if (ImGui.IsKeyPressed(ImGuiKey.Escape)) { ImGui.CloseCurrentPopup(); return; }
+            if (menuLink != null) LinkMenu(menuLink, m);
+            else MessageMenu(m);
+        }
+        finally
+        {
+            ImGui.EndPopup();
+        }
+    }
+
+    private void LinkMenu(LinkInfo link, ChatMessage m)
+    {
+        var host = ui.Host;
+        switch (link.Kind)
+        {
+            case LinkKind.Item:
+            {
+                var name = ItemName(link, m);
+                ImGui.TextColored(Theme.Muted, name);
+                ImGui.Separator();
+                if (ImGui.MenuItem("Link in chat"))
+                {
+                    ui.Input.InsertItemLink(host.MakeItemLink(link.ItemId, link.Hq), ItemLinkSource.LinkInChatMenu);
+                    ImGui.CloseCurrentPopup();
+                }
+                PrimeTheme.Tooltip("Puts the item link in the input box. You still press Enter to send.");
+                if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(name); ui.SetStatus("Copied.", StatusKind.Info); }
+                if (ImGui.MenuItem("Search history for it")) ui.Search.OpenWith(text: name, sender: null);
+                break;
+            }
+            case LinkKind.Map:
+            {
+                var text = MapText(link);
+                ImGui.TextColored(Theme.Muted, text);
+                ImGui.Separator();
+                if (ImGui.MenuItem("Open map") && !host.OpenMap(link)) ui.SetStatus("The game did not open the map for this flag.", StatusKind.Warning);
+                if (ImGui.MenuItem("Copy place and coordinates")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
+                break;
+            }
+            case LinkKind.Player:
+            {
+                var target = TellTarget.Format(link.PlayerName, link.WorldName);
+                ImGui.TextColored(Theme.Muted, PlayerText(link));
+                ImGui.Separator();
+                if (ImGui.MenuItem("Send a tell")) { ui.Input.StartTell(target); ImGui.CloseCurrentPopup(); }
+                PrimeTheme.Tooltip("Switches the input to a tell to this player. Nothing is sent until you type and press Enter.");
+                if (ImGui.MenuItem("Open tell tab")) ui.OpenTellTab(target);
+                if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(link.PlayerName); ui.SetStatus("Copied.", StatusKind.Info); }
+                if (link.WorldName.Length > 0 && ImGui.MenuItem("Copy name@world")) { ImGui.SetClipboardText(target); ui.SetStatus("Copied.", StatusKind.Info); }
+                ImGui.Separator();
+                if (ImGui.MenuItem("Show only this player in this tab")) ui.AddQuickFilter(link.PlayerName, RuleMode.Include);
+                if (ImGui.MenuItem("Hide this player in this tab")) ui.AddQuickFilter(link.PlayerName, RuleMode.Exclude);
+                if (ImGui.MenuItem("Search their messages")) ui.Search.OpenWith(text: null, sender: link.PlayerName);
+                break;
+            }
+            case LinkKind.Url:
+            {
+                ImGui.TextColored(Theme.Muted, Shorten(link.Url, 60));
+                ImGui.Separator();
+                if (ImGui.MenuItem("Open in browser...")) ui.Url.Ask(link.Url);
+                if (ImGui.MenuItem("Copy link")) { ImGui.SetClipboardText(link.Url); ui.SetStatus("Copied.", StatusKind.Info); }
+                break;
+            }
+            default:
+            {
+                var text = link.Kind is LinkKind.Quest or LinkKind.Status
+                    ? host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m)
+                    : LinkText(link, m);
+                ImGui.TextColored(Theme.Muted, Shorten(text, 60));
+                ImGui.Separator();
+                if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
+                break;
+            }
+        }
+        ImGui.Separator();
+        if (ImGui.BeginMenu("Message"))
+        {
+            MessageMenu(m);
+            ImGui.EndMenu();
+        }
+    }
+
+    private void MessageMenu(ChatMessage m)
+    {
+        if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(m.PlainText); ui.SetStatus("Copied.", StatusKind.Info); }
+        if (ImGui.MenuItem("Copy with time and sender")) { ImGui.SetClipboardText(FullLine(m)); ui.SetStatus("Copied.", StatusKind.Info); }
+        if (ui.Search.IsOpen && !ui.Search.InContext && ImGui.MenuItem("Show in context")) ui.Search.ShowContext(m);
+        var reply = SendChannels.FromIncoming(m.Channel);
+        if (reply.HasValue)
+        {
+            var target = Channels.IsTell(m.Channel) && m.SenderName.Length > 0 ? TellTarget.Format(m.SenderName, m.SenderWorld) : null;
+            if (ImGui.MenuItem("Reply in " + SendChannels.Label(reply.Value)))
+            {
+                ui.Input.SetChannel(reply.Value, target, focus: true);
+                ImGui.CloseCurrentPopup();
+            }
+        }
+        if (m.SenderName.Length > 0)
+        {
+            if (ImGui.MenuItem("Search this sender")) ui.Search.OpenWith(text: null, sender: m.SenderName);
+            if (ImGui.MenuItem("Send " + m.SenderName + " a tell"))
+            {
+                ui.Input.StartTell(TellTarget.Format(m.SenderName, m.SenderWorld));
+                ImGui.CloseCurrentPopup();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private void ItemTooltip(LinkInfo link, ChatMessage m)
+    {
+        var host = ui.Host;
+        var tt = host.GetItemTooltip(link.ItemId, link.Hq);
+        if (tt == null)
+        {
+            ImGui.TextUnformatted(LinkText(link, m));
+            ImGui.TextColored(Theme.Muted, "Item #" + link.ItemId.ToString(CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            var iconSize = new Vector2(40f * Theme.Scale);
+            if (tt.IconId != 0 && host.TryGetIcon(tt.IconId, link.Hq, out var tex, out _))
+            {
+                ImGui.Image(tex, iconSize);
+                ImGui.SameLine();
+            }
+            ImGui.BeginGroup();
+            ImGui.TextColored(Theme.Rarity(tt.Rarity), tt.Name + (link.Hq ? " (HQ)" : "") + (link.Collectible ? " (collectable)" : ""));
+            if (tt.ItemLevel > 0 || tt.EquipLevel > 0)
+            {
+                var parts = tt.ItemLevel > 0 ? "Item level " + tt.ItemLevel.ToString(CultureInfo.InvariantCulture) : "";
+                if (tt.EquipLevel > 0) parts += (parts.Length > 0 ? "   " : "") + "Equip level " + tt.EquipLevel.ToString(CultureInfo.InvariantCulture);
+                ImGui.TextUnformatted(parts);
+            }
+            if (tt.Category.Length > 0) ImGui.TextColored(Theme.Muted, tt.Category);
+            if (tt.Untradable || tt.Unique)
+                ImGui.TextColored(Theme.Warning, tt.Untradable && tt.Unique ? "Unique, untradable" : tt.Unique ? "Unique" : "Untradable");
+            ImGui.EndGroup();
+            if (tt.Description.Length > 0)
+            {
+                ImGui.Separator();
+                ImGui.PushTextWrapPos(ImGui.GetFontSize() * 24f);
+                ImGui.TextUnformatted(FirstLines(tt.Description, 3));
+                ImGui.PopTextWrapPos();
+            }
+        }
+        ImGui.TextColored(Theme.Muted, "Click or right-click: link in chat, copy, search.");
+    }
+
+    internal static string MapText(LinkInfo l)
+    {
+        var place = l.PlaceName.Length > 0 ? l.PlaceName : "Map";
+        return string.Format(CultureInfo.InvariantCulture, "{0} ({1:0.0}, {2:0.0})", place, l.X, l.Y);
+    }
+
+    private static string PlayerText(LinkInfo l) => l.WorldName.Length > 0 ? l.PlayerName + "@" + l.WorldName : l.PlayerName;
+
+    /// <summary>The visible text of a link (all segments sharing the instance), without the game's private-use glyphs.</summary>
+    internal static string LinkText(LinkInfo link, ChatMessage m)
+    {
+        if (link.Kind == LinkKind.Player && link.PlayerName.Length > 0) return link.PlayerName;
+        var sb = new StringBuilder();
+        foreach (var s in m.Segments)
+            if (ReferenceEquals(s.Link, link)) sb.Append(s.Text);
+        return StripGlyphs(sb.ToString()).Trim();
+    }
+
+    private string ItemName(LinkInfo link, ChatMessage m)
+    {
+        var tt = ui.Host.GetItemTooltip(link.ItemId, link.Hq);
+        if (tt != null && tt.Name.Length > 0) return tt.Name;
+        return LinkText(link, m).Trim('[', ']', ' ');
+    }
+
+    internal static string StripGlyphs(string s)
+    {
+        var any = false;
+        foreach (var c in s) if (c is >= '' and <= '') { any = true; break; }
+        if (!any) return s;
+        var sb = new StringBuilder(s.Length);
+        foreach (var c in s) if (c is not (>= '' and <= '')) sb.Append(c);
+        return sb.ToString();
+    }
+
+    internal string FullLine(ChatMessage m)
+    {
+        var style = ui.Style;
+        var time = LineLayout.FormatTime(m.Time, style, true);
+        var text = StripGlyphs(m.PlainText);
+        return m.SenderName.Length > 0 ? $"[{time}] {m.SenderDisplay}: {text}" : $"[{time}] {text}";
+    }
+
+    private static string FirstLines(string s, int n)
+    {
+        var idx = 0;
+        for (var k = 0; k < n; k++)
+        {
+            var nl = s.IndexOf('\n', idx);
+            if (nl < 0) return s;
+            idx = nl + 1;
+        }
+        return s.Substring(0, Math.Max(0, idx - 1)) + " ...";
+    }
+
+    internal static string Shorten(string s, int max) => s.Length <= max ? s : s.Substring(0, max - 3) + "...";
+}

@@ -1,0 +1,211 @@
+// See docs/dev/DESIGN.md §6.8.
+using System;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.GamePad;
+using Dalamud.Game.ClientState.Keys;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using PrimeChat.Contracts;
+using PrimeChat.Core;
+
+namespace PrimeChat.Game;
+
+/// <summary>
+/// Keyboard focus helpers and controller mode. Keyboard/mouse stay first-class; the controller is an extra:
+///  - Enter redirect: while the native chat is hidden, the game's own "open chat" (Enter, '/', the pad's chat button)
+///    activates the hidden native input; we clear that focus and put the cursor in PrimeChat's input instead.
+///  - Optional focus key (single press, edge-detected; never while a game or ImGui text field has focus).
+///  - Controller mode: IGamepadState.EnableGamepadNav (ImGui gamepad navigation drives PrimeChat, the game gets no pad
+///    input). Turned off by Start, window close, combat (setting), logout and unload. Single presses only.
+/// Framework thread only.
+/// </summary>
+internal sealed unsafe class InputFocus
+{
+    private const long RedirectThrottleMs = 250;
+    private const long PadCloseGraceMs = 1500;
+
+    private static readonly GamepadButtons[] Buttons =
+    {
+        GamepadButtons.DpadUp, GamepadButtons.DpadDown, GamepadButtons.DpadLeft, GamepadButtons.DpadRight,
+        GamepadButtons.North, GamepadButtons.South, GamepadButtons.West, GamepadButtons.East,
+        GamepadButtons.L1, GamepadButtons.L2, GamepadButtons.L3, GamepadButtons.R1, GamepadButtons.R2, GamepadButtons.R3,
+        GamepadButtons.Select, GamepadButtons.Start,
+    };
+
+    private long lastRedirect;
+    private bool focusKeyWasDown;
+    private bool padRequested;
+    private long padRequestedAt;
+    private bool navBefore;
+    private GamepadButtons prevHeld;
+
+    /// <summary>Latest controller frame (built each tick).</summary>
+    public PadFrame Frame { get; private set; }
+
+    // ---- counters for diag.txt (counts and times only)
+    public int Redirects { get; private set; }
+    public long LastRedirectAt { get; private set; }
+    public int ClearFocusCalls { get; private set; }
+    public int TellPrefills { get; private set; }
+
+    // The game's own tell target as last seen (AgentChatLog). When it changes and the game opens its chat input in the
+    // same moment (party list "Send Tell", the Reply key...), the tell target is carried over to PrimeChat's input.
+    private string lastNativeTell = "";
+    private bool nativeTellKnown;
+
+    /// <summary>True when the game's own chat text input (the hidden native box) currently has focus.</summary>
+    public static bool NativeChatInputActive()
+    {
+        var m = RaptureAtkModule.Instance();
+        if (m == null || !m->IsTextInputActive()) return false;
+        var p = Svc.GameGui.GetAddonByName(NativeChatHider.ChatLogAddon);
+        return !p.IsNull && m->IsAddonFocused(p.Id);
+    }
+
+    // ---------------- Enter redirect ----------------
+
+    public void UpdateRedirect(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName)
+    {
+        var tell = NativeTellTarget(localWorldId, worldName);
+        try
+        {
+            if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;
+            var m = RaptureAtkModule.Instance();
+            if (m == null || !m->IsTextInputActive()) return;
+            var p = Svc.GameGui.GetAddonByName(NativeChatHider.ChatLogAddon);
+            if (p.IsNull || !m->IsAddonFocused(p.Id)) return;
+            m->ClearFocus();
+            ClearFocusCalls++;
+            var now = Environment.TickCount64;
+            if (now - lastRedirect < RedirectThrottleMs) return;
+            lastRedirect = now;
+            Redirects++;
+            LastRedirectAt = now;
+            // A tell target the game set just now ("Send Tell" from the party list, a nameplate, the friend list, or
+            // the Reply key): carry it over instead of dropping it. Only the target and channel; nothing is sent.
+            if (tell.Length > 0 && (!nativeTellKnown || !string.Equals(tell, lastNativeTell, StringComparison.OrdinalIgnoreCase)))
+            {
+                TellPrefills++;
+                ui.StartTellFromGame(tell);
+            }
+            else
+            {
+                ui.FocusInputFromGameKey();
+            }
+        }
+        finally
+        {
+            lastNativeTell = tell;
+            nativeTellKnown = true;
+        }
+    }
+
+    /// <summary>
+    /// The game's chat channel when it is a tell, as "First Last" or "First Last@World" (other worlds); "" otherwise.
+    /// AgentChatLog.CurrentChannel 0 = Tell (Say 1, Party 2, Alliance 3 in ClientStructs' ChatChannel).
+    /// </summary>
+    private static string NativeTellTarget(uint localWorldId, Func<uint, string> worldName)
+    {
+        try
+        {
+            var ag = AgentChatLog.Instance();
+            if (ag == null || (int)ag->CurrentChannel != 0) return "";
+            var name = ag->TellPlayerName.ToString().Trim();
+            if (name.Length == 0) return "";
+            uint wid = ag->TellWorldId;
+            var world = wid != 0 && wid != localWorldId ? worldName(wid) : "";
+            var target = TellTarget.Format(name, world);
+            return TellTarget.TryParse(target, out _, out _) ? target : "";
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "read the game's tell target");
+            return "";
+        }
+    }
+
+    // ---------------- optional focus key ----------------
+
+    public void UpdateFocusKey(ChatSettings s, IChatUi? ui)
+    {
+        var vk = s.FocusKey;
+        if (ui == null || vk <= 0 || !Svc.Keys.IsVirtualKeyValid(vk))
+        {
+            focusKeyWasDown = false;
+            return;
+        }
+        var down = Svc.Keys[vk]
+                   && Svc.Keys[VirtualKey.CONTROL] == s.FocusKeyCtrl
+                   && Svc.Keys[VirtualKey.SHIFT] == s.FocusKeyShift
+                   && Svc.Keys[VirtualKey.MENU] == s.FocusKeyAlt;
+        if (down && !focusKeyWasDown && !AnyTextInputActive()) ui.FocusInput();
+        focusKeyWasDown = down;
+    }
+
+    private static bool AnyTextInputActive()
+    {
+        var m = RaptureAtkModule.Instance();
+        if (m != null && m->IsTextInputActive()) return true;
+        try { return ImGui.GetIO().WantTextInput; }
+        catch { return false; }
+    }
+
+    // ---------------- controller mode ----------------
+
+    public void SetPadMode(bool on)
+    {
+        if (!on && !padRequested) return; // never touch a setting PrimeChat did not change
+        if (on && !padRequested) navBefore = ReadNav(); // restore exactly this on the way out
+        padRequested = on;
+        padRequestedAt = Environment.TickCount64;
+        // Off: put back what was there before (another plugin may have had gamepad nav on), not a blanket "false".
+        try { Svc.Gamepad.EnableGamepadNav = on || navBefore; }
+        catch (Exception ex) { BridgeLog.Warn(ex, "controller mode switch"); }
+        var mode = ReadNav();
+        Frame = Frame with { PadMode = on && mode };
+    }
+
+    /// <summary>Each tick: build the frame, and leave controller mode on Start / close / combat / logout.</summary>
+    public void UpdatePad(ChatSettings s, IChatUi? ui)
+    {
+        var mode = ReadNav();
+        GamepadButtons held = 0;
+        Vector2 ls = default, rs = default;
+        try
+        {
+            // Raw() only: Dalamud documents Pressed/Released/Repeat as unreliable while ImGui gamepad nav is on, so
+            // presses are edge-detected here from the raw held state of the previous tick.
+            var g = Svc.Gamepad;
+            foreach (var b in Buttons)
+                if (g.Raw(b) > 0) held |= b;
+            ls = g.LeftStick;
+            rs = g.RightStick;
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "controller read"); }
+        var pressed = held & ~prevHeld;
+        prevHeld = held;
+        Frame = new PadFrame(mode && padRequested, pressed, held, ls, rs);
+
+        if (!padRequested) return;
+        var leave = (pressed & GamepadButtons.Start) != 0                       // safety net: always a way back to the game
+                    || !Svc.ClientState.IsLoggedIn
+                    || (s.PadModeExitOnCombat && Svc.Condition[ConditionFlag.InCombat])
+                    || (ui != null && !ui.IsOpen && Environment.TickCount64 - padRequestedAt > PadCloseGraceMs);
+        if (leave) SetPadMode(false);
+    }
+
+    /// <summary>Turns controller mode off if PrimeChat turned it on (unload, logout).</summary>
+    public void PadOff()
+    {
+        if (!padRequested) return;
+        SetPadMode(false);
+    }
+
+    private bool ReadNav()
+    {
+        try { return Svc.Gamepad.EnableGamepadNav; }
+        catch { return false; }
+    }
+}

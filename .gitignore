@@ -1,0 +1,20 @@
+# build output
+bin/
+obj/
+**/bin/
+**/obj/
+# merge / editor leftovers
+*.orig
+*.rej
+*.bak
+*.tmp
+*.user
+.vs/
+.idea/
+# scratch and local test output
+scratch/
+TestResults/
+*.log
+
+# developer design notes (local only, not published)
+docs/dev/

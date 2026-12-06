@@ -1,0 +1,450 @@
+// Pure. See docs/dev/DESIGN.md §4.4.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+namespace PrimeChat.Core;
+
+/// <summary>Where a plain (non-slash) line goes. Each maps to the game's own channel command.</summary>
+public enum SendChannel : byte
+{
+    Say, Yell, Shout, Party, Alliance, FreeCompany, NoviceNetwork, PvPTeam,
+    Ls1, Ls2, Ls3, Ls4, Ls5, Ls6, Ls7, Ls8,
+    Cwls1, Cwls2, Cwls3, Cwls4, Cwls5, Cwls6, Cwls7, Cwls8,
+    Tell, Emote, Echo,
+}
+
+public static class SendChannels
+{
+    /// <summary>Every send channel in picker order.</summary>
+    public static IReadOnlyList<SendChannel> All { get; } = Array.AsReadOnly((SendChannel[])Enum.GetValues(typeof(SendChannel)));
+
+    /// <summary>The game command used as prefix: "/s", "/y", "/sh", "/p", "/a", "/fc", "/n", "/pvpteam", "/l1".."/l8", "/cwl1".."/cwl8", "/t", "/em", "/e".</summary>
+    public static string Prefix(SendChannel c)
+    {
+        if (c is >= SendChannel.Ls1 and <= SendChannel.Ls8) return LsPrefix[c - SendChannel.Ls1];
+        if (c is >= SendChannel.Cwls1 and <= SendChannel.Cwls8) return CwlsPrefix[c - SendChannel.Cwls1];
+        return c switch
+        {
+            SendChannel.Say => "/s",
+            SendChannel.Yell => "/y",
+            SendChannel.Shout => "/sh",
+            SendChannel.Party => "/p",
+            SendChannel.Alliance => "/a",
+            SendChannel.FreeCompany => "/fc",
+            SendChannel.NoviceNetwork => "/n",
+            SendChannel.PvPTeam => "/pvpteam",
+            SendChannel.Tell => "/t",
+            SendChannel.Emote => "/em",
+            SendChannel.Echo => "/e",
+            _ => "/s",
+        };
+    }
+
+    private static readonly string[] LsPrefix = { "/l1", "/l2", "/l3", "/l4", "/l5", "/l6", "/l7", "/l8" };
+    private static readonly string[] CwlsPrefix = { "/cwl1", "/cwl2", "/cwl3", "/cwl4", "/cwl5", "/cwl6", "/cwl7", "/cwl8" };
+    private static readonly string[] LsLabel = { "LS1", "LS2", "LS3", "LS4", "LS5", "LS6", "LS7", "LS8" };
+    private static readonly string[] CwlsLabel = { "CWLS1", "CWLS2", "CWLS3", "CWLS4", "CWLS5", "CWLS6", "CWLS7", "CWLS8" };
+
+    /// <summary>Label for the channel picker: "Say", "Party", "LS1", "CWLS1", "Tell", ...</summary>
+    public static string Label(SendChannel c)
+    {
+        if (c is >= SendChannel.Ls1 and <= SendChannel.Ls8) return LsLabel[c - SendChannel.Ls1];
+        if (c is >= SendChannel.Cwls1 and <= SendChannel.Cwls8) return CwlsLabel[c - SendChannel.Cwls1];
+        return c switch
+        {
+            SendChannel.FreeCompany => "Free Company",
+            SendChannel.NoviceNetwork => "Novice Network",
+            SendChannel.PvPTeam => "PvP Team",
+            _ => c.ToString(),
+        };
+    }
+
+    /// <summary>The incoming channel this send channel shows up as (for colouring the picker).</summary>
+    public static ChatChannel ToChatChannel(SendChannel c)
+    {
+        if (c is >= SendChannel.Ls1 and <= SendChannel.Ls8) return (ChatChannel)((ushort)ChatChannel.Ls1 + (c - SendChannel.Ls1));
+        if (c == SendChannel.Cwls1) return ChatChannel.CrossLinkShell1;
+        if (c is >= SendChannel.Cwls2 and <= SendChannel.Cwls8) return (ChatChannel)((ushort)ChatChannel.CrossLinkShell2 + (c - SendChannel.Cwls2));
+        return c switch
+        {
+            SendChannel.Say => ChatChannel.Say,
+            SendChannel.Yell => ChatChannel.Yell,
+            SendChannel.Shout => ChatChannel.Shout,
+            SendChannel.Party => ChatChannel.Party,
+            SendChannel.Alliance => ChatChannel.Alliance,
+            SendChannel.FreeCompany => ChatChannel.FreeCompany,
+            SendChannel.NoviceNetwork => ChatChannel.NoviceNetwork,
+            SendChannel.PvPTeam => ChatChannel.PvPTeam,
+            SendChannel.Tell => ChatChannel.TellOutgoing,
+            SendChannel.Emote => ChatChannel.CustomEmote,
+            SendChannel.Echo => ChatChannel.Echo,
+            _ => ChatChannel.Say,
+        };
+    }
+
+    /// <summary>
+    /// The natural reply channel for a received message (Party -> Party, Ls3 -> Ls3, TellIncoming -> Tell, ...),
+    /// null for channels you cannot talk in (system, combat, loot...).
+    /// </summary>
+    public static SendChannel? FromIncoming(ChatChannel c)
+    {
+        var v = (ushort)c;
+        if (v is >= 16 and <= 23) return (SendChannel)((int)SendChannel.Ls1 + v - 16);
+        if (c == ChatChannel.CrossLinkShell1) return SendChannel.Cwls1;
+        if (v is >= 101 and <= 107) return (SendChannel)((int)SendChannel.Cwls2 + v - 101);
+        return c switch
+        {
+            ChatChannel.Say => SendChannel.Say,
+            ChatChannel.Yell => SendChannel.Yell,
+            ChatChannel.Shout => SendChannel.Shout,
+            ChatChannel.Party or ChatChannel.CrossParty => SendChannel.Party,
+            ChatChannel.Alliance => SendChannel.Alliance,
+            ChatChannel.FreeCompany => SendChannel.FreeCompany,
+            ChatChannel.NoviceNetwork => SendChannel.NoviceNetwork,
+            ChatChannel.PvPTeam => SendChannel.PvPTeam,
+            ChatChannel.TellIncoming or ChatChannel.TellOutgoing or ChatChannel.GmTell => SendChannel.Tell,
+            ChatChannel.CustomEmote => SendChannel.Emote,
+            _ => null,
+        };
+    }
+}
+
+public enum SendRejectReason : byte
+{
+    None = 0,
+    Empty,
+    /// <summary>More than OutgoingBuilder.MaxBytes UTF-8 bytes (text plus encoded links).</summary>
+    TooLong,
+    /// <summary>Contains a control character (&lt; 0x20, 0x7F) or a line break: the game would mangle it, so we refuse.</summary>
+    InvalidCharacters,
+    /// <summary>SendChannel.Tell with no "Name@World" target and the text is not a slash command.</summary>
+    NoTellTarget,
+}
+
+/// <summary>An item the player chose to link ("Link in chat"); Token is the exact text placed in the input box, e.g. "[Iron Ingot]".</summary>
+public sealed record PendingItemLink(string Token, uint ItemId, bool Hq, string DisplayName);
+
+/// <summary>A piece of an outgoing line: plain text, or an item link to be encoded by the bridge as a real item-link payload.</summary>
+public readonly record struct OutgoingPart(string Text, PendingItemLink? Item);
+
+/// <summary>The result of validating what the player typed. Parts is empty when Reject != None.</summary>
+public sealed record OutgoingLine(SendRejectReason Reject, IReadOnlyList<OutgoingPart> Parts, string PreviewText)
+{
+    public bool Ok => Reject == SendRejectReason.None;
+    public bool HasItemLinks { get { foreach (var p in Parts) if (p.Item != null) return true; return false; } }
+
+    /// <summary>Short player-facing explanation of Reject ("" when Ok).</summary>
+    public string RejectMessage => OutgoingBuilder.Describe(Reject);
+}
+
+/// <summary>
+/// Builds exactly what will be sent. Rules (A implements, tests cover):
+///  - typed is trimmed at both ends (whitespace only). Empty after trimming -> Empty.
+///  - Any control char (&lt; 0x20, 0x7F..0x9F), a Unicode line/paragraph separator, or a broken surrogate pair anywhere
+///    in typed (or in the tell target) -> InvalidCharacters (never "fixed up": we never send something different).
+///  - typed starting with "/" is sent verbatim (a command; channel and tell target ignored). Item tokens still convert.
+///  - otherwise the line is: Prefix(channel) + " " + typed; for Tell: "/t " + tellTarget + " " + typed (NoTellTarget if null/blank).
+///  - Each PendingItemLink whose Token occurs in the text: its FIRST occurrence becomes an item part; later
+///    occurrences and tokens without a pending link stay plain text. (Two pending links with the same token claim
+///    the first and second occurrence.) Tokens are only searched in what the player typed, never in the prefix.
+///  - Byte length: UTF-8 of all text parts + ItemLinkByteCost per item part must be &lt;= MaxBytes, else TooLong.
+///  - PreviewText = the line as plain text with item tokens left as typed (shown in the UI and used for input history).
+/// Never throws.
+/// </summary>
+public static class OutgoingBuilder
+{
+    /// <summary>The game's chat input limit (bytes). Never exceed: oversized lines are refused, not truncated.</summary>
+    public const int MaxBytes = 500;
+
+    /// <summary>Conservative byte cost of one encoded item-link payload (link start + colours + name + terminator).</summary>
+    public const int ItemLinkByteCost = 80;
+
+    /// <summary>
+    /// The one way a line the player typed becomes an OutgoingLine, for the in-game input and the companion window alike:
+    /// the tell target and a typed /t or /tell get their @World (the game wants it even for your own world), then Build.
+    /// </summary>
+    public static OutgoingLine Prepare(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links,
+                                       Func<string, string?>? knownWorld, string? localWorld)
+    {
+        typed ??= "";
+        var target = channel == SendChannel.Tell ? (tellTarget ?? "").Trim() : null;
+        if (target != null) target = TellTarget.WithWorld(target, knownWorld, localWorld);
+        if (typed.TrimStart().StartsWith('/')) typed = TellTarget.CompleteCommand(typed, knownWorld, localWorld);
+        return Build(typed, channel, target, links);
+    }
+
+    public static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links)
+    {
+        var raw = typed ?? "";
+        var t = raw.Trim();
+        if (t.Length == 0) return Reject(SendRejectReason.Empty, "");
+        if (HasInvalidChars(raw)) return Reject(SendRejectReason.InvalidCharacters, t);
+
+        string line;
+        int bodyStart;
+        if (t[0] == '/')
+        {
+            line = t;
+            bodyStart = 0;
+        }
+        else if (channel == SendChannel.Tell)
+        {
+            var target = (tellTarget ?? "").Trim();
+            if (target.Length == 0) return Reject(SendRejectReason.NoTellTarget, t);
+            if (HasInvalidChars(target)) return Reject(SendRejectReason.InvalidCharacters, t);
+            line = "/t " + target + " " + t;
+            bodyStart = line.Length - t.Length;
+        }
+        else
+        {
+            line = SendChannels.Prefix(channel) + " " + t;
+            bodyStart = line.Length - t.Length;
+        }
+
+        // Claim item tokens (first free occurrence per pending link, in the order the links were added).
+        List<(int Start, int Length, PendingItemLink Link)>? claims = null;
+        if (links != null)
+        {
+            foreach (var l in links)
+            {
+                if (l == null || string.IsNullOrEmpty(l.Token)) continue;
+                var from = bodyStart;
+                while (from <= line.Length - l.Token.Length)
+                {
+                    var at = line.IndexOf(l.Token, from, StringComparison.Ordinal);
+                    if (at < 0) break;
+                    if (!Overlaps(claims, at, l.Token.Length))
+                    {
+                        (claims ??= new()).Add((at, l.Token.Length, l));
+                        break;
+                    }
+                    from = at + 1;
+                }
+            }
+        }
+
+        var parts = new List<OutgoingPart>();
+        var bytes = 0;
+        if (claims == null)
+        {
+            parts.Add(new OutgoingPart(line, null));
+            bytes = Encoding.UTF8.GetByteCount(line);
+        }
+        else
+        {
+            claims.Sort((a, b) => a.Start.CompareTo(b.Start));
+            var pos = 0;
+            foreach (var c in claims)
+            {
+                if (c.Start > pos)
+                {
+                    var text = line.Substring(pos, c.Start - pos);
+                    parts.Add(new OutgoingPart(text, null));
+                    bytes += Encoding.UTF8.GetByteCount(text);
+                }
+                parts.Add(new OutgoingPart(c.Link.Token, c.Link));
+                bytes += ItemLinkByteCost;
+                pos = c.Start + c.Length;
+            }
+            if (pos < line.Length)
+            {
+                var text = line.Substring(pos);
+                parts.Add(new OutgoingPart(text, null));
+                bytes += Encoding.UTF8.GetByteCount(text);
+            }
+        }
+
+        if (bytes > MaxBytes) return Reject(SendRejectReason.TooLong, line);
+        return new OutgoingLine(SendRejectReason.None, parts, line);
+    }
+
+    /// <summary>Bytes the line would use (text UTF-8 + ItemLinkByteCost per link), for a live "123/500" counter. Never throws.</summary>
+    public static int ByteCount(OutgoingLine line)
+    {
+        var n = 0;
+        if (line?.Parts == null) return 0;
+        foreach (var p in line.Parts) n += p.Item != null ? ItemLinkByteCost : Encoding.UTF8.GetByteCount(p.Text ?? "");
+        return n;
+    }
+
+    /// <summary>Short player-facing text for a reject reason ("" for None).</summary>
+    public static string Describe(SendRejectReason r) => r switch
+    {
+        SendRejectReason.None => "",
+        SendRejectReason.Empty => "Nothing to send.",
+        SendRejectReason.TooLong => "Too long for the game's chat (500 bytes). Nothing was sent.",
+        SendRejectReason.InvalidCharacters => "The text contains a line break or control character. Nothing was sent.",
+        SendRejectReason.NoTellTarget => "Who should get the tell? Enter \"First Last@World\".",
+        _ => "Not sent.",
+    };
+
+    private static bool Overlaps(List<(int Start, int Length, PendingItemLink Link)>? claims, int start, int length)
+    {
+        if (claims == null) return false;
+        foreach (var c in claims)
+            if (start < c.Start + c.Length && c.Start < start + length) return true;
+        return false;
+    }
+
+    private static OutgoingLine Reject(SendRejectReason r, string preview) => new(r, Array.Empty<OutgoingPart>(), preview);
+
+    private static bool HasInvalidChars(string s)
+    {
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (c < 0x20 || (c >= 0x7F && c <= 0x9F) || c == (char)0x2028 || c == (char)0x2029) return true;
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) return true;
+                i++;
+            }
+            else if (char.IsLowSurrogate(c)) return true;
+        }
+        return false;
+    }
+}
+
+/// <summary>Tell target helpers. Pure string work; world names are passed in by the bridge.</summary>
+public static class TellTarget
+{
+    /// <summary>"Name Surname@World" (no spaces around @). world may be "" for same-world: then just the name.</summary>
+    public static string Format(string playerName, string worldName) =>
+        string.IsNullOrEmpty(worldName) ? playerName ?? "" : (playerName ?? "") + "@" + worldName;
+
+    /// <summary>
+    /// 2026-12-06 tell world: the game refuses a typed /tell without "@World", even to someone on your own world ("To use
+    /// that command, you must add the World name..."). A "First Last" target gets the world PrimeChat last saw that player
+    /// on (knownWorld), else localWorld. Anything else (already has a world, &lt;t&gt;, not a name) comes back unchanged.
+    /// </summary>
+    public static string WithWorld(string target, Func<string, string?>? knownWorld, string? localWorld)
+    {
+        var t = (target ?? "").Trim();
+        if (!TryParse(t, out var name, out var world) || world.Length > 0) return t;
+        string? w = null;
+        try { w = knownWorld?.Invoke(name); } catch { w = null; }
+        if (string.IsNullOrEmpty(w)) w = localWorld;
+        return string.IsNullOrEmpty(w) || !w.All(char.IsLetter) ? t : name + "@" + w;
+    }
+
+    /// <summary>
+    /// A typed "/t First Last text" or "/tell First Last text" (any case) with no world: the same line with the world added
+    /// to the name (see WithWorld). Every other line, including "/t &lt;t&gt; hi" and "/r hi", comes back unchanged.
+    /// </summary>
+    public static string CompleteCommand(string line, Func<string, string?>? knownWorld, string? localWorld)
+    {
+        var s = line ?? "";
+        var m = System.Text.RegularExpressions.Regex.Match(s, @"^(\s*/(?:t|tell)\s+)(\S+ \S+)(\s.*)?$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (!m.Success || m.Groups[2].Value.Contains('@')) return s;
+        var completed = WithWorld(m.Groups[2].Value, knownWorld, localWorld);
+        return completed == m.Groups[2].Value ? s : m.Groups[1].Value + completed + m.Groups[3].Value;
+    }
+
+    /// <summary>
+    /// Splits "Name Surname@World" (world optional). False if the name is not two words of letters/'/- (each word
+    /// 2-15 characters, starting with a letter) or the world is not letters only. Never throws.
+    /// </summary>
+    public static bool TryParse(string? text, out string playerName, out string worldName)
+    {
+        playerName = ""; worldName = "";
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var s = text.Trim();
+        var at = s.IndexOf('@');
+        string name, world;
+        if (at < 0) { name = s; world = ""; }
+        else
+        {
+            if (s.IndexOf('@', at + 1) >= 0) return false;
+            name = s.Substring(0, at).Trim();
+            world = s.Substring(at + 1).Trim();
+            if (world.Length == 0) return false;
+        }
+
+        var words = name.Split(' ');
+        if (words.Length != 2) return false;
+        foreach (var w in words)
+        {
+            if (w.Length < 2 || w.Length > 15 || !char.IsLetter(w[0])) return false;
+            foreach (var c in w)
+                if (!char.IsLetter(c) && c != '\'' && c != '-') return false;
+        }
+        foreach (var c in world)
+            if (!char.IsLetter(c)) return false;
+
+        playerName = words[0] + " " + words[1];
+        worldName = world;
+        return true;
+    }
+}
+
+/// <summary>
+/// Up/Down recall of lines the player sent (PreviewText), newest last, capped. Pure, per window.
+/// Up from a fresh line saves the draft; Down past the newest restores it. Duplicate consecutive entries are not added.
+/// Not thread-safe (UI thread only). Never throws.
+/// </summary>
+public sealed class InputHistory
+{
+    private readonly List<string> entries = new();
+    private int cursor = -1;   // -1 = editing the draft; else index into entries
+    private string draft = "";
+
+    public InputHistory(int capacity = 100) { Capacity = Math.Max(1, capacity); }
+    public int Capacity { get; }
+    public int Count => entries.Count;
+
+    /// <summary>True while Up/Down is showing a recalled line (not the draft).</summary>
+    public bool IsBrowsing => cursor >= 0;
+
+    public void Add(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) { ResetCursor(); return; }
+        if (entries.Count == 0 || !string.Equals(entries[^1], line, StringComparison.Ordinal))
+        {
+            entries.Add(line);
+            if (entries.Count > Capacity) entries.RemoveRange(0, entries.Count - Capacity);
+        }
+        ResetCursor();
+    }
+
+    /// <summary>Returns the text to show after pressing Up (older), or null if there is nothing older.</summary>
+    public string? Older(string currentDraft)
+    {
+        if (entries.Count == 0) return null;
+        if (cursor < 0)
+        {
+            draft = currentDraft ?? "";
+            cursor = entries.Count - 1;
+            return entries[cursor];
+        }
+        if (cursor == 0) return null;
+        cursor--;
+        return entries[cursor];
+    }
+
+    /// <summary>Returns the text to show after pressing Down (newer / the saved draft), or null if already at the draft.</summary>
+    public string? Newer()
+    {
+        if (cursor < 0) return null;
+        if (cursor < entries.Count - 1)
+        {
+            cursor++;
+            return entries[cursor];
+        }
+        cursor = -1;
+        var d = draft;
+        draft = "";
+        return d;
+    }
+
+    /// <summary>Called after a send or when the player edits the text: navigation restarts from the newest.</summary>
+    public void ResetCursor()
+    {
+        cursor = -1;
+        draft = "";
+    }
+
+    public IReadOnlyList<string> Snapshot() => entries.ToArray();
+}

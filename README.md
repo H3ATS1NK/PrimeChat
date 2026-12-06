@@ -1,0 +1,242 @@
+# Prime Chat
+
+A modern, readable replacement for the FFXIV chat window: a Dalamud plugin (API 15). It adds bigger text, clear
+colours, easy tabs, search across past sessions and clickable links. It works fully with keyboard and mouse. A controller
+also works, but you never need one.
+
+Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
+
+## What it does
+
+- **Readable feed**
+  - Resizable window with its own font and font size (Dalamud font atlas, 12-40 px).
+  - Each channel has its own colour. By default these are the colours from the game's Log Window settings, and you can
+    change any of them.
+  - Sender names are bold and coloured. Timestamps are optional (24 h, seconds optional).
+  - Lines in a row from the same sender are grouped, with date lines between days.
+  - Spam control per category (loot, loot rolls, combat, crafting, gathering, progress, emotes, NPC, login/logout,
+    recruitment): show it, fold it into one "12 loot messages" line (click to expand) or hide it.
+  - A "new" marker shows where your unread lines start, and lines that mention your name are highlighted.
+  - The feed scrolls by itself until you scroll up. A "Newest (N)" button then takes you back to the newest line.
+  - The window can dim when idle.
+- **Tabs and filters**
+  - One-click preset tabs: General, Party, Free Company, Linkshells / CWLS, Tells, System / Loot, Combat.
+  - Each tab is a set of channels plus optional include or exclude rules on the text or the sender (plain text or
+    regex).
+  - Tabs show unread counts and can be reordered.
+  - A tell from someone new can open a tab just for them (up to a cap you set).
+  - Everything is set up in one settings window.
+- **Search**
+  - Full-text search (case-insensitive) across this session and the saved history.
+  - Filter results by channel, sender and date. Click a result to see it in context (the lines around it).
+  - A quick filter (Alt+F) shows only the lines of the current tab that contain some text.
+- **History between sessions**
+  - Saved as JSON-lines files in the plugin's config folder, local only.
+  - Files rotate by day and size. The total size and the number of days kept are capped, and you can change both.
+  - The last N lines are put back into the chat when the game starts.
+- **Clickable links**
+  - Items: hover for name, icon, item level and more. Click to link the item in your next line.
+  - Map flags: open the game map at the flag.
+  - Players: right-click to send a tell, open their tell tab, copy the name, or show only / hide this player in the tab.
+  - Web addresses: open in your browser after a confirm that shows the real address.
+  - Any message can be copied.
+- **Sending**
+  - The input box sends exactly what you typed, through the game's own chat processing: `/commands`, `/tell`, `/p`,
+    `/fc`, `/l1`, `/cwl1` and so on.
+  - It has a channel picker, a tell target, input history (Up / Down), and remembers the last channel used in each tab.
+- **The game's chat window is hidden while Prime Chat is open** (on by default; you can turn it off in the settings).
+  - It comes back when Prime Chat is closed, collapsed, disabled or unloaded, and after logout.
+  - In group pose the game keeps its chat (for emote commands). When Dalamud hides plugin windows there (its
+    default), the game's chat comes back until you leave group pose.
+  - In cutscenes and with the UI hidden, the game hides its chat itself. Prime Chat waits a moment after the UI
+    returns before hiding the game's chat again, so it does not flash.
+  - If the game's own chat input gets the keyboard while Prime Chat is not drawn, the game's chat is shown: you never
+    type into a hidden box.
+- **Looks like the game**: the dark panels, gold headings, tabs, buttons and tooltips of the game's own windows. Chat
+  text keeps the channel colours, and item names use the game's rarity colours.
+  - "Game font for the tab row, its menus and the headings" (on by default) uses the game's Axis font there. Chat
+    lines, the input and the buttons under the chat use the chat font you choose.
+  - Options: compact lines, dimmer standard emotes, hide the title bar (its buttons move to the end of the tab row),
+    dim while the mouse is elsewhere.
+- **Mentions and tells**
+  - Lines with your name (optionally your last name too, and extra words you choose) are highlighted, with an
+    optional sound.
+  - An incoming tell shows "Tell from ..." with Reply and Seen buttons under the chat until you have seen it, with an
+    optional sound. It gets its own row, so it never hides an error or a hint.
+  - When the tell tab limit is reached, a short notice says so once per person.
+- **Pop out**: with two or more monitors and Dalamud's multi-monitor windows on, Prime Chat can get its own window that
+  you can drag anywhere, also to another monitor. It remembers where it was in both places. If multi-monitor windows are turned off while it
+  is popped out, it moves back into the game window by itself.
+- **Desktop window**: chat in an ordinary Windows window that you can move anywhere, even with one monitor
+  (`/pchat popout`, or **Settings > Open the desktop window**). Pick a tab at the top, tick **Always on top** if you
+  want it over the game, choose the channel at the bottom left, type and press Enter. Closing it never affects the
+  game. For now it closes when the plugin reloads and does not remember where it was.
+
+## Install
+
+Prime Chat is installed from a custom plugin repository (it is not on Dalamud's main list).
+
+1. In game, type `/xlsettings` and open the **Experimental** tab.
+2. Under **Custom Plugin Repositories**, paste this address into an empty row, tick **Enabled**, then click the
+   plus button and **Save and Close**:
+   `https://raw.githubusercontent.com/H3ATS1NK/DalamudPlugins/main/repo.json`
+3. Type `/xlplugins`, search for **Prime Chat** and click **Install**.
+4. Type `/pchat` to open it.
+
+To remove it, open `/xlplugins`, find Prime Chat under **Installed Plugins** and click **Uninstall**. Your saved
+history stays on your PC until you delete it (see Privacy below).
+
+### Building from source
+
+`dotnet build -c Release` in this folder (it needs the Dalamud dev files that XIVLauncher installs). The offline tests
+are in `tests/PrimeChat.Tests` (`dotnet test`).
+`Shared/PrimeTheme.cs` is a copy of the look shared by the Prime plugins; change the master copy, not this one.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/pchat` | Open / close the chat window |
+| `/pchat settings` | Settings window |
+| `/pchat focus` | Put the cursor in the input box |
+| `/pchat reply` (or `/pchat r`) | A tell to whoever sent you the last tell, in the input box (nothing is sent until you press Enter) |
+| `/pchat pad` | Controller mode on / off (good for a cross-hotbar macro) |
+| `/pchat popout` | The desktop window: open / close |
+
+The window remembers whether it was open and opens again at the next start.
+
+## Keys
+
+| Key | What it does |
+|---|---|
+| Enter (in the input) | Send. This is the only way Prime Chat ever sends anything. |
+| Enter or `/` (window focused) | Put the cursor in the input (`/` starts a command) |
+| Esc | Leave the input (the text is kept), close search or a menu. Never closes the window. |
+| Up / Down (in the input) | Lines you sent before |
+| Ctrl+Up / Ctrl+Down (in the input) | Previous / next channel |
+| Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / Ctrl+PageUp | Next / previous tab |
+| Alt+1 ... Alt+9 | Go to tab 1-9 |
+| PageUp / PageDown | Scroll a page |
+| Ctrl+Home / Ctrl+End | Oldest / newest |
+| Ctrl+F | Search (pressed again: back to the search box; pressed in the search box: close it) |
+| Alt+F | Filter this tab (pressed again in the filter box, or Esc there: close it) |
+| Ctrl+R | Reply to the last tell |
+| Alt+U | Next tab with unread lines |
+| Ctrl+U | Back to the "New" marker |
+| Menu key or Shift+F10 | Menu of the focused message or link |
+| Mouse | The wheel scrolls, hover shows details, click opens, right-click shows a menu |
+
+After a line is sent, the cursor leaves the box like in the game's chat, so WASD moves your character again. If you
+want the cursor to stay in the box, turn on "Stay in the input box after sending" in the settings.
+
+While the game's chat window is hidden, the game's own chat key (Enter or `/`) opens Prime Chat's input instead.
+"Send Tell" and "Reply" from the game's menus switch Prime Chat's input to a tell to that player. An optional focus key
+can be set in the settings.
+
+**Pop out.** The pop-out button in the title bar, the tab row (when the title bar is hidden) or the settings gives
+Prime Chat its own window. Dalamud allows this only when all three are true:
+- your PC has **two or more monitors** (with one monitor, Dalamud keeps every plugin window inside the game, whatever
+  the setting says);
+- the game is in windowed or borderless windowed mode, not full screen;
+- Dalamud's multi-monitor windows are on: `/xlsettings` > Look & Feel. No restart is needed.
+
+When one of these is missing, the button says which one. The first pop-out goes to the middle of your other monitor;
+after that Prime Chat remembers where you put it. A line under the chat confirms that it became its own window. Play in
+borderless windowed mode so the game does not minimise when you click the other window. `dalamudConfig.json` is never
+changed by Prime Chat.
+
+**Companion window (chat outside the game).** The companion app is a separate program that is not distributed;
+the **desktop window** above does the same job from inside the plugin. For those who have it: Prime Chat Companion, an ordinary desktop window you keep beside the game. It shows the same tabs,
+channel colours and unread counts, can search the saved history, and sends only lines you type there and confirm
+with Enter (they go through the same checks and limits as the chat box in the game). To use it:
+1. Settings > Window: turn on **Companion window (chat outside the game)**. It is off by default.
+2. Start `PrimeChat.Companion.exe` once yourself. After that, **Open the companion** in the same place starts it for
+   you, and it closes when the game closes.
+
+Keys in the companion: Enter sends, Tab / Shift+Tab changes the channel, Ctrl+F searches, Ctrl+R replies to the last
+tell, Ctrl+Tab or Alt+1..9 switch tabs, Up/Down bring back lines you typed. "On top" keeps it above the game. It talks to
+the game only on this PC, through a private Windows connection for your user (no network).
+
+**diag.txt.** Prime Chat writes `diag.txt` in its config folder about 2 s after it loads, every 20 s and when it
+unloads. It holds only states, counts, ages and the names of the game's chat windows: no chat text, no player names and
+no error messages. It shows whether hiding the game's chat and the Enter redirect work.
+
+**Controller (optional).** Turn controller mode on with the gamepad button in the title bar, `/pchat pad`, or the
+settings. It needs "plugin gamepad input" turned on in Dalamud's settings. While it is on:
+
+| Button | What it does |
+|---|---|
+| D-pad / left stick | Move between tabs, messages, links, the input and buttons |
+| A | Open: a link's menu, a folded group, a tab |
+| B | Back |
+| L1 / R1 | Previous / next tab |
+| L2 | Next tab with unread lines |
+| Right stick | Scroll |
+| R3 | Newest line |
+| Select | Menu of the focused message or link |
+| Start | Leave controller mode |
+
+Every action is a single press: no double-taps and no chords. Controller mode turns itself off when the window closes,
+on logout, on unload and, if you want, when combat starts. Typing is always done on the keyboard: a controller press
+never sends a line.
+
+## Privacy: everything stays on your PC
+
+**What is saved, and where.** Everything is in the plugin's config folder on this PC,
+`%APPDATA%\XIVLauncher\pluginConfigs\PrimeChat\`:
+
+- `history\`: your chat history, one file per day (the channels you chose in **Settings > History**; size-capped and
+  deleted after the number of days you set).
+- `PrimeChat.json` (one folder up, next to the other plugins' settings): your settings and tabs.
+- `diag.txt`: a short status report for troubleshooting (counts and on/off states; no messages and no names).
+
+**How to delete it.** **Settings > History > Delete all history...** removes the saved history.
+**Open history folder** shows the files. You can also close the game and delete the `PrimeChat` folder above.
+
+**What it never does.**
+
+- No telemetry, no translation services and no web calls. The only exception is a web address you clicked and then
+  confirmed: your browser opens it.
+- Other players' names and messages are never sent anywhere and are never written to the plugin log.
+- The optional companion app talks to the game only through a private connection on this PC that only your Windows
+  user can open (network access is refused). It reads the saved history; it never changes it.
+
+**How it sends.** Prime Chat sends only the line you typed yourself and confirmed with Enter, one press, one line. It
+hands that line to the game's own chat entry point, the same one the game's chat box uses when you press Enter. There
+is no automation, no auto-reply, no macros and no timed messages, and it never posts anything about plugins. The
+desktop window and the companion app follow the same rule.
+
+## Disclaimer
+
+Prime Chat is unofficial and is not affiliated with or endorsed by Square Enix. FINAL FANTASY XIV is a registered
+trademark of Square Enix. Use it at your own risk: third-party tools may be against the game's terms of service.
+
+## Known limits
+
+- **Needs an in-game check**
+  - Item links you send (token converted to a real item link).
+  - Hiding the native chat: no flash after cutscenes and zone changes; the game's chat comes back in group pose;
+    `diag.txt` shows the counts and the reason for each restore.
+  - Pop out (its own OS window, and whether Dalamud keeps the window class), pop in to the same spot (also with the
+    game windowed or on a second monitor, and with a Dalamud UI scale other than 100%), and turning multi-monitor
+    windows off while popped out.
+  - The Enter and `/` redirect, and "Send Tell" / "Reply" taken over from the game's menus. The same person
+    replying twice in a row is not detected as a new tell target.
+  - The mention and tell sounds.
+  - Controller mode, including L2 (next tab with unread lines).
+  - The game colour byte order.
+
+  The code is written for all of these, but they cannot be tested offline.
+- **Not supported**
+  - Other plugins' clickable chat links are shown as plain text.
+  - Party Finder links are text only.
+  - Game icon glyphs inside messages (role icons and so on) are not drawn.
+- **No typing on the controller.** There is no on-screen keyboard; you type on the keyboard.
+- **The game's own chat channel** (the native box's current channel) is not changed. Each line carries its own channel
+  command.
+- **Combat lines**
+  - Combat lines that no tab shows are kept only in a smaller separate buffer (half of "Messages kept in memory"). That
+    is enough for search and for a Combat tab added later.
+  - Combat lines are not written to history by default. You can change this in History > Channels not saved.
+- **Loot detection** in System messages uses English wording ("You obtain"). You can edit the keywords for other client
+  languages.

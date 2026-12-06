@@ -1,0 +1,149 @@
+// See docs/dev/DESIGN.md §6.3.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using Dalamud.Game.Text.SeStringHandling;
+using FFXIVClientStructs.FFXIV.Client.System.String;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using PrimeChat.Contracts;
+using PrimeChat.Core;
+
+namespace PrimeChat.Game;
+
+/// <summary>
+/// Sends a line the player typed and confirmed with Enter through the game's own chat processing
+/// (UIModule.ProcessChatBoxEntry: the same entry point the native chat box uses, so /commands, /tell, /p, /fc, /l1,
+/// /cwl1 and plain text all behave exactly as if typed in the native chat).
+///
+/// Hard rules: never builds text itself (only encodes the OutgoingLine parts the player confirmed); never alters it
+/// (if the game's sanitiser would change a single byte, the line is refused, not sent); never retries; at most one
+/// line per frame and 5 per 3 seconds; one line is processed per framework tick.
+/// </summary>
+internal sealed unsafe class ChatSender
+{
+    /// <summary>Exactly the flags the design names (DESIGN §6.3 step 2); verify in game that accents survive (§8.3.2).</summary>
+    private const AllowedEntities TextFlags = AllowedEntities.UppercaseLetters | AllowedEntities.LowercaseLetters
+        | AllowedEntities.Numbers | AllowedEntities.SpecialCharacters | AllowedEntities.OtherCharacters | AllowedEntities.CJK;
+
+    private const int MaxPerWindow = 5;
+    private const long WindowMs = 3000;
+
+    private readonly Queue<byte[]> queue = new();
+    private readonly Queue<long> recent = new();
+    private long lastQueuedFrame = -1;
+
+    public SendResult Send(OutgoingLine? line, long frame)
+    {
+        if (line == null)
+            return new SendResult(SendStatus.Rejected, SendRejectReason.Empty, "Nothing to send.");
+        if (!Svc.ClientState.IsLoggedIn)
+            return new SendResult(SendStatus.NotLoggedIn, SendRejectReason.None, "Not logged in: nothing was sent.");
+        if (!line.Ok || line.Parts.Count == 0)
+            return new SendResult(SendStatus.Rejected, line.Ok ? SendRejectReason.Empty : line.Reject, RejectText(line.Ok ? SendRejectReason.Empty : line.Reject));
+
+        if (frame == lastQueuedFrame || queue.Count > 0)
+            return new SendResult(SendStatus.RateLimited, SendRejectReason.None, "One line at a time: not sent, press Enter again.");
+        var now = Environment.TickCount64;
+        while (recent.Count > 0 && now - recent.Peek() > WindowMs) recent.Dequeue();
+        if (recent.Count >= MaxPerWindow)
+            return new SendResult(SendStatus.RateLimited, SendRejectReason.None, "Slow down: at most 5 lines in 3 seconds. Not sent; press Enter again in a moment.");
+
+        byte[] bytes;
+        try { bytes = Encode(line); }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "send: encode");
+            return new SendResult(SendStatus.Refused, SendRejectReason.None, "Could not build the item link: not sent.");
+        }
+        if (bytes.Length == 0)
+            return new SendResult(SendStatus.Rejected, SendRejectReason.Empty, "Nothing to send.");
+        if (bytes.Length > OutgoingBuilder.MaxBytes)
+            return new SendResult(SendStatus.Refused, SendRejectReason.TooLong, $"Too long for the game ({bytes.Length}/{OutgoingBuilder.MaxBytes} bytes with links): not sent. Shorten it.");
+
+        bool unchanged;
+        try { unchanged = SanitiserKeeps(bytes, line.HasItemLinks); }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "send: sanitiser check");
+            return new SendResult(SendStatus.Refused, SendRejectReason.None, "Could not check the text with the game: not sent.");
+        }
+        if (!unchanged)
+            return new SendResult(SendStatus.Refused, SendRejectReason.InvalidCharacters, "The game would change this text (unsupported characters): not sent.");
+
+        queue.Enqueue(bytes);
+        recent.Enqueue(now);
+        lastQueuedFrame = frame;
+        return new SendResult(SendStatus.Queued, SendRejectReason.None, "");
+    }
+
+    /// <summary>Framework thread: hands at most one queued line to the game. Never retries a failed line.</summary>
+    public void Drain()
+    {
+        if (queue.Count == 0) return;
+        var bytes = queue.Dequeue();
+        if (!Svc.ClientState.IsLoggedIn) return; // logged out in between: drop, never re-send later
+        var ui = UIModule.Instance();
+        if (ui == null) { BridgeLog.Info("send: UIModule not available, line dropped"); return; }
+        Utf8String* s = null;
+        try
+        {
+            s = Utf8String.FromSequence(bytes);
+            ui->ProcessChatBoxEntry(s, IntPtr.Zero, false);
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "send: ProcessChatBoxEntry"); }
+        finally
+        {
+            if (s != null) s->Dtor(true);
+        }
+    }
+
+    public void Clear() => queue.Clear();
+
+    /// <summary>Text parts as UTF-8; item parts as the game's real item-link payload. Nothing else is added.</summary>
+    private static byte[] Encode(OutgoingLine line)
+    {
+        using var ms = new MemoryStream(256);
+        foreach (var part in line.Parts)
+        {
+            if (part.Item is { } item)
+            {
+                var b = SeString.CreateItemLink(item.ItemId, item.Hq).Encode();
+                ms.Write(b, 0, b.Length);
+            }
+            else if (!string.IsNullOrEmpty(part.Text))
+            {
+                var b = Encoding.UTF8.GetBytes(part.Text);
+                ms.Write(b, 0, b.Length);
+            }
+        }
+        return ms.ToArray();
+    }
+
+    /// <summary>True when the game's own sanitiser leaves every byte as it is.</summary>
+    private static bool SanitiserKeeps(byte[] bytes, bool hasItemLinks)
+    {
+        var flags = TextFlags | (hasItemLinks ? AllowedEntities.Payloads : 0);
+        Utf8String* s = null;
+        try
+        {
+            s = Utf8String.FromSequence(bytes);
+            var before = s->AsSpan().ToArray();
+            s->SanitizeString(flags, null);
+            return s->AsSpan().SequenceEqual(before) && before.AsSpan().SequenceEqual(bytes);
+        }
+        finally
+        {
+            if (s != null) s->Dtor(true);
+        }
+    }
+
+    private static string RejectText(SendRejectReason r) => r switch
+    {
+        SendRejectReason.Empty => "Nothing to send.",
+        SendRejectReason.TooLong => "Too long: the game allows 500 bytes. Not sent.",
+        SendRejectReason.InvalidCharacters => "Contains a line break or control character: not sent.",
+        SendRejectReason.NoTellTarget => "Who to? Enter a tell target (First Last@World).",
+        _ => "Not sent.",
+    };
+}
