@@ -258,6 +258,22 @@ public class DesktopWindowTests
     }
 
     [Fact]
+    public void Source_FriendAndBlacklist_OnlyFromTheirMenuClick_WithTargetOnly()
+    {
+        var ui = Regex.Replace(File.ReadAllText(Path.Combine(Root(), "UI", "LinkInteraction.cs")), @"//.*?$", "", RegexOptions.Multiline);
+        var calls = Regex.Matches(ui, @"\.AddPlayerToList\(");
+        Assert.Equal(2, calls.Count);
+        foreach (Match m in calls)
+        {
+            var before = ui.Substring(Math.Max(0, m.Index - 160), Math.Min(160, m.Index));
+            Assert.Matches(new Regex(@"if \(ImGui\.MenuItem\(""Add to (Friend List|Blacklist)"", """", false, nearby\)\)\s*\{\s*var why = ui\.Host$"), before);
+        }
+        var host = File.ReadAllText(Path.Combine(Root(), "Game", "ChatHost.cs"));
+        // only the game's own commands with <t>; never a typed name
+        Assert.Contains("blacklist ? \"/blacklist add <t>\" : \"/friendlist add <t>\"", host);
+    }
+
+    [Fact]
     public void Source_NoViewportForcing()
     {
         foreach (var f in Directory.GetFiles(Root(), "*.cs", SearchOption.AllDirectories))

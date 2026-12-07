@@ -104,6 +104,11 @@ public interface IChatHost
     /// <summary>The game's own party invite for this player (what its player menu does), run after the player clicked
     /// "Invite to party". False when it could not be asked (logged out, yourself, no name).</summary>
     bool InviteToParty(string name, uint worldId, DateTimeOffset seenAt) => false;
+    /// <summary>True when exactly one player with this name and home world is nearby (Add Friend / Blacklist can reach them).</summary>
+    bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt) => false;
+    /// <summary>The player's click on "Add to Friend List" / "Add to Blacklist": targets them briefly, runs the game's own
+    /// /friendlist add &lt;t&gt; or /blacklist add &lt;t&gt;, then puts your previous target back. "" when asked, else why not.</summary>
+    string AddPlayerToList(string name, uint worldId, DateTimeOffset seenAt, bool blacklist) => "Not available.";
     /// <summary>Opens an http(s) URL in the default browser. The UI MUST have shown its confirm popup first; B re-checks UrlDetector.IsSafeToOpen.</summary>
     void OpenUrl(string url);
     /// <summary>Builds the token + data for "Link in chat" ("[Iron Ingot]" plus the HQ glyph when hq).</summary>

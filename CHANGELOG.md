@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7.0
+
+- Right-click a player's name in chat: "Add to Friend List" and "Add to Blacklist". They work when that player is
+  nearby: Prime Chat targets them for a moment, runs the game's own command, then puts your previous target back. Only
+  when you click it. Greyed out when they are not nearby (use the Friend List or Player Search then).
+
 ## 0.1.6.0
 
 - "Send Tell" from the game's Friend List: when the game writes the tell into its own (hidden) chat box, Prime Chat

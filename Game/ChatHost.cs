@@ -265,11 +265,11 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     }
 
     /// <summary>Queues a line; <paramref name="done"/> hears on the framework thread whether the game took it.</summary>
-    public SendResult Send(OutgoingLine line, Action<bool, string>? done)
+    public SendResult Send(OutgoingLine line, Action<bool, string>? done, Func<bool>? stillOk = null)
     {
         try
         {
-            var r = sender.Send(line, frame, done);
+            var r = sender.Send(line, frame, done, stillOk);
             if (r.Ok) focus.NoteOwnSend(); // a typed "/t Name" changes the game's tell target: not a Send Tell
             return r;
         }
@@ -286,6 +286,97 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public string? GetRowName(LinkKind kind, uint rowId) => items.GetRowName(kind, rowId);
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
     public bool OpenMap(LinkInfo map) => links.OpenMap(map);
+
+    // ---- Add to Friend List / Blacklist (the user's choice: sent on the player's own click in the name menu) ----
+    // No direct game call exists; the game's own commands take only <t> / party slots. So: exactly one nearby player
+    // with this name and home world is targeted, the command runs through the normal send path, and the previous target
+    // is put back once the game took the line (or at once when it was refused). Counts only in diag, no names.
+    public int ListAdds { get; private set; }
+    public int ListRefused { get; private set; }
+    public int TargetsRestored { get; private set; }
+
+    // the menu asks every frame while it is open: the object table is scanned at most every 250 ms per player
+    private (string Key, long At, bool Nearby) nearbyCache;
+
+    public bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt)
+    {
+        var key = name + "|" + worldId + "|" + seenAt.UtcTicks;
+        var now = Environment.TickCount64;
+        if (nearbyCache.Key == key && now - nearbyCache.At < 250) return nearbyCache.Nearby;
+        var nearby = FindNearbyPlayer(name, worldId, seenAt) != null;
+        nearbyCache = (key, now, nearby);
+        return nearby;
+    }
+
+    private Dalamud.Game.ClientState.Objects.Types.IGameObject? FindNearbyPlayer(string name, uint worldId, DateTimeOffset seenAt)
+    {
+        try
+        {
+            name = (name ?? "").Trim();
+            if (!loggedIn || name.Length == 0) return null;
+            if (worldId == 0 && seenAt < worldSince) return null; // no world id on a line from before this world: unsure who
+            var world = worldId != 0 ? worldId : localWorldId;
+            if (world == 0) return null;
+            uint home = 0;
+            try { home = Svc.PlayerState.HomeWorld.RowId; } catch { /* not loaded */ }
+            if ((world == home || world == localWorldId) && string.Equals(name, localName, StringComparison.OrdinalIgnoreCase)) return null;
+            Dalamud.Game.ClientState.Objects.Types.IGameObject? found = null;
+            foreach (var o in Svc.Objects)
+            {
+                if (o is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter pc) continue;
+                if (pc.HomeWorld.RowId != world || !string.Equals(pc.Name.TextValue, name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (found != null) return null; // more than one: never guess
+                found = pc;
+            }
+            return found;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "find a nearby player");
+            return null;
+        }
+    }
+
+    public string AddPlayerToList(string name, uint worldId, DateTimeOffset seenAt, bool blacklist)
+    {
+        var who = FindNearbyPlayer(name, worldId, seenAt);
+        if (who == null) { ListRefused++; return "They must be nearby or in your party (or use Player Search on their world)."; }
+        var line = OutgoingBuilder.Build(blacklist ? "/blacklist add <t>" : "/friendlist add <t>", SendChannel.Say, null, null);
+        ulong prevId = 0;
+        try { prevId = Svc.Targets.Target?.GameObjectId ?? 0; } catch { /* none */ }
+        var whoId = who.GameObjectId;
+        try { Svc.Targets.Target = who; }
+        catch (Exception ex) { BridgeLog.Warn(ex, "target for list add"); ListRefused++; return "Could not target them."; }
+        // the target must really be them (not untargetable, no target lock), now and the moment before the game runs <t>
+        bool StillThem()
+        {
+            try { return (Svc.Targets.Target?.GameObjectId ?? 0) == whoId; }
+            catch { return false; }
+        }
+        if (!StillThem()) { RestoreTarget(prevId, whoId); ListRefused++; return "Could not target them, so nothing was sent."; }
+        var r = Send(line, (sent, why) =>
+        {
+            RestoreTarget(prevId, whoId);
+            if (sent) ListAdds++; else ListRefused++;
+            if (!sent) Ui?.ReportNotSent(why);
+        }, StillThem);
+        if (r.Ok) return "";
+        RestoreTarget(prevId, whoId);
+        ListRefused++;
+        return r.Message;
+    }
+
+    /// <summary>Puts the previous target back, only if the target is still the one we set (the player may have moved on).</summary>
+    private void RestoreTarget(ulong prevId, ulong setId)
+    {
+        try
+        {
+            if ((Svc.Targets.Target?.GameObjectId ?? 0) != setId) return;
+            Svc.Targets.Target = prevId != 0 ? Svc.Objects.SearchById(prevId) : null;
+            TargetsRestored++;
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "restore target"); }
+    }
 
     public bool InviteToParty(string name, uint worldId, DateTimeOffset seenAt)
     {
