@@ -163,4 +163,6 @@ public interface IChatUi : IDisposable
     void StartTellFromGame(string target);
     /// <summary>Insert an item link token into the input, then focus it. Ignored unless ItemLinkPolicy.Allowed(source): only an explicit "Link in chat".</summary>
     void OfferItemLink(PendingItemLink link, ItemLinkSource source);
+    /// <summary>A line was dropped before the game took it (e.g. logout right after Enter): show why, never "sent".</summary>
+    void ReportNotSent(string message) { }
 }

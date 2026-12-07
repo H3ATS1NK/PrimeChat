@@ -252,9 +252,19 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     // ================= sending (ONLY from the input box's Enter) =================
 
-    public SendResult Send(OutgoingLine line)
+    /// <summary>The input bar (and the companion): a line dropped before the game took it (logout) is reported in the
+    /// status line, never shown as sent.</summary>
+    public SendResult Send(OutgoingLine line) => Send(line, ReportDropToInputBar);
+
+    private void ReportDropToInputBar(bool sent, string message)
     {
-        try { return sender.Send(line, frame); }
+        if (!sent) Ui?.ReportNotSent(message + " Press Up in the input box to get the line back.");
+    }
+
+    /// <summary>Queues a line; <paramref name="done"/> hears on the framework thread whether the game took it.</summary>
+    public SendResult Send(OutgoingLine line, Action<bool, string>? done)
+    {
+        try { return sender.Send(line, frame, done); }
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "send");
@@ -536,7 +546,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             try { Svc.ClientState.Login -= OnLogin; } catch { }
             try { Svc.ClientState.Logout -= OnLogout; } catch { }
         }
-        sender.Clear();
+        try { sender.Clear(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose send queue"); }
         RunOnFrameworkThread(() =>
         {
             try { focus.PadOff(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose controller mode"); }

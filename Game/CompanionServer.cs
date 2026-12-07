@@ -125,17 +125,18 @@ internal sealed class CompanionServer : IDisposable
     private void HandleSend(ChatHost host, Connection c, CompanionClientMessage req, long receivedAt, long now)
     {
         var verdict = CompanionInput.Prepare(req, host.IsLoggedIn, receivedAt, now, host.KnownWorld, host.LocalWorldName);
-        string text;
-        var ok = false;
-        if (!verdict.Ok || verdict.Line == null) text = verdict.Message;
-        else
-        {
-            var result = host.Send(verdict.Line); // the companion's only way to send: the same call the input bar makes
-            ok = result.Ok;
-            text = ok ? "" : result.Message;
-        }
+        if (!verdict.Ok || verdict.Line == null) { Reply(c, req.SendId, false, verdict.Message); return; }
+        var id = req.SendId;
+        // the companion's only way to send: the same call the input bar makes. The answer waits until the game took the
+        // line or it was dropped (logout), so the companion never says "sent" for a line the game did not get.
+        var result = host.Send(verdict.Line, (sent, why) => Reply(c, id, sent, sent ? "" : why));
+        if (!result.Ok) Reply(c, id, false, result.Message);
+    }
+
+    private void Reply(Connection c, int sendId, bool ok, string text)
+    {
         if (ok) SendsOk++; else SendsRefused++;
-        c.Enqueue(new Outbound(CompanionProtocol.Sent(req.SendId, ok, text), null, false));
+        c.Enqueue(new Outbound(CompanionProtocol.Sent(sendId, ok, text), null, false));
     }
 
     /// <summary>State, tabs and colours: sent again only when they changed.</summary>

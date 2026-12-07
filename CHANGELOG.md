@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2.0
+
+- A line you sent that the game never got (for example because you logged out in that moment) now says "Not sent (you
+  logged out)." instead of "Sent.". In game, press Up in the input box to get the line back; the desktop window keeps
+  it in its box.
+- The length limit now counts the way the game does (bytes of the whole line, channel included), so accented and
+  Japanese text is no longer cut short or refused by surprise. The desktop window shows how long a long line is and
+  warns before you press Enter when it is too long.
+- Desktop window: busy chat no longer redraws the whole feed several times a second; a quiet feed still shows a new
+  line at once.
+
 ## 0.1.1.0
 
 - Desktop window: the send channel now follows the tab you pick (a Free Company tab sends to Free Company, a tell tab

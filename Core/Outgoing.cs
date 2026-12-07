@@ -168,15 +168,43 @@ public static class OutgoingBuilder
     public static OutgoingLine Prepare(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links,
                                        Func<string, string?>? knownWorld, string? localWorld)
     {
+        typed = Complete(typed, channel, tellTarget, knownWorld, localWorld, out var target);
+        return Build(typed, channel, target, links, out _);
+    }
+
+    /// <summary>
+    /// UTF-8 bytes the game would get for this typed line, counted exactly as <see cref="Prepare"/> counts them (channel
+    /// prefix or "/t First Last@World", trimmed text, ItemLinkByteCost per item link), for a live "123/500" counter.
+    /// Counted even when the line is over the limit; 0 when there is nothing to send yet. Never throws.
+    /// </summary>
+    public static int PreparedBytes(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links,
+                                    Func<string, string?>? knownWorld, string? localWorld)
+    {
+        try
+        {
+            typed = Complete(typed, channel, tellTarget, knownWorld, localWorld, out var target);
+            Build(typed, channel, target, links, out var bytes);
+            return bytes;
+        }
+        catch (Exception) { return 0; }
+    }
+
+    private static string Complete(string? typed, SendChannel channel, string? tellTarget, Func<string, string?>? knownWorld,
+                                   string? localWorld, out string? target)
+    {
         typed ??= "";
-        var target = channel == SendChannel.Tell ? (tellTarget ?? "").Trim() : null;
+        target = channel == SendChannel.Tell ? (tellTarget ?? "").Trim() : null;
         if (target != null) target = TellTarget.WithWorld(target, knownWorld, localWorld);
         if (typed.TrimStart().StartsWith('/')) typed = TellTarget.CompleteCommand(typed, knownWorld, localWorld);
-        return Build(typed, channel, target, links);
+        return typed;
     }
 
     public static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links)
+        => Build(typed, channel, tellTarget, links, out _);
+
+    private static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links, out int bytes)
     {
+        bytes = 0;
         var raw = typed ?? "";
         var t = raw.Trim();
         if (t.Length == 0) return Reject(SendRejectReason.Empty, "");
@@ -226,7 +254,6 @@ public static class OutgoingBuilder
         }
 
         var parts = new List<OutgoingPart>();
-        var bytes = 0;
         if (claims == null)
         {
             parts.Add(new OutgoingPart(line, null));

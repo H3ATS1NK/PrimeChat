@@ -29,11 +29,12 @@ internal sealed unsafe class ChatSender
     private const int MaxPerWindow = 5;
     private const long WindowMs = 3000;
 
-    private readonly Queue<byte[]> queue = new();
+    // each line with who to tell when the game took it or it was dropped (framework thread; callbacks never throw into Drain)
+    private readonly Queue<(byte[] Bytes, Action<bool, string>? Done)> queue = new();
     private readonly Queue<long> recent = new();
     private long lastQueuedFrame = -1;
 
-    public SendResult Send(OutgoingLine? line, long frame)
+    public SendResult Send(OutgoingLine? line, long frame, Action<bool, string>? done = null)
     {
         if (line == null)
             return new SendResult(SendStatus.Rejected, SendRejectReason.Empty, "Nothing to send.");
@@ -71,7 +72,7 @@ internal sealed unsafe class ChatSender
         if (!unchanged)
             return new SendResult(SendStatus.Refused, SendRejectReason.InvalidCharacters, "The game would change this text (unsupported characters): not sent.");
 
-        queue.Enqueue(bytes);
+        queue.Enqueue((bytes, done));
         recent.Enqueue(now);
         lastQueuedFrame = frame;
         return new SendResult(SendStatus.Queued, SendRejectReason.None, "");
@@ -81,24 +82,46 @@ internal sealed unsafe class ChatSender
     public void Drain()
     {
         if (queue.Count == 0) return;
-        var bytes = queue.Dequeue();
-        if (!Svc.ClientState.IsLoggedIn) return; // logged out in between: drop, never re-send later
-        var ui = UIModule.Instance();
-        if (ui == null) { BridgeLog.Info("send: UIModule not available, line dropped"); return; }
+        var (bytes, done) = queue.Dequeue();
         Utf8String* s = null;
+        var handed = false; // ProcessChatBoxEntry was called: never report "not sent" after that
         try
         {
+            if (!Svc.ClientState.IsLoggedIn) { Tell(done, false, LoggedOutText); return; } // logged out in between: drop, never re-send later
+            var ui = UIModule.Instance();
+            if (ui == null) { BridgeLog.Info("send: UIModule not available, line dropped"); Tell(done, false, NotReadyText); return; }
             s = Utf8String.FromSequence(bytes);
+            handed = true;
             ui->ProcessChatBoxEntry(s, IntPtr.Zero, false);
+            Tell(done, true, "");
         }
-        catch (Exception ex) { BridgeLog.Warn(ex, "send: ProcessChatBoxEntry"); }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "send: ProcessChatBoxEntry");
+            // every dequeued line gets exactly one answer, so nothing waits on "Sending..." forever
+            Tell(done, false, handed ? "The game reported an error with this line: check your chat before sending it again." : "Not sent: the game did not take the line.");
+        }
         finally
         {
             if (s != null) s->Dtor(true);
         }
     }
 
-    public void Clear() => queue.Clear();
+    public const string LoggedOutText = "Not sent (you logged out).";
+    public const string NotReadyText = "Not sent: the game's chat was not ready.";
+
+    /// <summary>Drops every queued line (logout, unload); whoever sent each one hears "not sent".</summary>
+    public void Clear()
+    {
+        while (queue.TryDequeue(out var e)) Tell(e.Done, false, LoggedOutText);
+    }
+
+    private static void Tell(Action<bool, string>? done, bool sent, string message)
+    {
+        if (done == null) return;
+        try { done(sent, message); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "send: result callback"); }
+    }
 
     /// <summary>Text parts as UTF-8; item parts as the game's real item-link payload. Nothing else is added.</summary>
     private static byte[] Encode(OutgoingLine line)

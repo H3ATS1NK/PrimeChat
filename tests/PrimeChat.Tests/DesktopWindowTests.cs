@@ -48,6 +48,68 @@ public class DesktopWindowTests
     }
 
     [Fact]
+    public void InFlight_NoResultUntilTheGameTookIt_AndNeverHandedOverTwice()
+    {
+        var q = new DesktopSendQueue();
+        q.TryQueue(SendChannel.Say, null, "x", 0, out var id);
+        var calls = 0;
+        Assert.True(q.Drain(_ => { calls++; return null; }));   // queued for the game: in flight
+        Assert.False(q.TryTakeResult(out _, out _, out _));      // no "Sent." yet
+        Assert.False(q.Drain(_ => { calls++; return null; }));  // never handed over again
+        Assert.Equal(1, calls);
+        Assert.True(q.Busy);
+        Assert.False(q.TryQueue(SendChannel.Say, null, "y", 0, out _)); // still one line at a time
+        q.Complete(id, false, "Not sent (you logged out).");    // dropped on logout: the truth, not "Sent."
+        Assert.True(q.TryTakeResult(out var rid, out var ok, out var msg));
+        Assert.Equal(id, rid);
+        Assert.False(ok);
+        Assert.Contains("logged out", msg);
+        Assert.False(q.Busy);
+    }
+
+    [Fact]
+    public void InFlight_ClosedMeanwhile_TheLateResultIsIgnored()
+    {
+        var q = new DesktopSendQueue();
+        q.TryQueue(SendChannel.Say, null, "x", 0, out var id);
+        q.Drain(_ => null);
+        q.Clear();
+        q.Complete(id, true, "");
+        Assert.False(q.TryTakeResult(out _, out _, out _));
+        Assert.True(q.TryQueue(SendChannel.Say, null, "y", 0, out var next));
+        q.Complete(id, true, "");                                // an old id never finishes the new line
+        Assert.True(q.Busy);
+        Assert.True(q.Drain(s => { Assert.Equal(next, s.Id); return (true, ""); }));
+    }
+
+    [Fact]
+    public void Japanese_AtTheByteLimit_IsAccepted_NotCutByALetterLimit()
+    {
+        // the window's box allows far more letters than the game's 500 bytes; the companion checks then pass legal text
+        var prefix = System.Text.Encoding.UTF8.GetByteCount(SendChannels.Prefix(SendChannel.FreeCompany) + " ");
+        var text = new string('あ', (OutgoingBuilder.MaxBytes - prefix) / 3);
+        var req = new CompanionClientMessage(CompanionClientKind.Send, Channel: SendChannel.FreeCompany, Text: text);
+        var v = CompanionInput.Prepare(req, loggedIn: true, receivedAtMs: 0, nowMs: 0, null, "Lamia");
+        Assert.True(v.Ok, v.Message);
+        var over = new CompanionClientMessage(CompanionClientKind.Send, Channel: SendChannel.FreeCompany, Text: text + "あ");
+        Assert.False(CompanionInput.Prepare(over, loggedIn: true, 0, 0, null, "Lamia").Ok);
+    }
+
+    [Fact]
+    public void Source_FeedRedrawIsThrottled_AndSendResultIsTruthful()
+    {
+        var code = File.ReadAllText(Path.Combine(Root(), "Game", "DesktopWindowHost.cs"));
+        Assert.Contains("now - feedShownAt >= FeedMinMs", code);
+        Assert.Contains("if (r.Ok) return null;", code);
+        var sender = File.ReadAllText(Path.Combine(Root(), "Game", "ChatSender.cs"));
+        Assert.Contains("Tell(done, false, LoggedOutText)", sender);
+        Assert.Contains("while (queue.TryDequeue(out var e)) Tell(e.Done, false, LoggedOutText);", sender);
+        // the companion answers only once the game took the line or it was dropped
+        var companion = File.ReadAllText(Path.Combine(Root(), "Game", "CompanionServer.cs"));
+        Assert.Contains("host.Send(verdict.Line, (sent, why) => Reply(c, id, sent, sent ? \"\" : why))", companion);
+    }
+
+    [Fact]
     public void TheCompanionChecksApply_StaleIsRefused()
     {
         // the framework thread passes the queue time on: a line that waited too long is refused, never sent late

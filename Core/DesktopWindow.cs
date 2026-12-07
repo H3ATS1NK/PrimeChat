@@ -19,6 +19,7 @@ public sealed class DesktopSendQueue
     private readonly object gate = new();
     private readonly Queue<(int Id, bool Ok, string Message)> results = new();
     private DesktopSend? pending;
+    private bool inFlight; // handed to the game's send queue; waiting for Complete
     private int nextId;
 
     /// <summary>A line is waiting to be sent.</summary>
@@ -37,24 +38,39 @@ public sealed class DesktopSendQueue
         }
     }
 
-    /// <summary>Framework thread: send the waiting line (if any) with <paramref name="send"/> and keep its result.</summary>
-    public bool Drain(Func<DesktopSend, (bool Ok, string Message)> send)
+    /// <summary>
+    /// Framework thread: hand the waiting line (if any) to <paramref name="send"/>. A result it returns is final (refused
+    /// before the game saw it). Null means the line was queued for the game: it stays "in flight" (never handed over
+    /// again) until <see cref="Complete"/> says whether the game took it or it was dropped (e.g. logout).
+    /// </summary>
+    public bool Drain(Func<DesktopSend, (bool Ok, string Message)?> send)
     {
         DesktopSend? p;
-        lock (gate) p = pending;
-        if (p == null) return false;
-        (bool Ok, string Message) r;
-        try { r = send(p); }
-        catch (Exception) { r = (false, "Something went wrong: not sent."); }
         lock (gate)
         {
-            if (ReferenceEquals(pending, p))
-            {
-                pending = null;
-                if (results.Count < 16) results.Enqueue((p.Id, r.Ok, r.Message ?? ""));
-            }
+            p = pending;
+            if (p == null || inFlight) return false;
+            inFlight = true;
         }
+        (bool Ok, string Message)? r;
+        try { r = send(p); }
+        catch (Exception) { r = (false, "Something went wrong: not sent."); }
+        if (r is { } final) Finish(p.Id, final.Ok, final.Message);
         return true;
+    }
+
+    /// <summary>Framework thread: the game took the in-flight line, or it was dropped. Ignored for a cleared line.</summary>
+    public void Complete(int id, bool ok, string message) => Finish(id, ok, message);
+
+    private void Finish(int id, bool ok, string message)
+    {
+        lock (gate)
+        {
+            if (pending == null || pending.Id != id) return; // cleared meanwhile (window closed): nobody to tell
+            pending = null;
+            inFlight = false;
+            if (results.Count < 16) results.Enqueue((id, ok, message ?? ""));
+        }
     }
 
     /// <summary>Window thread: the next result, if any.</summary>
@@ -74,6 +90,7 @@ public sealed class DesktopSendQueue
         lock (gate)
         {
             pending = null;
+            inFlight = false;
             results.Clear();
         }
     }

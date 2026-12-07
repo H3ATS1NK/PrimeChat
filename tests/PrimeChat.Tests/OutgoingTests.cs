@@ -123,6 +123,46 @@ public class OutgoingTests
     }
 
     [Fact]
+    public void ByteLimit_Japanese_CountsTheWholeLineInBytes()
+    {
+        // U+3042 is 3 bytes in UTF-8: the limit is the game's 500 bytes of "/fc " + text, not a number of letters
+        var prefix = Encoding.UTF8.GetByteCount(SendChannels.Prefix(SendChannel.FreeCompany) + " ");
+        var fits = (OutgoingBuilder.MaxBytes - prefix) / 3;
+        var ok = OutgoingBuilder.Prepare(new string('あ', fits), SendChannel.FreeCompany, null, null, null, "Lamia");
+        Assert.True(ok.Ok);
+        Assert.Equal(prefix + fits * 3, OutgoingBuilder.ByteCount(ok));
+        Assert.Equal(SendRejectReason.TooLong,
+            OutgoingBuilder.Prepare(new string('あ', fits + 1), SendChannel.FreeCompany, null, null, null, "Lamia").Reject);
+    }
+
+    [Fact]
+    public void PreparedBytes_MatchesWhatIsSent_AndKeepsCountingPastTheLimit()
+    {
+        // the live counter and the send agree, for plain text, accents, a tell (with its added @World) and item links
+        var link = new PendingItemLink("[X]", 1, false, "X");
+        var cases = new (string Typed, SendChannel Ch, string? Target, PendingItemLink[]? Links)[]
+        {
+            ("hello", SendChannel.Say, null, null),
+            ("Grüße ça", SendChannel.Party, null, null),
+            (new string('あ', 100), SendChannel.FreeCompany, null, null),
+            ("hi there", SendChannel.Tell, "Ann Lee", null),
+            ("buy [X] please", SendChannel.Say, null, new[] { link }),
+        };
+        foreach (var c in cases)
+        {
+            var line = OutgoingBuilder.Prepare(c.Typed, c.Ch, c.Target, c.Links, null, "Lamia");
+            Assert.True(line.Ok, c.Typed);
+            Assert.Equal(OutgoingBuilder.ByteCount(line), OutgoingBuilder.PreparedBytes(c.Typed, c.Ch, c.Target, c.Links, null, "Lamia"));
+        }
+        Assert.Equal(Encoding.UTF8.GetByteCount("/t Ann Lee@Lamia hi there"),
+            OutgoingBuilder.PreparedBytes("hi there", SendChannel.Tell, "Ann Lee", null, null, "Lamia"));
+        // over the limit: still counted (the counter shows how far over), but the send refuses it
+        Assert.Equal(3 + 600, OutgoingBuilder.PreparedBytes(new string('b', 600), SendChannel.Say, null, null, null, "Lamia"));
+        Assert.Equal(0, OutgoingBuilder.PreparedBytes("   ", SendChannel.Say, null, null, null, "Lamia"));
+        Assert.Equal(0, OutgoingBuilder.PreparedBytes(null!, SendChannel.Say, null, null, null, null));
+    }
+
+    [Fact]
     public void ItemTokens_FirstOccurrenceConverted()
     {
         var ingot = new PendingItemLink("[Iron Ingot]", 5057, false, "Iron Ingot");

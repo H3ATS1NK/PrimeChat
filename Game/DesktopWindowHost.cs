@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using PrimeChat.Core;
@@ -31,6 +32,8 @@ internal sealed class DesktopWindowHost : IDisposable
     public volatile string LastError = "";
     /// <summary>Kept across opens (this load only).</summary>
     public volatile bool OnTop;
+    /// <summary>Your home world, copied on the framework thread for the window's byte counter (a tell gets "@World").</summary>
+    public volatile string LocalWorld = "";
 
     /// <summary>Framework thread: open (on <paramref name="tabId"/>) or close.</summary>
     public void Toggle(string? tabId)
@@ -96,14 +99,22 @@ internal sealed class DesktopWindowHost : IDisposable
     /// <summary>Framework thread, every update: send the waiting line, if any.</summary>
     public void Tick(ChatHost host)
     {
+        LocalWorld = host.LocalWorldName ?? "";
         Sends.Drain(req =>
         {
             var msg = new CompanionClientMessage(CompanionClientKind.Send, Channel: req.Channel, Target: req.Target, Text: req.Text);
             var v = CompanionInput.Prepare(msg, host.IsLoggedIn, req.QueuedAtMs, Environment.TickCount64, host.KnownWorld, host.LocalWorldName);
             if (!v.Ok || v.Line == null) { SendsRefused++; return (false, v.Message); }
-            var r = host.Send(v.Line); // the same call the input bar makes
-            if (r.Ok) SendsOk++; else SendsRefused++;
-            return (r.Ok, r.Ok ? "" : r.Message);
+            var id = req.Id;
+            // the same call the input bar makes; "Sent." only once the game took the line (a logout drop says so)
+            var r = host.Send(v.Line, (sent, why) =>
+            {
+                if (sent) SendsOk++; else SendsRefused++;
+                Sends.Complete(id, sent, sent ? "" : why);
+            });
+            if (r.Ok) return null; // in flight: Complete follows on a later framework tick
+            SendsRefused++;
+            return (false, r.Message);
         });
     }
 
@@ -136,7 +147,8 @@ internal sealed class DesktopForm : Form
     private readonly RichTextBox feed = new() { ReadOnly = true, BorderStyle = BorderStyle.None, Dock = DockStyle.Fill, DetectUrls = false, HideSelection = false };
     private readonly ComboBox channelBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, FlatStyle = FlatStyle.Flat };
     private readonly TextBox target = new() { Width = 150, MaxLength = CompanionProtocol.MaxTargetChars, PlaceholderText = "Name@World", Visible = false };
-    private readonly TextBox input = new() { Dock = DockStyle.Fill, MaxLength = CompanionProtocol.MaxTextChars, PlaceholderText = "Type, then press Enter to send" };
+    // the game counts bytes, not letters: the box never cuts text (the byte counter warns, Enter gives the verdict)
+    private readonly TextBox input = new() { Dock = DockStyle.Fill, MaxLength = 2 * CompanionProtocol.MaxTextChars, PlaceholderText = "Type, then press Enter to send" };
     private readonly Label status = new() { AutoSize = true, ForeColor = Muted, Margin = new Padding(4, 2, 4, 4) };
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 150 };
     private readonly Font uiFont = new("Segoe UI", 10f);
@@ -146,9 +158,14 @@ internal sealed class DesktopForm : Form
     private string? tabId;
     private long seenVersion = long.MinValue;
     private long tabsCheckedAt;
+    private long feedShownAt; // when the feed was last rebuilt (a rebuild redraws up to 400 lines)
+    private const long FeedMinMs = 400; // busy chat: at most ~2.5 rebuilds a second; a quiet feed shows a new line at once
     private bool enterDown;
     private int waitingId;
     private string waitingText = "";
+    private bool showingCount; // the status line shows the byte counter
+    private const string IdleText = "Sends only what you type here and confirm with Enter.";
+    private static readonly Color Warn = Color.FromArgb(240, 150, 110);
 
     public DesktopForm(DesktopWindowHost host, ChatStore store, string? tabId)
     {
@@ -196,15 +213,17 @@ internal sealed class DesktopForm : Form
         grid.Controls.Add(status, 0, 3);
         Controls.Add(grid);
 
-        status.Text = "Sends only what you type here and confirm with Enter.";
+        status.Text = IdleText;
+        input.TextChanged += (_, _) => Guard(UpdateCounter);
+        target.TextChanged += (_, _) => Guard(UpdateCounter);
         tabBox.SelectedIndexChanged += (_, _) => Guard(() =>
         {
             var i = tabBox.SelectedIndex;
-            if (i >= 0 && i < tabs.Count && tabs[i].Id != this.tabId) { this.tabId = tabs[i].Id; seenVersion = long.MinValue; }
+            if (i >= 0 && i < tabs.Count && tabs[i].Id != this.tabId) { this.tabId = tabs[i].Id; seenVersion = long.MinValue; feedShownAt = 0; }
             ApplyTabChannel();
         });
         onTop.CheckedChanged += (_, _) => Guard(() => { TopMost = onTop.Checked; host.OnTop = onTop.Checked; });
-        channelBox.SelectedIndexChanged += (_, _) => Guard(() => target.Visible = SelectedChannel == SendChannel.Tell);
+        channelBox.SelectedIndexChanged += (_, _) => Guard(() => { target.Visible = SelectedChannel == SendChannel.Tell; UpdateCounter(); });
         input.KeyDown += OnInputKeyDown;
         input.KeyUp += (_, e) => { if (e.KeyCode == Keys.Enter) enterDown = false; };
         input.LostFocus += (_, _) => enterDown = false; // Enter released elsewhere: the next press still counts
@@ -233,6 +252,35 @@ internal sealed class DesktopForm : Form
         if (pick.Value.Target != null) target.Text = pick.Value.Target;
     }
 
+    /// <summary>The length counter on the status line once a line gets long, counted the way the game counts (bytes of the
+    /// whole line: accents and Japanese count more than one). The friends-list world of a tell is not known here; Enter
+    /// gives the exact verdict either way.</summary>
+    private void UpdateCounter()
+    {
+        var text = input.Text;
+        var ch = SelectedChannel;
+        var bytes = Encoding.UTF8.GetByteCount(text) > 300
+            ? OutgoingBuilder.PreparedBytes(text, ch, ch == SendChannel.Tell ? target.Text : null, null, null, host.LocalWorld)
+            : 0;
+        if (bytes > 380)
+        {
+            var over = bytes > OutgoingBuilder.MaxBytes;
+            status.Text = over
+                ? $"Too long: {bytes} of {OutgoingBuilder.MaxBytes} allowed. Shorten it to send."
+                : $"Long line: {bytes} of {OutgoingBuilder.MaxBytes} allowed.";
+            status.ForeColor = over ? Warn : Muted;
+            showingCount = true;
+        }
+        else if (showingCount) SetStatus(IdleText);
+    }
+
+    private void SetStatus(string text)
+    {
+        showingCount = false;
+        status.ForeColor = Muted;
+        status.Text = text;
+    }
+
     private SendChannel SelectedChannel =>
         channelBox.SelectedIndex >= 0 && channelBox.SelectedIndex < SendChannels.All.Count ? SendChannels.All[channelBox.SelectedIndex] : SendChannel.Say;
 
@@ -258,15 +306,15 @@ internal sealed class DesktopForm : Form
             if (text.Trim().Length == 0) return;
             var ch = SelectedChannel;
             var who = ch == SendChannel.Tell ? target.Text.Trim() : null;
-            if (ch == SendChannel.Tell && string.IsNullOrEmpty(who)) { status.Text = "Type the name to send a tell to (Name@World)."; return; }
+            if (ch == SendChannel.Tell && string.IsNullOrEmpty(who)) { SetStatus("Type the name to send a tell to (Name@World)."); return; }
             if (!host.Sends.TryQueue(ch, who, text, Environment.TickCount64, out var id))
             {
-                status.Text = "Still sending the last line. Press Enter again in a moment.";
+                SetStatus("Still sending the last line. Press Enter again in a moment.");
                 return;
             }
             waitingId = id;
             waitingText = text;
-            status.Text = "Sending...";
+            SetStatus("Sending...");
         });
     }
 
@@ -281,9 +329,9 @@ internal sealed class DesktopForm : Form
             if (ok)
             {
                 if (input.Text == waitingText) input.Clear(); // the line went out: clear it (unless you typed on)
-                status.Text = "Sent.";
+                SetStatus("Sent.");
             }
-            else status.Text = message.Length > 0 ? message : "Not sent.";
+            else SetStatus(message.Length > 0 ? message : "Not sent.");
         }
 
         var now = Environment.TickCount64;
@@ -292,7 +340,13 @@ internal sealed class DesktopForm : Form
             tabsCheckedAt = now;
             RefreshTabs();
         }
-        if (tabId != null && store.CopyFeed(tabId, lines, ref seenVersion)) ShowFeed();
+        // only when the feed changed, at most every FeedMinMs, and not while minimised (it catches up on restore)
+        if (tabId != null && now - feedShownAt >= FeedMinMs && WindowState != FormWindowState.Minimized
+            && store.CopyFeed(tabId, lines, ref seenVersion))
+        {
+            ShowFeed();
+            feedShownAt = Environment.TickCount64;
+        }
     }
 
     private void RefreshTabs()
@@ -311,7 +365,7 @@ internal sealed class DesktopForm : Form
         }
         finally { tabBox.EndUpdate(); }
         var idx = tabs.FindIndex(t => t.Id == tabId);
-        if (idx < 0 && tabs.Count > 0) { idx = 0; tabId = tabs[0].Id; seenVersion = long.MinValue; }
+        if (idx < 0 && tabs.Count > 0) { idx = 0; tabId = tabs[0].Id; seenVersion = long.MinValue; feedShownAt = 0; }
         if (idx >= 0) tabBox.SelectedIndex = idx;
         ApplyTabChannel();
     }

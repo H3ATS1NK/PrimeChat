@@ -147,8 +147,11 @@ internal sealed class InputBar
             ImGui.SameLine();
         }
 
-        // byte counter on the right when getting close to the limit
-        var bytes = Encoding.UTF8.GetByteCount(text) + pending.Count * (OutgoingBuilder.ItemLinkByteCost - 8);
+        // byte counter on the right when getting close to the limit: the game counts UTF-8 bytes of the whole line (channel
+        // prefix included), so accented and Japanese text count as the game counts them. Only worked out for long text.
+        var bytes = Encoding.UTF8.GetByteCount(text) + pending.Count * OutgoingBuilder.ItemLinkByteCost > 300
+            ? OutgoingBuilder.PreparedBytes(text, channel, tellTarget, pending, ui.Host.KnownWorld, ui.Host.LocalWorldName)
+            : 0;
         string? counter = null;
         if (bytes > 380) counter = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + OutgoingBuilder.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var counterW = counter != null ? ImGui.CalcTextSize(counter).X + ImGui.GetStyle().ItemSpacing.X : 0;
