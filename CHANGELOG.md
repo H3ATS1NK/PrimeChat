@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7.1
+
+- Diagnostics only: the Add to Friend List / Blacklist counts now also show menu clicks and why the items were
+  available or greyed out (no names).
+
 ## 0.1.7.0
 
 - Right-click a player's name in chat: "Add to Friend List" and "Add to Blacklist". They work when that player is

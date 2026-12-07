@@ -143,7 +143,10 @@ internal sealed class HideDiag
           .Append(", tell target changed: shell ").Append(focus.PollShellHits.ToString(CultureInfo.InvariantCulture))
           .Append(" agent ").AppendLine(focus.PollAgentHits.ToString(CultureInfo.InvariantCulture));
         sb.Append("friend/blacklist adds (counts): asked ").Append(h.ListAdds.ToString(CultureInfo.InvariantCulture)).Append(", refused ").Append(h.ListRefused.ToString(CultureInfo.InvariantCulture))
-          .Append(", previous target put back ").AppendLine(h.TargetsRestored.ToString(CultureInfo.InvariantCulture));
+          .Append(", previous target put back ").Append(h.TargetsRestored.ToString(CultureInfo.InvariantCulture))
+          .Append(" | menu clicks ").Append(h.ListClicks.ToString(CultureInfo.InvariantCulture)).Append(", menu opened on a player: nearby ").Append(h.NearbyFound.ToString(CultureInfo.InvariantCulture))
+          .Append(", greyed (old line without a world) ").Append(h.NearbyStaleLine.ToString(CultureInfo.InvariantCulture)).Append(", greyed (not nearby) ").Append(h.NearbyNotFound.ToString(CultureInfo.InvariantCulture))
+          .Append(", greyed (several) ").Append(h.NearbySeveral.ToString(CultureInfo.InvariantCulture)).Append(", greyed (you / no world) ").AppendLine(h.NearbySelfOrNoWorld.ToString(CultureInfo.InvariantCulture));
         sb.Append("game chat box at redirect (counts): had text ").Append(focus.BoxTexts.ToString(CultureInfo.InvariantCulture)).Append(", a /command ").Append(focus.BoxSlashCommands.ToString(CultureInfo.InvariantCulture))
           .Append(", a tell taken ").Append(focus.BoxTells.ToString(CultureInfo.InvariantCulture)).Append(", channel label looked like a tell ").AppendLine(focus.LabelTellish.ToString(CultureInfo.InvariantCulture));
         sb.Append("'/' prefills: ").AppendLine(UI.ChatUi.DiagSlashPrefills.ToString(CultureInfo.InvariantCulture));

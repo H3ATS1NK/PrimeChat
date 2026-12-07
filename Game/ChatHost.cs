@@ -294,6 +294,13 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public int ListAdds { get; private set; }
     public int ListRefused { get; private set; }
     public int TargetsRestored { get; private set; }
+    // why the menu items were available or greyed out (counts of fresh lookups, no names)
+    public int ListClicks { get; private set; }
+    public int NearbyFound { get; private set; }
+    public int NearbyStaleLine { get; private set; }
+    public int NearbyNotFound { get; private set; }
+    public int NearbySeveral { get; private set; }
+    public int NearbySelfOrNoWorld { get; private set; }
 
     // the menu asks every frame while it is open: the object table is scanned at most every 250 ms per player
     private (string Key, long At, bool Nearby) nearbyCache;
@@ -303,29 +310,38 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         var key = name + "|" + worldId + "|" + seenAt.UtcTicks;
         var now = Environment.TickCount64;
         if (nearbyCache.Key == key && now - nearbyCache.At < 250) return nearbyCache.Nearby;
-        var nearby = FindNearbyPlayer(name, worldId, seenAt) != null;
+        var nearby = FindNearbyPlayer(name, worldId, seenAt, out var why) != null;
+        if (nearbyCache.Key != key) // once per menu opened on a player: why it is available or greyed out
+        {
+            if (nearby) NearbyFound++;
+            else if (why == 1) NearbyStaleLine++;
+            else if (why == 2) NearbySelfOrNoWorld++;
+            else if (why == 3) NearbySeveral++;
+            else NearbyNotFound++;
+        }
         nearbyCache = (key, now, nearby);
         return nearby;
     }
 
-    private Dalamud.Game.ClientState.Objects.Types.IGameObject? FindNearbyPlayer(string name, uint worldId, DateTimeOffset seenAt)
+    private Dalamud.Game.ClientState.Objects.Types.IGameObject? FindNearbyPlayer(string name, uint worldId, DateTimeOffset seenAt, out int why)
     {
+        why = 0; // 0 not nearby, 1 old line without a world, 2 yourself / no world, 3 several with that name
         try
         {
             name = (name ?? "").Trim();
-            if (!loggedIn || name.Length == 0) return null;
-            if (worldId == 0 && seenAt < worldSince) return null; // no world id on a line from before this world: unsure who
+            if (!loggedIn || name.Length == 0) { why = 2; return null; }
+            if (worldId == 0 && seenAt < worldSince) { why = 1; return null; } // no world id on a line from before this world: unsure who
             var world = worldId != 0 ? worldId : localWorldId;
-            if (world == 0) return null;
+            if (world == 0) { why = 2; return null; }
             uint home = 0;
             try { home = Svc.PlayerState.HomeWorld.RowId; } catch { /* not loaded */ }
-            if ((world == home || world == localWorldId) && string.Equals(name, localName, StringComparison.OrdinalIgnoreCase)) return null;
+            if ((world == home || world == localWorldId) && string.Equals(name, localName, StringComparison.OrdinalIgnoreCase)) { why = 2; return null; }
             Dalamud.Game.ClientState.Objects.Types.IGameObject? found = null;
             foreach (var o in Svc.Objects)
             {
                 if (o is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter pc) continue;
                 if (pc.HomeWorld.RowId != world || !string.Equals(pc.Name.TextValue, name, StringComparison.OrdinalIgnoreCase)) continue;
-                if (found != null) return null; // more than one: never guess
+                if (found != null) { why = 3; return null; } // more than one: never guess
                 found = pc;
             }
             return found;
@@ -339,7 +355,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     public string AddPlayerToList(string name, uint worldId, DateTimeOffset seenAt, bool blacklist)
     {
-        var who = FindNearbyPlayer(name, worldId, seenAt);
+        ListClicks++;
+        var who = FindNearbyPlayer(name, worldId, seenAt, out _);
         if (who == null) { ListRefused++; return "They must be nearby or in your party (or use Player Search on their world)."; }
         var line = OutgoingBuilder.Build(blacklist ? "/blacklist add <t>" : "/friendlist add <t>", SendChannel.Say, null, null);
         ulong prevId = 0;
@@ -357,10 +374,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         var r = Send(line, (sent, why) =>
         {
             RestoreTarget(prevId, whoId);
-            if (sent) ListAdds++; else ListRefused++;
+            if (!sent) ListRefused++; // "asked" is counted when the game's queue took it (below)
             if (!sent) Ui?.ReportNotSent(why);
         }, StillThem);
-        if (r.Ok) return "";
+        if (r.Ok) { ListAdds++; return ""; }
         RestoreTarget(prevId, whoId);
         ListRefused++;
         return r.Message;
