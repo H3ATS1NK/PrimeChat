@@ -255,6 +255,10 @@ internal sealed unsafe class InputFocus
             if (m == null || !m->IsTextInputActive()) return;
             var p = Svc.GameGui.GetAddonByName(NativeChatHider.ChatLogAddon);
             if (p.IsNull || !m->IsAddonFocused(p.Id)) return;
+            // The game's "Send Tell" (Friend List ...) may put "/tell First Last@World " into its own (hidden) chat box
+            // and focus it. Take that target before the focus moves; then empty the hidden box so a later Enter does not
+            // find it again. Only the target is used; nothing is sent.
+            var boxTell = TakeTellFromNativeBox((AddonChatLog*)p.Address);
             m->ClearFocus();
             ClearFocusCalls++;
             var now = Environment.TickCount64;
@@ -264,7 +268,14 @@ internal sealed unsafe class InputFocus
             LastRedirectAt = now;
             // A tell target the game set just now ("Send Tell" from the party list, a nameplate, the friend list, or
             // the Reply key): carry it over instead of dropping it. Only the target and channel; nothing is sent.
-            if (tell.Length > 0 && (!nativeTellKnown || !string.Equals(tell, lastNativeTell, StringComparison.OrdinalIgnoreCase)))
+            if (boxTell.Length > 0 && boxToClear != null)
+            {
+                BoxTells++;
+                try { if (boxToClear->TextInput != null) boxToClear->TextInput->SetText(""); } catch (Exception ex) { BridgeLog.Warn(ex, "empty the game's chat box"); }
+                boxToClear = null;
+                ui.StartTellFromGame(boxTell);
+            }
+            else if (tell.Length > 0 && (!nativeTellKnown || !string.Equals(tell, lastNativeTell, StringComparison.OrdinalIgnoreCase)))
             {
                 TellPrefills++;
                 ui.StartTellFromGame(tell);
@@ -278,6 +289,47 @@ internal sealed unsafe class InputFocus
         {
             lastNativeTell = tell;
             nativeTellKnown = true;
+        }
+    }
+
+    /// <summary>Counts for diag.txt (no text, no names): what the hidden game chat box held when it got the focus.</summary>
+    public int BoxTexts { get; private set; }
+    public int BoxSlashCommands { get; private set; }
+    public int BoxTells { get; private set; }
+    private AddonChatLog* boxToClear;
+    public int LabelTellish { get; private set; } // the hidden box's channel label looked like a tell ("Tell" or "@" in it)
+
+    /// <summary>
+    /// "First Last" / "First Last@World" when the hidden game chat box holds a tell command ("/tell ..." or "/t ...",
+    /// what the game's "Send Tell" may write there); the box is then emptied. "" otherwise (the box is left alone).
+    /// </summary>
+    private string TakeTellFromNativeBox(AddonChatLog* chat)
+    {
+        boxToClear = null;
+        try
+        {
+            if (chat == null) return "";
+            var label = chat->CurrentChannelTextNode != null ? chat->CurrentChannelTextNode->NodeText.ToString() : "";
+            if (label.Contains('@') || label.Contains("Tell", StringComparison.OrdinalIgnoreCase)) LabelTellish++;
+            if (chat->TextInput == null) return "";
+            var raw = chat->TextInput->AtkComponentInputBase.RawString.ToString().Trim();
+            if (raw.Length == 0) return "";
+            BoxTexts++;
+            if (!raw.StartsWith('/')) return "";
+            BoxSlashCommands++;
+            var parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 3) return ""; // exactly what the game writes: "/tell First Last[@World]" (never text after it)
+            var cmd = parts[0].ToLowerInvariant();
+            if (cmd != "/tell" && cmd != "/t") return "";
+            var target = parts[1] + " " + parts[2]; // First Last[@World]; anything after it is not part of the name
+            if (!TellTarget.TryParse(target, out _, out _)) return "";
+            boxToClear = chat; // emptied only once the target is used (after the focus moved)
+            return target;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "read the game's chat box");
+            return "";
         }
     }
 

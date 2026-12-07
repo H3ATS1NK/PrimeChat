@@ -142,6 +142,8 @@ internal sealed class HideDiag
           .Append(" with a person ").Append(focus.ChannelTellCalls.ToString(CultureInfo.InvariantCulture)).Append(" last channel ").Append(focus.LastChannel.ToString(CultureInfo.InvariantCulture))
           .Append(", tell target changed: shell ").Append(focus.PollShellHits.ToString(CultureInfo.InvariantCulture))
           .Append(" agent ").AppendLine(focus.PollAgentHits.ToString(CultureInfo.InvariantCulture));
+        sb.Append("game chat box at redirect (counts): had text ").Append(focus.BoxTexts.ToString(CultureInfo.InvariantCulture)).Append(", a /command ").Append(focus.BoxSlashCommands.ToString(CultureInfo.InvariantCulture))
+          .Append(", a tell taken ").Append(focus.BoxTells.ToString(CultureInfo.InvariantCulture)).Append(", channel label looked like a tell ").AppendLine(focus.LabelTellish.ToString(CultureInfo.InvariantCulture));
         sb.Append("'/' prefills: ").AppendLine(UI.ChatUi.DiagSlashPrefills.ToString(CultureInfo.InvariantCulture));
         sb.Append("ClearFocus calls: ").AppendLine(focus.ClearFocusCalls.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine("(zero redirects after pressing Enter in game = the game's Enter does not reach the hidden chat)");

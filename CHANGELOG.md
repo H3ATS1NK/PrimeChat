@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6.0
+
+- "Send Tell" from the game's Friend List: when the game writes the tell into its own (hidden) chat box, Prime Chat
+  now takes the name from there, switches its input to that tell and empties the hidden box. Nothing is sent.
+
 ## 0.1.5.0
 
 - "Send Tell" from the game's Friend List (and any other game menu) now reaches Prime Chat's input: Prime Chat follows
