@@ -135,6 +135,8 @@ internal sealed class HideDiag
         sb.Append("redirects: ").Append(focus.Redirects.ToString(CultureInfo.InvariantCulture))
           .Append(", last: ").AppendLine(Age(focus.LastRedirectAt, now));
         sb.Append("tell targets taken over from the game: ").AppendLine(focus.TellPrefills.ToString(CultureInfo.InvariantCulture));
+        sb.Append("game Send Tell: hook ").Append(focus.TellHookOn ? "on" : "OFF").Append(", seen ").Append(focus.GameSendTells.ToString(CultureInfo.InvariantCulture))
+          .Append(", taken into the input ").AppendLine(focus.GameSendTellsTaken.ToString(CultureInfo.InvariantCulture));
         sb.Append("'/' prefills: ").AppendLine(UI.ChatUi.DiagSlashPrefills.ToString(CultureInfo.InvariantCulture));
         sb.Append("ClearFocus calls: ").AppendLine(focus.ClearFocusCalls.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine("(zero redirects after pressing Enter in game = the game's Enter does not reach the hidden chat)");

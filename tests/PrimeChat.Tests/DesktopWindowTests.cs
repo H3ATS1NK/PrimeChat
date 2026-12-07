@@ -218,6 +218,25 @@ public class DesktopWindowTests
     }
 
     [Fact]
+    public void Source_GameSendTell_OnlySwitchesTheInput_NeverSends()
+    {
+        var code = Regex.Replace(File.ReadAllText(Path.Combine(Root(), "Game", "InputFocus.cs")), @"//.*?$", "", RegexOptions.Multiline);
+        var at = code.IndexOf("private byte OnSetContextTellTarget", StringComparison.Ordinal);
+        var end = code.IndexOf("public static bool NativeChatInputActive", at, StringComparison.Ordinal);
+        Assert.True(at > 0 && end > at);
+        var hook = code.Substring(at, end - at);
+        // the game's own call runs first and unchanged; then only the target is noted and handed to the input
+        Assert.Matches(new Regex(@"r = tellHook!\.OriginalDisposeSafe\(self, playerName, worldName, worldId, accountId, contentId, reason, setChatType\);"), hook);
+        Assert.Contains("if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;", hook);
+        Assert.Contains("ui.StartTellFromGame(target);", hook);
+        foreach (var bad in new[] { ".Send(", "ProcessChatBoxEntry", "File.", "Save(" })
+            Assert.DoesNotContain(bad, hook);
+        var host = File.ReadAllText(Path.Combine(Root(), "Game", "ChatHost.cs"));
+        Assert.Contains("focus.StartTellHook();", host);
+        Assert.Contains("focus.DisposeTellHook();", host);
+    }
+
+    [Fact]
     public void Source_NoViewportForcing()
     {
         foreach (var f in Directory.GetFiles(Root(), "*.cs", SearchOption.AllDirectories))

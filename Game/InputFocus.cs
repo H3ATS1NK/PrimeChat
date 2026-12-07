@@ -5,6 +5,9 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Game.ClientState.Keys;
+using Dalamud.Hooking;
+using FFXIVClientStructs.FFXIV.Client.System.String;
+using FFXIVClientStructs.FFXIV.Client.UI.Shell;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using PrimeChat.Contracts;
@@ -54,6 +57,87 @@ internal sealed unsafe class InputFocus
     // same moment (party list "Send Tell", the Reply key...), the tell target is carried over to PrimeChat's input.
     private string lastNativeTell = "";
     private bool nativeTellKnown;
+
+    // ---------------- the game's own "Send Tell" ----------------
+    // Every "Send Tell" in a game menu (Friend List, party list, target, nameplate, Linkshell / FC member lists ...) goes
+    // through RaptureShellModule.SetContextTellTarget. We let the game do its part unchanged, note the name and world it
+    // set, and on the next framework tick put PrimeChat's input on that tell. Nothing is sent. The hook itself keeps the
+    // name in memory only (the tab then remembers its last tell target like any tell you start in PrimeChat).
+    // bool is passed as byte: the native function takes and returns a 1-byte bool. Not hooked: the Foray variants.
+    private delegate byte SetContextTellTargetFn(RaptureShellModule* self, Utf8String* playerName, Utf8String* worldName,
+        ushort worldId, ulong accountId, ulong contentId, ushort reason, byte setChatType);
+
+    private Hook<SetContextTellTargetFn>? tellHook; // never set back to null: a call racing the unload still finds the original
+    private bool tellHookDisposed;
+    private (string Name, ushort WorldId)? gameTell;
+
+    /// <summary>The game's "Send Tell" seen (calls that switch the chat to a tell) and how many reached PrimeChat's input.</summary>
+    public int GameSendTells { get; private set; }
+    public int GameSendTellsTaken { get; private set; }
+    public bool TellHookOn => tellHook != null && !tellHookDisposed;
+
+    public void StartTellHook()
+    {
+        if (tellHook != null) return;
+        Hook<SetContextTellTargetFn>? h = null;
+        try
+        {
+            var address = (nint)RaptureShellModule.MemberFunctionPointers.SetContextTellTarget;
+            if (address == 0) { BridgeLog.Info("game Send Tell: function not found, not hooked"); return; }
+            h = Svc.Interop.HookFromAddress<SetContextTellTargetFn>(address, OnSetContextTellTarget);
+            h.Enable();
+            tellHook = h;
+        }
+        catch (Exception ex)
+        {
+            try { h?.Dispose(); } catch { /* best effort */ }
+            BridgeLog.Warn(ex, "hook the game's Send Tell (PrimeChat won't follow it)");
+        }
+    }
+
+    /// <summary>Unload: framework thread (ChatHost runs it there), so no "Send Tell" is in flight.</summary>
+    public void DisposeTellHook()
+    {
+        if (tellHookDisposed) return;
+        tellHookDisposed = true;
+        try { tellHook?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "unhook the game's Send Tell"); }
+        gameTell = null;
+    }
+
+    private byte OnSetContextTellTarget(RaptureShellModule* self, Utf8String* playerName, Utf8String* worldName,
+        ushort worldId, ulong accountId, ulong contentId, ushort reason, byte setChatType)
+    {
+        byte r = 0;
+        try
+        {
+            r = tellHook!.OriginalDisposeSafe(self, playerName, worldName, worldId, accountId, contentId, reason, setChatType);
+            // only a call that switches the game's chat to this tell (what "Send Tell" does)
+            if (!tellHookDisposed && setChatType != 0 && playerName != null)
+            {
+                var name = playerName->ToString().Trim();
+                if (name.Length > 0) { gameTell = (name, worldId); GameSendTells++; }
+            }
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "the game's Send Tell"); }
+        return r;
+    }
+
+    /// <summary>Framework thread, each tick: the game just did "Send Tell" -> PrimeChat's input switches to that tell,
+    /// focused and in front. Only while PrimeChat replaces the game's chat (native chat hidden, "Enter opens PrimeChat"
+    /// on); the redirect that follows takes the focus off the hidden game box. Nothing is sent here.</summary>
+    public void UpdateGameTell(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName)
+    {
+        if (gameTell is not { } t) return;
+        gameTell = null;
+        if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;
+        var world = t.WorldId != 0 && t.WorldId != localWorldId ? worldName(t.WorldId) : "";
+        var target = TellTarget.Format(t.Name, world);
+        if (!TellTarget.TryParse(target, out _, out _)) return;
+        GameSendTellsTaken++;
+        lastNativeTell = target; // the Enter redirect that follows sees no "new" tell and only focuses
+        nativeTellKnown = true;
+        ui.StartTellFromGame(target);
+    }
 
     /// <summary>True when the game's own chat text input (the hidden native box) currently has focus.</summary>
     public static bool NativeChatInputActive()

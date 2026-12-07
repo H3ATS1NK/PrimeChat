@@ -122,6 +122,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         colours.Start();
         offers.Start();
         capture.Start();
+        focus.StartTellHook();
         history.Start(Store, Math.Max(0, Settings.RestoreOnStart));
     }
 
@@ -365,6 +366,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Only into a PrimeChat window that is drawn (or about to draw again after a cutscene): never into a window
             // Dalamud hides (group pose, cutscene), where the keypress would be lost.
             var target = ui != null && (ui.IsOpen || GraceActive) ? ui : null;
+            try { focus.UpdateGameTell(hider.Hiding, s, target, localWorldId, capture.WorldName); } catch (Exception ex) { BridgeLog.Warn(ex, "update: game Send Tell"); }
             try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
             try { focus.UpdateFocusKey(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: focus key"); }
         }
@@ -553,6 +555,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // stop re-hiding, unregister the listeners, then restore (in that order)
             try { hider.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose native chat restore"); }
             try { diag.Write(this, final: true); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose diag"); }
+            focus.DisposeTellHook(); // on the game thread: no "Send Tell" can be running in the hook right now
         });
         try { history.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose history"); }
     }

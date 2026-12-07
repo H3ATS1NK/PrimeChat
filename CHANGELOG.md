@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3.0
+
+- "Send Tell" from the game's own menus (Friend List, party list, target menu, nameplates and the other player menus)
+  now switches Prime Chat's input to a tell to that player and puts the cursor there, also when you message the same
+  person again. Nothing is sent: you type the line and press Enter.
+
 ## 0.1.2.0
 
 - A line you sent that the game never got (for example because you logged out in that moment) now says "Not sent (you
