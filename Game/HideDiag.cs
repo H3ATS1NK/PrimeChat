@@ -146,7 +146,9 @@ internal sealed class HideDiag
           .Append(", previous target put back ").Append(h.TargetsRestored.ToString(CultureInfo.InvariantCulture))
           .Append(" | menu clicks ").Append(h.ListClicks.ToString(CultureInfo.InvariantCulture)).Append(", menu opened on a player: nearby ").Append(h.NearbyFound.ToString(CultureInfo.InvariantCulture))
           .Append(", greyed (old line without a world) ").Append(h.NearbyStaleLine.ToString(CultureInfo.InvariantCulture)).Append(", greyed (not nearby) ").Append(h.NearbyNotFound.ToString(CultureInfo.InvariantCulture))
-          .Append(", greyed (several) ").Append(h.NearbySeveral.ToString(CultureInfo.InvariantCulture)).Append(", greyed (you / no world) ").AppendLine(h.NearbySelfOrNoWorld.ToString(CultureInfo.InvariantCulture));
+          .Append(", greyed (several) ").Append(h.NearbySeveral.ToString(CultureInfo.InvariantCulture)).Append(", greyed (you / no world) ").Append(h.NearbySelfOrNoWorld.ToString(CultureInfo.InvariantCulture))
+          .Append(" | last lookup: players scanned ").Append(h.LastScanPlayers.ToString(CultureInfo.InvariantCulture)).Append(", name matches ").Append(h.LastScanNameMatches.ToString(CultureInfo.InvariantCulture))
+          .Append(", name+world matches ").Append(h.LastScanNameWorldMatches.ToString(CultureInfo.InvariantCulture)).Append(", found by name only (line without a world) ").AppendLine(h.NearbyByNameOnly.ToString(CultureInfo.InvariantCulture));
         sb.Append("game chat box at redirect (counts): had text ").Append(focus.BoxTexts.ToString(CultureInfo.InvariantCulture)).Append(", a /command ").Append(focus.BoxSlashCommands.ToString(CultureInfo.InvariantCulture))
           .Append(", a tell taken ").Append(focus.BoxTells.ToString(CultureInfo.InvariantCulture)).Append(", channel label looked like a tell ").AppendLine(focus.LabelTellish.ToString(CultureInfo.InvariantCulture));
         sb.Append("'/' prefills: ").AppendLine(UI.ChatUi.DiagSlashPrefills.ToString(CultureInfo.InvariantCulture));

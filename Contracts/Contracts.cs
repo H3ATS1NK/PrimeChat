@@ -173,4 +173,6 @@ public interface IChatUi : IDisposable
     void OfferItemLink(PendingItemLink link, ItemLinkSource source);
     /// <summary>A line was dropped before the game took it (e.g. logout right after Enter): show why, never "sent".</summary>
     void ReportNotSent(string message) { }
+    /// <summary>Good news from the framework thread (e.g. the game took a friend request): show it as info.</summary>
+    void ReportInfo(string message) { }
 }

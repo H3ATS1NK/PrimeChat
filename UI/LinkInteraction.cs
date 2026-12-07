@@ -172,13 +172,13 @@ internal sealed class LinkInteraction
                 if (ImGui.MenuItem("Add to Friend List", "", false, nearby))
                 {
                     var why = ui.Host.AddPlayerToList(link.PlayerName, link.WorldId, m.Time, blacklist: false);
-                    ui.SetStatus(why.Length == 0 ? "Friend request asked for " + link.PlayerName + " (the game shows the result)." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
+                    ui.SetStatus(why.Length == 0 ? "Asking the game to add " + link.PlayerName + " to your Friend List..." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
                 }
                 PrimeTheme.Tooltip(nearby ? "Sends the game's friend request (/friendlist add) to this player. Only when you click it." : notNearby);
                 if (ImGui.MenuItem("Add to Blacklist", "", false, nearby))
                 {
                     var why = ui.Host.AddPlayerToList(link.PlayerName, link.WorldId, m.Time, blacklist: true);
-                    ui.SetStatus(why.Length == 0 ? "Blacklist asked for " + link.PlayerName + " (the game shows the result)." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
+                    ui.SetStatus(why.Length == 0 ? "Asking the game to blacklist " + link.PlayerName + "..." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
                 }
                 PrimeTheme.Tooltip(nearby ? "Adds this player to the game's blacklist (/blacklist add). Only when you click it." : notNearby);
                 if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(link.PlayerName); ui.SetStatus("Copied.", StatusKind.Info); }

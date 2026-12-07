@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7.2
+
+- Add to Friend List / Blacklist: the "is this player nearby" check now runs on the game's own update (it was greyed
+  out for a friend standing right there). A line without a world also finds the one nearby player with that full name
+  (Add to Friend List only; Blacklist always needs the name and the world). The status line names who was asked
+  (Name@World) once the game took it. Diagnostics: the last lookup's counts (players, name matches, name+world matches).
+
 ## 0.1.7.1
 
 - Diagnostics only: the Add to Friend List / Blacklist counts now also show menu clicks and why the items were

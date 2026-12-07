@@ -302,29 +302,57 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public int NearbySeveral { get; private set; }
     public int NearbySelfOrNoWorld { get; private set; }
 
-    // the menu asks every frame while it is open: the object table is scanned at most every 250 ms per player
-    private (string Key, long At, bool Nearby) nearbyCache;
+    // The menu asks while it is open; the object table is only read on the framework thread (OnUpdate -> UpdateNearby),
+    // at most every 250 ms, and the menu shows the last answer (one frame late at most).
+    private sealed record NearbyAsk(string Key, string Name, uint WorldId, DateTimeOffset SeenAt);
+    private volatile NearbyAsk? nearbyAsk;
+    private volatile string nearbyYesKey = "";
+    private long nearbyAskedAt; // the menu asked last (ms); an ask older than 1 s is dropped (menu closed)
+    private string nearbyDoneKey = "";
+    private long nearbyDoneAt;
+    // the last lookup (counts only): players scanned, name matches, name + world matches
+    public int LastScanPlayers { get; private set; }
+    public int LastScanNameMatches { get; private set; }
+    public int LastScanNameWorldMatches { get; private set; }
+    public int NearbyByNameOnly { get; private set; }
 
     public bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt)
     {
         var key = name + "|" + worldId + "|" + seenAt.UtcTicks;
+        if (nearbyAsk?.Key != key) nearbyAsk = new NearbyAsk(key, name, worldId, seenAt);
+        System.Threading.Interlocked.Exchange(ref nearbyAskedAt, Environment.TickCount64);
+        return nearbyYesKey == key;
+    }
+
+    /// <summary>Framework thread, each tick: answers the menu's question.</summary>
+    private void UpdateNearby()
+    {
+        var ask = nearbyAsk;
+        if (ask == null) return;
         var now = Environment.TickCount64;
-        if (nearbyCache.Key == key && now - nearbyCache.At < 250) return nearbyCache.Nearby;
-        var nearby = FindNearbyPlayer(name, worldId, seenAt, out var why) != null;
-        if (nearbyCache.Key != key) // once per menu opened on a player: why it is available or greyed out
+        if (now - System.Threading.Interlocked.Read(ref nearbyAskedAt) > 1000) { nearbyAsk = null; nearbyYesKey = ""; nearbyDoneKey = ""; return; }
+        if (ask.Key == nearbyDoneKey && now - nearbyDoneAt < 250) return;
+        var nearby = FindNearbyPlayer(ask.Name, ask.WorldId, ask.SeenAt, true, out var why, out var byNameOnly) != null;
+        if (ask.Key != nearbyDoneKey) // once per menu opened on a player: why it is available or greyed out
         {
+            if (byNameOnly) NearbyByNameOnly++;
             if (nearby) NearbyFound++;
             else if (why == 1) NearbyStaleLine++;
             else if (why == 2) NearbySelfOrNoWorld++;
             else if (why == 3) NearbySeveral++;
             else NearbyNotFound++;
         }
-        nearbyCache = (key, now, nearby);
-        return nearby;
+        nearbyDoneKey = ask.Key;
+        nearbyDoneAt = now;
+        nearbyYesKey = nearby ? ask.Key : "";
     }
 
-    private Dalamud.Game.ClientState.Objects.Types.IGameObject? FindNearbyPlayer(string name, uint worldId, DateTimeOffset seenAt, out int why)
+    /// <summary>Framework thread only. Exactly one nearby player with this full name and home world. A line without a
+    /// world (the sender's home world was your current world when it came in) may fall back to exactly one nearby player
+    /// with that full name, whatever their world.</summary>
+    private Dalamud.Game.ClientState.Objects.Types.IGameObject? FindNearbyPlayer(string name, uint worldId, DateTimeOffset seenAt, bool allowNameOnly, out int why, out bool byNameOnly)
     {
+        byNameOnly = false;
         why = 0; // 0 not nearby, 1 old line without a world, 2 yourself / no world, 3 several with that name
         try
         {
@@ -336,15 +364,26 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             uint home = 0;
             try { home = Svc.PlayerState.HomeWorld.RowId; } catch { /* not loaded */ }
             if ((world == home || world == localWorldId) && string.Equals(name, localName, StringComparison.OrdinalIgnoreCase)) { why = 2; return null; }
-            Dalamud.Game.ClientState.Objects.Types.IGameObject? found = null;
+            Dalamud.Game.ClientState.Objects.Types.IGameObject? byWorld = null, byName = null;
+            int players = 0, nameHits = 0, worldHits = 0;
             foreach (var o in Svc.Objects)
             {
                 if (o is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter pc) continue;
-                if (pc.HomeWorld.RowId != world || !string.Equals(pc.Name.TextValue, name, StringComparison.OrdinalIgnoreCase)) continue;
-                if (found != null) { why = 3; return null; } // more than one: never guess
-                found = pc;
+                players++;
+                if (!string.Equals(pc.Name.TextValue.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                nameHits++;
+                byName = pc;
+                if (pc.HomeWorld.RowId != world) continue;
+                worldHits++;
+                byWorld = pc;
             }
-            return found;
+            LastScanPlayers = players;
+            LastScanNameMatches = nameHits;
+            LastScanNameWorldMatches = worldHits;
+            if (worldHits == 1) return byWorld;
+            if (worldHits > 1 || nameHits > 1) { why = 3; return null; } // more than one: never guess
+            if (allowNameOnly && worldId == 0 && nameHits == 1) { byNameOnly = true; return byName; } // the line had no world: unique full name nearby
+            return null;
         }
         catch (Exception ex)
         {
@@ -353,10 +392,27 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         }
     }
 
+    /// <summary>The menu click (draw thread): the work runs on the framework thread; a refusal shows in the status line.</summary>
     public string AddPlayerToList(string name, uint worldId, DateTimeOffset seenAt, bool blacklist)
     {
         ListClicks++;
-        var who = FindNearbyPlayer(name, worldId, seenAt, out _);
+        Svc.Framework.RunOnFrameworkThread(() =>
+        {
+            try
+            {
+                var why = AddPlayerToListNow(name, worldId, seenAt, blacklist);
+                if (why.Length > 0) Ui?.ReportNotSent(why);
+            }
+            catch (Exception ex) { BridgeLog.Warn(ex, "friend/blacklist add"); }
+        });
+        return "";
+    }
+
+    private string AddPlayerToListNow(string name, uint worldId, DateTimeOffset seenAt, bool blacklist)
+    {
+        // Blacklist never uses the name-only fallback: it must be the right person
+        var who = FindNearbyPlayer(name, worldId, seenAt, !blacklist, out _, out _);
+        if (who == null && blacklist && worldId == 0) { ListRefused++; return "This line has no world, so Prime Chat can't be sure who it is: use the game's own menu on them to blacklist."; }
         if (who == null) { ListRefused++; return "They must be nearby or in your party (or use Player Search on their world)."; }
         var line = OutgoingBuilder.Build(blacklist ? "/blacklist add <t>" : "/friendlist add <t>", SendChannel.Say, null, null);
         ulong prevId = 0;
@@ -365,6 +421,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try { Svc.Targets.Target = who; }
         catch (Exception ex) { BridgeLog.Warn(ex, "target for list add"); ListRefused++; return "Could not target them."; }
         // the target must really be them (not untargetable, no target lock), now and the moment before the game runs <t>
+        uint whoWorld = 0;
+        try { whoWorld = (who as Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter)?.HomeWorld.RowId ?? 0; } catch { /* gone */ }
+        var whoText = name.Trim() + (whoWorld != 0 && capture.WorldName(whoWorld).Length > 0 ? "@" + capture.WorldName(whoWorld) : "");
         bool StillThem()
         {
             try { return (Svc.Targets.Target?.GameObjectId ?? 0) == whoId; }
@@ -376,6 +435,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             RestoreTarget(prevId, whoId);
             if (!sent) ListRefused++; // "asked" is counted when the game's queue took it (below)
             if (!sent) Ui?.ReportNotSent(why);
+            else Ui?.ReportInfo((blacklist ? "Blacklist asked for " : "Friend request asked for ") + whoText + " (the game shows the result).");
         }, StillThem);
         if (r.Ok) { ListAdds++; return ""; }
         RestoreTarget(prevId, whoId);
@@ -506,6 +566,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Only into a PrimeChat window that is drawn (or about to draw again after a cutscene): never into a window
             // Dalamud hides (group pose, cutscene), where the keypress would be lost.
             var target = ui != null && (ui.IsOpen || GraceActive) ? ui : null;
+            try { UpdateNearby(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: nearby player"); }
             try { focus.UpdateGameTell(hider.Hiding, s, target, localWorldId, capture.WorldName, Store.LastIncomingTell.Id); } catch (Exception ex) { BridgeLog.Warn(ex, "update: game Send Tell"); }
             try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
             try { focus.UpdateFocusKey(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: focus key"); }

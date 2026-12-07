@@ -289,6 +289,7 @@ public sealed class ChatUi : IChatUi
     private long statusAt;
 
     public void ReportNotSent(string message) => SetStatus(message, StatusKind.Warning);
+    public void ReportInfo(string message) => SetStatus(message, StatusKind.Info);
 
     internal void SetStatus(string text, StatusKind kind)
     {
