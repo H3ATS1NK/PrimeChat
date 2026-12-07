@@ -237,6 +237,26 @@ public class DesktopWindowTests
     }
 
     [Fact]
+    public void Source_PartyInvite_OnlyFromItsMenuClick()
+    {
+        var files = Directory.GetFiles(Root(), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !f.Contains(Path.DirectorySeparatorChar + "tests" + Path.DirectorySeparatorChar));
+        var callers = 0;
+        foreach (var f in files)
+        {
+            var code = Regex.Replace(File.ReadAllText(f), @"//.*?$", "", RegexOptions.Multiline);
+            foreach (Match m in Regex.Matches(code, @"\.InviteToParty\("))
+            {
+                if (f.EndsWith("ChatHost.cs")) continue; // the game call itself
+                callers++;
+                var before = code.Substring(Math.Max(0, m.Index - 200), Math.Min(200, m.Index));
+                Assert.Contains("if (ImGui.MenuItem(\"Invite to party\"))", before);
+            }
+        }
+        Assert.Equal(1, callers);
+    }
+
+    [Fact]
     public void Source_NoViewportForcing()
     {
         foreach (var f in Directory.GetFiles(Root(), "*.cs", SearchOption.AllDirectories))

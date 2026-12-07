@@ -160,6 +160,13 @@ internal sealed class LinkInteraction
                 if (ImGui.MenuItem("Send a tell")) { ui.Input.StartTell(target); ImGui.CloseCurrentPopup(); }
                 PrimeTheme.Tooltip("Switches the input to a tell to this player. Nothing is sent until you type and press Enter.");
                 if (ImGui.MenuItem("Open tell tab")) ui.OpenTellTab(target);
+                if (ImGui.MenuItem("Invite to party"))
+                {
+                    ui.SetStatus(ui.Host.InviteToParty(link.PlayerName, link.WorldId, m.Time)
+                        ? "Party invite asked for " + link.PlayerName + " (the game shows the result)."
+                        : "Could not invite this player.", StatusKind.Info);
+                }
+                PrimeTheme.Tooltip("The game's own party invite, the same as in its player menu. Only when you click it.");
                 if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(link.PlayerName); ui.SetStatus("Copied.", StatusKind.Info); }
                 if (link.WorldName.Length > 0 && ImGui.MenuItem("Copy name@world")) { ImGui.SetClipboardText(target); ui.SetStatus("Copied.", StatusKind.Info); }
                 ImGui.Separator();

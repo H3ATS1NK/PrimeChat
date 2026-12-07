@@ -90,6 +90,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private string localName = "";
     private string localWorldName = "";
     private uint localWorldId;
+    private DateTimeOffset worldSince = DateTimeOffset.MaxValue;
     private bool loggedIn;
 
     public ChatHost(Configuration config, ChatStore store, IHistoryStore history, string historyDirectory)
@@ -245,6 +246,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             if (wid != localWorldId)
             {
                 localWorldId = wid;
+                worldSince = DateTimeOffset.UtcNow; // a line without a world id before this was on another world
                 localWorldName = wid == 0 ? "" : capture.WorldName(wid);
             }
         }
@@ -279,6 +281,31 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public string? GetRowName(LinkKind kind, uint rowId) => items.GetRowName(kind, rowId);
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
     public bool OpenMap(LinkInfo map) => links.OpenMap(map);
+
+    public bool InviteToParty(string name, uint worldId, DateTimeOffset seenAt)
+    {
+        name = (name ?? "").Trim();
+        // no world id = "the world you were on when the line came in": only trusted for lines since you got here
+        if (worldId == 0 && seenAt < worldSince) return false;
+        var world = worldId != 0 ? worldId : localWorldId;
+        if (!loggedIn || name.Length == 0 || world == 0 || world > ushort.MaxValue) return false;
+        if (capture.WorldName(world).Length == 0) return false; // a world the game does not know: never passed on
+        uint home = 0;
+        try { home = Svc.PlayerState.HomeWorld.RowId; } catch { /* not loaded */ }
+        if ((world == home || world == localWorldId) && string.Equals(name, localName, StringComparison.OrdinalIgnoreCase)) return false;
+        // the game's own invite (InfoProxyPartyInvite, by name and home world), on the game thread
+        Svc.Framework.RunOnFrameworkThread(() =>
+        {
+            try
+            {
+                var p = FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyPartyInvite.Instance();
+                if (p == null || !Svc.ClientState.IsLoggedIn) return;
+                p->InviteToParty(0, name, (ushort)world);
+            }
+            catch (Exception ex) { BridgeLog.Warn(ex, "party invite"); }
+        });
+        return true;
+    }
     public void OpenUrl(string url) => links.OpenUrl(url);
     public PendingItemLink MakeItemLink(uint itemId, bool hq) => links.MakeItemLink(itemId, hq);
     public void OpenHistoryFolder() => links.OpenFolder(historyDirectory);

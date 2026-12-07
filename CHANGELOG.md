@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4.0
+
+- Right-click a player's name in chat: new "Invite to party", the game's own party invite (only when you click it).
+  The game's full player menu (Add to Friend List, Blacklist ...) can't be opened from a plugin window yet; use the
+  game's Friend List or the target menu for those.
+
 ## 0.1.3.0
 
 - "Send Tell" from the game's own menus (Friend List, party list, target menu, nameplates and the other player menus)

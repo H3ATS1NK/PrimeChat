@@ -101,6 +101,9 @@ public interface IChatHost
     bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size);
     /// <summary>Opens the game map at the link's flag (IGameGui.OpenMapWithMapLink). False if the game refused.</summary>
     bool OpenMap(LinkInfo map);
+    /// <summary>The game's own party invite for this player (what its player menu does), run after the player clicked
+    /// "Invite to party". False when it could not be asked (logged out, yourself, no name).</summary>
+    bool InviteToParty(string name, uint worldId, DateTimeOffset seenAt) => false;
     /// <summary>Opens an http(s) URL in the default browser. The UI MUST have shown its confirm popup first; B re-checks UrlDetector.IsSafeToOpen.</summary>
     void OpenUrl(string url);
     /// <summary>Builds the token + data for "Link in chat" ("[Iron Ingot]" plus the HQ glyph when hq).</summary>
