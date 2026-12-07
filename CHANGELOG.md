@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5.0
+
+- "Send Tell" from the game's Friend List (and any other game menu) now reaches Prime Chat's input: Prime Chat follows
+  the game's chat channel change and the game's own tell target too, not only the context-menu path. Nothing is sent.
+
 ## 0.1.4.0
 
 - Right-click a player's name in chat: new "Invite to party", the game's own party invite (only when you click it).

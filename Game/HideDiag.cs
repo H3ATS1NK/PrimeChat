@@ -137,6 +137,11 @@ internal sealed class HideDiag
         sb.Append("tell targets taken over from the game: ").AppendLine(focus.TellPrefills.ToString(CultureInfo.InvariantCulture));
         sb.Append("game Send Tell: hook ").Append(focus.TellHookOn ? "on" : "OFF").Append(", seen ").Append(focus.GameSendTells.ToString(CultureInfo.InvariantCulture))
           .Append(", taken into the input ").AppendLine(focus.GameSendTellsTaken.ToString(CultureInfo.InvariantCulture));
+        sb.Append("game Send Tell paths (counts, no names): context hook calls ").Append(focus.ContextTellCalls.ToString(CultureInfo.InvariantCulture))
+          .Append(", channel hook ").Append(focus.ChannelHookOn ? "on" : "OFF").Append(" calls ").Append(focus.ChannelCalls.ToString(CultureInfo.InvariantCulture))
+          .Append(" with a person ").Append(focus.ChannelTellCalls.ToString(CultureInfo.InvariantCulture)).Append(" last channel ").Append(focus.LastChannel.ToString(CultureInfo.InvariantCulture))
+          .Append(", tell target changed: shell ").Append(focus.PollShellHits.ToString(CultureInfo.InvariantCulture))
+          .Append(" agent ").AppendLine(focus.PollAgentHits.ToString(CultureInfo.InvariantCulture));
         sb.Append("'/' prefills: ").AppendLine(UI.ChatUi.DiagSlashPrefills.ToString(CultureInfo.InvariantCulture));
         sb.Append("ClearFocus calls: ").AppendLine(focus.ClearFocusCalls.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine("(zero redirects after pressing Enter in game = the game's Enter does not reach the hidden chat)");

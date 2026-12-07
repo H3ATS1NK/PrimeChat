@@ -228,6 +228,7 @@ public class DesktopWindowTests
         // the game's own call runs first and unchanged; then only the target is noted and handed to the input
         Assert.Matches(new Regex(@"r = tellHook!\.OriginalDisposeSafe\(self, playerName, worldName, worldId, accountId, contentId, reason, setChatType\);"), hook);
         Assert.Contains("if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;", hook);
+        Assert.Contains("r = channelHook!.OriginalDisposeSafe(self, channel, linkshellIndex, target, setChatType);", hook);
         Assert.Contains("ui.StartTellFromGame(target);", hook);
         foreach (var bad in new[] { ".Send(", "ProcessChatBoxEntry", "File.", "Save(" })
             Assert.DoesNotContain(bad, hook);

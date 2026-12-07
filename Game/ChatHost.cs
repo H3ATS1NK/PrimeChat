@@ -267,7 +267,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     /// <summary>Queues a line; <paramref name="done"/> hears on the framework thread whether the game took it.</summary>
     public SendResult Send(OutgoingLine line, Action<bool, string>? done)
     {
-        try { return sender.Send(line, frame, done); }
+        try
+        {
+            var r = sender.Send(line, frame, done);
+            if (r.Ok) focus.NoteOwnSend(); // a typed "/t Name" changes the game's tell target: not a Send Tell
+            return r;
+        }
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "send");
@@ -393,7 +398,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Only into a PrimeChat window that is drawn (or about to draw again after a cutscene): never into a window
             // Dalamud hides (group pose, cutscene), where the keypress would be lost.
             var target = ui != null && (ui.IsOpen || GraceActive) ? ui : null;
-            try { focus.UpdateGameTell(hider.Hiding, s, target, localWorldId, capture.WorldName); } catch (Exception ex) { BridgeLog.Warn(ex, "update: game Send Tell"); }
+            try { focus.UpdateGameTell(hider.Hiding, s, target, localWorldId, capture.WorldName, Store.LastIncomingTell.Id); } catch (Exception ex) { BridgeLog.Warn(ex, "update: game Send Tell"); }
             try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
             try { focus.UpdateFocusKey(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: focus key"); }
         }
@@ -531,6 +536,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try
         {
             focus.PadOff();
+            focus.OnLogout();
             hider.RestoreAll("logout");
             sender.Clear();
             colours.MarkDirty();

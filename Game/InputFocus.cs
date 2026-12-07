@@ -59,39 +59,61 @@ internal sealed unsafe class InputFocus
     private bool nativeTellKnown;
 
     // ---------------- the game's own "Send Tell" ----------------
-    // Every "Send Tell" in a game menu (Friend List, party list, target, nameplate, Linkshell / FC member lists ...) goes
-    // through RaptureShellModule.SetContextTellTarget. We let the game do its part unchanged, note the name and world it
-    // set, and on the next framework tick put PrimeChat's input on that tell. Nothing is sent. The hook itself keeps the
-    // name in memory only (the tab then remembers its last tell target like any tell you start in PrimeChat).
-    // bool is passed as byte: the native function takes and returns a 1-byte bool. Not hooked: the Foray variants.
+    // The game's "Send Tell" (Friend List, party list, target, nameplate, member lists ...) is followed on three paths, so
+    // any entry point reaches PrimeChat's input: (1) a hook on RaptureShellModule.SetContextTellTarget, (2) a hook on
+    // RaptureShellModule.ChangeChatChannel when it switches to a channel with a target (a tell), (3) each tick, the game's
+    // own tell target (RaptureShellModule.TellName/TellWorldId, AgentChatLog.TellPlayerName/TellWorldId) changing.
+    // Both hooks run the game's call first, unchanged, and only note the target. Nothing is sent. The hooks keep the name
+    // in memory only (the tab then remembers its last tell target like any tell you start in PrimeChat). Diag shows counts
+    // per path, never names. bool is passed as byte (1-byte native bool).
     private delegate byte SetContextTellTargetFn(RaptureShellModule* self, Utf8String* playerName, Utf8String* worldName,
         ushort worldId, ulong accountId, ulong contentId, ushort reason, byte setChatType);
+    private delegate byte ChangeChatChannelFn(RaptureShellModule* self, int channel, uint linkshellIndex, Utf8String* target, byte setChatType);
 
     private Hook<SetContextTellTargetFn>? tellHook; // never set back to null: a call racing the unload still finds the original
+    private Hook<ChangeChatChannelFn>? channelHook;
     private bool tellHookDisposed;
     private (string Name, ushort WorldId)? gameTell;
+    private bool gameTellFromHook = true; // from SetContextTellTarget (a menu click): no quiet periods apply
+    private string lastShellTell = "", lastAgentTell = "";
+    private bool pollKnown;
+    private long loginSeenAt, ownSendAt, incomingId = long.MinValue, incomingAt;
+    private const long LoginQuietMs = 5000, OwnSendQuietMs = 1500;
 
-    /// <summary>The game's "Send Tell" seen (calls that switch the chat to a tell) and how many reached PrimeChat's input.</summary>
+    /// <summary>Counts for diag.txt (no names): each path, and how many tells reached PrimeChat's input.</summary>
+    public int ContextTellCalls { get; private set; }
     public int GameSendTells { get; private set; }
+    public int ChannelCalls { get; private set; }
+    public int ChannelTellCalls { get; private set; }
+    public int LastChannel { get; private set; } = -1;
+    public int PollShellHits { get; private set; }
+    public int PollAgentHits { get; private set; }
     public int GameSendTellsTaken { get; private set; }
     public bool TellHookOn => tellHook != null && !tellHookDisposed;
+    public bool ChannelHookOn => channelHook != null && !tellHookDisposed;
 
     public void StartTellHook()
     {
-        if (tellHook != null) return;
-        Hook<SetContextTellTargetFn>? h = null;
+        if (tellHook != null || channelHook != null) return;
+        tellHook = TryHook<SetContextTellTargetFn>((nint)RaptureShellModule.MemberFunctionPointers.SetContextTellTarget, OnSetContextTellTarget, "SetContextTellTarget");
+        channelHook = TryHook<ChangeChatChannelFn>((nint)RaptureShellModule.MemberFunctionPointers.ChangeChatChannel, OnChangeChatChannel, "ChangeChatChannel");
+    }
+
+    private static Hook<T>? TryHook<T>(nint address, T detour, string what) where T : Delegate
+    {
+        Hook<T>? h = null;
         try
         {
-            var address = (nint)RaptureShellModule.MemberFunctionPointers.SetContextTellTarget;
-            if (address == 0) { BridgeLog.Info("game Send Tell: function not found, not hooked"); return; }
-            h = Svc.Interop.HookFromAddress<SetContextTellTargetFn>(address, OnSetContextTellTarget);
+            if (address == 0) { BridgeLog.Info("game Send Tell: " + what + " not found, not hooked"); return null; }
+            h = Svc.Interop.HookFromAddress(address, detour);
             h.Enable();
-            tellHook = h;
+            return h;
         }
         catch (Exception ex)
         {
             try { h?.Dispose(); } catch { /* best effort */ }
-            BridgeLog.Warn(ex, "hook the game's Send Tell (PrimeChat won't follow it)");
+            BridgeLog.Warn(ex, "hook " + what + " (PrimeChat won't follow it)");
+            return null;
         }
     }
 
@@ -100,9 +122,16 @@ internal sealed unsafe class InputFocus
     {
         if (tellHookDisposed) return;
         tellHookDisposed = true;
-        try { tellHook?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "unhook the game's Send Tell"); }
+        try { tellHook?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "unhook SetContextTellTarget"); }
+        try { channelHook?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "unhook ChangeChatChannel"); }
         gameTell = null;
     }
+
+    /// <summary>Logout: the next login gets a few quiet seconds (the game restores its channel then, that's no "Send Tell").</summary>
+    public void OnLogout() { loginSeenAt = 0; pollKnown = false; gameTell = null; }
+
+    /// <summary>PrimeChat just handed a line to the game: a "/t Name" in it may change the game's tell target; not a Send Tell.</summary>
+    public void NoteOwnSend() => ownSendAt = Environment.TickCount64;
 
     private byte OnSetContextTellTarget(RaptureShellModule* self, Utf8String* playerName, Utf8String* worldName,
         ushort worldId, ulong accountId, ulong contentId, ushort reason, byte setChatType)
@@ -111,24 +140,64 @@ internal sealed unsafe class InputFocus
         try
         {
             r = tellHook!.OriginalDisposeSafe(self, playerName, worldName, worldId, accountId, contentId, reason, setChatType);
+            if (tellHookDisposed) return r;
+            ContextTellCalls++;
             // only a call that switches the game's chat to this tell (what "Send Tell" does)
-            if (!tellHookDisposed && setChatType != 0 && playerName != null)
+            if (setChatType != 0 && playerName != null)
             {
                 var name = playerName->ToString().Trim();
-                if (name.Length > 0) { gameTell = (name, worldId); GameSendTells++; }
+                if (name.Length > 0) { gameTell = (name, worldId); gameTellFromHook = true; GameSendTells++; }
             }
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "the game's Send Tell"); }
         return r;
     }
 
+    private byte OnChangeChatChannel(RaptureShellModule* self, int channel, uint linkshellIndex, Utf8String* target, byte setChatType)
+    {
+        byte r = 0;
+        try
+        {
+            r = channelHook!.OriginalDisposeSafe(self, channel, linkshellIndex, target, setChatType);
+            if (tellHookDisposed) return r;
+            ChannelCalls++;
+            LastChannel = channel;
+            // a channel change with a person attached is a tell: the person is the one passed in (never a stale field);
+            // the world comes from the game's tell target only when that is the same person
+            var who = target != null ? target->ToString().Trim() : "";
+            if (who.Length > 0 && self != null)
+            {
+                ChannelTellCalls++;
+                ushort wid = 0;
+                var at = who.IndexOf('@');
+                if (at < 0 && string.Equals(self->TellName.ToString().Trim(), who, StringComparison.OrdinalIgnoreCase)) wid = self->TellWorldId;
+                gameTell = (who, wid);
+                gameTellFromHook = false; // gets the same quiet periods as the poll (our own "/t" sends, incoming tells)
+            }
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "the game's chat channel change"); }
+        return r;
+    }
+
     /// <summary>Framework thread, each tick: the game just did "Send Tell" -> PrimeChat's input switches to that tell,
     /// focused and in front. Only while PrimeChat replaces the game's chat (native chat hidden, "Enter opens PrimeChat"
     /// on); the redirect that follows takes the focus off the hidden game box. Nothing is sent here.</summary>
-    public void UpdateGameTell(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName)
+    public void UpdateGameTell(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName, long lastIncomingTellId)
     {
+        var now = Environment.TickCount64;
+        // quiet while loading in or changing zones (the game restores its channel then), and a few seconds after
+        bool settling;
+        try { settling = !Svc.PlayerState.IsLoaded || Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51]; }
+        catch { settling = true; }
+        if (settling || loginSeenAt == 0) loginSeenAt = now;
+        if (lastIncomingTellId != incomingId) { incomingId = lastIncomingTellId; incomingAt = now; } // a tell came in: it may set the reply target
+        PollTellTarget(now);
         if (gameTell is not { } t) return;
+        var fromContextMenu = gameTellFromHook;
         gameTell = null;
+        gameTellFromHook = true;
+        if (now - loginSeenAt < LoginQuietMs) return;
+        if (!fromContextMenu && (now - ownSendAt < OwnSendQuietMs || now - incomingAt < OwnSendQuietMs)) return;
         if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;
         var world = t.WorldId != 0 && t.WorldId != localWorldId ? worldName(t.WorldId) : "";
         var target = TellTarget.Format(t.Name, world);
@@ -137,6 +206,32 @@ internal sealed unsafe class InputFocus
         lastNativeTell = target; // the Enter redirect that follows sees no "new" tell and only focuses
         nativeTellKnown = true;
         ui.StartTellFromGame(target);
+    }
+
+    /// <summary>The game's own tell target, read each tick: a change that PrimeChat did not cause is a "Send Tell" from a
+    /// path the hooks don't see. Never right after login or after PrimeChat sent a line (a typed "/t Name" changes it too).</summary>
+    private void PollTellTarget(long now)
+    {
+        string shell = "", agent = "";
+        var tellChannel = false; // the game's chat is on Tell (ClientStructs ChatChannel 0): a target change elsewhere is no Send Tell
+        (string, ushort) shellT = ("", 0), agentT = ("", 0);
+        try
+        {
+            var sm = RaptureShellModule.Instance();
+            if (sm != null) { shellT = (sm->TellName.ToString().Trim(), sm->TellWorldId); shell = shellT.Item1 + "|" + shellT.Item2; }
+            var ag = AgentChatLog.Instance();
+            if (ag != null) { agentT = (ag->TellPlayerName.ToString().Trim(), ag->TellWorldId); agent = agentT.Item1 + "|" + agentT.Item2; tellChannel = (int)ag->CurrentChannel == 0; }
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "read the game's tell target"); return; }
+        var quiet = !pollKnown || now - loginSeenAt < LoginQuietMs || now - ownSendAt < OwnSendQuietMs || now - incomingAt < OwnSendQuietMs;
+        if (!quiet && tellChannel && gameTell == null)
+        {
+            if (shell != lastShellTell && shellT.Item1.Length > 0) { PollShellHits++; gameTell = shellT; gameTellFromHook = false; }
+            else if (agent != lastAgentTell && agentT.Item1.Length > 0) { PollAgentHits++; gameTell = agentT; gameTellFromHook = false; }
+        }
+        lastShellTell = shell;
+        lastAgentTell = agent;
+        pollKnown = true;
     }
 
     /// <summary>True when the game's own chat text input (the hidden native box) currently has focus.</summary>
