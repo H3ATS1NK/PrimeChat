@@ -21,6 +21,8 @@ internal readonly struct StallRecord
 {
     public readonly DateTime At;
     public readonly double GapMs, OwnMs, GcPauseMs;
+    /// <summary>The usual gap just before this one (a slow frame rate is not a stall).</summary>
+    public readonly double BaselineMs;
     public readonly int Gen0, Gen1, Gen2, AssembliesLoaded;
     public readonly int LastGcGeneration;
     public readonly bool LastGcCompacted, LastGcConcurrent;
@@ -28,10 +30,10 @@ internal readonly struct StallRecord
     public readonly long LastGcIndex;
     public readonly double LastGcHeapMiB, ManagedMiB;
 
-    public StallRecord(DateTime at, double gap, double own, double gc, int g0, int g1, int g2, int asm,
+    public StallRecord(DateTime at, double gap, double baseline, double own, double gc, int g0, int g1, int g2, int asm,
                        int lastGen, bool compacted, bool concurrent, double lastPause, long lastIndex, double lastHeap, double managed)
     {
-        At = at; GapMs = gap; OwnMs = own; GcPauseMs = gc; Gen0 = g0; Gen1 = g1; Gen2 = g2; AssembliesLoaded = asm;
+        At = at; GapMs = gap; BaselineMs = baseline; OwnMs = own; GcPauseMs = gc; Gen0 = g0; Gen1 = g1; Gen2 = g2; AssembliesLoaded = asm;
         LastGcGeneration = lastGen; LastGcCompacted = compacted; LastGcConcurrent = concurrent; LastGcPauseMs = lastPause;
         LastGcIndex = lastIndex; LastGcHeapMiB = lastHeap; ManagedMiB = managed;
     }
@@ -45,7 +47,7 @@ internal readonly struct StallRecord
     public string Describe()
     {
         var c = CultureInfo.InvariantCulture;
-        return "gap " + GapMs.ToString("0.0", c) + " ms (" + (MostlyGc ? "mostly GC pause" : MostlyOwn ? "mostly own code" : "outside own code, GC pause not the main part")
+        return "gap " + GapMs.ToString("0.0", c) + " ms (usual " + BaselineMs.ToString("0.0", c) + " ms; " + (MostlyGc ? "mostly GC pause" : MostlyOwn ? "mostly own code" : "outside own code, GC pause not the main part")
             + "): own " + OwnMs.ToString("0.0", c) + " ms, GC pause in process inside " + GcPauseMs.ToString("0.0", c)
             + " ms, collections inside gen0/1/2 " + Gen0 + "/" + Gen1 + "/" + Gen2 + ", assemblies loaded in process inside " + AssembliesLoaded
             + "; last GC #" + LastGcIndex + " gen " + LastGcGeneration + (LastGcCompacted ? " compacted" : "") + (LastGcConcurrent ? " concurrent" : " blocking")
@@ -56,6 +58,8 @@ internal readonly struct StallRecord
 internal sealed class StallMonitor : IDisposable
 {
     public const int KeepLast = 20;
+    /// <summary>A gap is a stall only when it is this many times the usual gap (and over the threshold).</summary>
+    public const double BaselineFactor = 2.0;
 
     private readonly double thresholdMs;
     private readonly long minLogGapTicks;
@@ -76,6 +80,10 @@ internal sealed class StallMonitor : IDisposable
 
     /// <summary>Gaps over the threshold seen since creation (all of them, also the ones not logged).</summary>
     public int Stalls { get; private set; }
+    /// <summary>Gaps over the threshold that were normal for the current frame rate (not counted as stalls).</summary>
+    public int SlowFrameRateGaps { get; private set; }
+    /// <summary>The usual gap between updates now (a running average that ignores the outliers), ms.</summary>
+    public double BaselineMs { get; private set; }
     /// <summary>Of those, how many were mostly the plugin's own code / mostly a GC pause.</summary>
     public int StallsOwn { get; private set; }
     public int StallsGc { get; private set; }
@@ -110,7 +118,15 @@ internal sealed class StallMonitor : IDisposable
         Ticks++;
         var prev = lastTickTs;
         var gapMs = prev == 0 ? 0 : (now - prev) * 1000.0 / Stopwatch.Frequency;
-        if (gapMs > thresholdMs) Record(now, gapMs, pause - lastGcPause, g0 - lastG0, g1 - lastG1, g2 - lastG2, asm - lastAssemblies);
+        if (gapMs > 0)
+        {
+            var baseline = BaselineMs;
+            // a stall is a gap well over the usual one: at 17 frames per second every gap is 58 ms and none of them is a stall
+            if (baseline > 0 && gapMs > thresholdMs && gapMs > baseline * BaselineFactor) Record(now, gapMs, baseline, pause - lastGcPause, g0 - lastG0, g1 - lastG1, g2 - lastG2, asm - lastAssemblies);
+            else if (baseline > 0 && gapMs > thresholdMs) SlowFrameRateGaps++;
+            if (baseline == 0) BaselineMs = gapMs;
+            else if (gapMs < baseline * BaselineFactor) BaselineMs = baseline * 0.95 + gapMs * 0.05;
+        }
         lastTickTs = now;
         lastGcPause = pause;
         lastG0 = g0; lastG1 = g1; lastG2 = g2;
@@ -119,7 +135,7 @@ internal sealed class StallMonitor : IDisposable
     }
 
     // Only on a stall: allocation is fine here.
-    private void Record(long now, double gapMs, TimeSpan gcPause, int g0, int g1, int g2, int asm)
+    private void Record(long now, double gapMs, double baseline, TimeSpan gcPause, int g0, int g1, int g2, int asm)
     {
         var ownMs = ownTicks * 1000.0 / Stopwatch.Frequency;
         int gen = 0; bool compacted = false, concurrent = false; double lastPause = 0, heap = 0; long index = 0;
@@ -134,7 +150,7 @@ internal sealed class StallMonitor : IDisposable
         catch (Exception) { }
         double managed = 0;
         try { managed = GC.GetTotalMemory(false) / 1048576.0; } catch (Exception) { }
-        var rec = new StallRecord(DateTime.Now, gapMs, ownMs, gcPause.TotalMilliseconds, g0, g1, g2, asm, gen, compacted, concurrent, lastPause, index, heap, managed);
+        var rec = new StallRecord(DateTime.Now, gapMs, baseline, ownMs, gcPause.TotalMilliseconds, g0, g1, g2, asm, gen, compacted, concurrent, lastPause, index, heap, managed);
         Stalls++;
         if (rec.MostlyGc) StallsGc++; else if (rec.MostlyOwn) StallsOwn++; else StallsOutside++;
         if (gapMs > WorstGapMs) WorstGapMs = gapMs;
@@ -167,7 +183,7 @@ internal sealed class StallMonitor : IDisposable
     {
         var c = CultureInfo.InvariantCulture;
         sb.Append("stall monitor (gap between framework updates over ").Append(thresholdMs.ToString("0", c)).Append(" ms): ticks ").Append(Ticks.ToString(c))
-          .Append(", stalls ").Append(Stalls.ToString(c)).Append(" (mostly own code ").Append(StallsOwn.ToString(c)).Append(", mostly GC pause ").Append(StallsGc.ToString(c))
+          .Append(", gaps over the threshold that matched the frame rate ").Append(SlowFrameRateGaps.ToString(c)).Append(" (usual gap ").Append(BaselineMs.ToString("0.0", c)).Append(" ms), stalls ").Append(Stalls.ToString(c)).Append(" (mostly own code ").Append(StallsOwn.ToString(c)).Append(", mostly GC pause ").Append(StallsGc.ToString(c))
           .Append(", outside ").Append(StallsOutside.ToString(c)).Append("), worst ").Append(WorstGapMs.ToString("0.0", c)).Append(" ms; GC ")
           .Append(GCSettings.IsServerGC ? "server" : "workstation").Append(", latency ").Append(GCSettings.LatencyMode.ToString())
           .Append(", total pause so far ").Append(GC.GetTotalPauseDuration().TotalMilliseconds.ToString("0", c)).AppendLine(" ms");
