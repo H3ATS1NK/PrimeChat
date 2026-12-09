@@ -453,6 +453,7 @@ internal sealed class GcEventLog : IDisposable
                     var start = Volatile.Read(ref suspendTicks);
                     if (start == 0) break;
                     var ms = (e.TimeStamp.Ticks - start) / (double)TimeSpan.TicksPerMillisecond;
+                    Volatile.Write(ref suspendTicks, 0); // used once: a later restart without its own suspend cannot pair with this one
                     lock (gate)
                     {
                         if (curDepth >= 0) pauseTally[curDepth, curReason, curType] += ms;
@@ -475,7 +476,6 @@ internal sealed class GcEventLog : IDisposable
     public void Drain(Action<string>? log)
     {
         if (log == null || Volatile.Read(ref pendingLog) == 0) return;
-        Interlocked.Exchange(ref pendingLog, 0);
         string[] lines;
         lock (gate)
         {
@@ -489,6 +489,10 @@ internal sealed class GcEventLog : IDisposable
                 if (list.Count >= 5) break;
             }
             lines = list.ToArray();
+            // more than 5 waiting: leave the flag set so the next frame logs the rest
+            var more = false;
+            for (var i = 0; i < ringCount; i++) { ref var e2 = ref ring[(ringNext - 1 - i + KeepLast * 2) % KeepLast]; if (!e2.Logged && e2.PauseKnown && e2.Type != 1) { more = true; break; } }
+            if (!more) Interlocked.Exchange(ref pendingLog, 0);
         }
         foreach (var l in lines) { try { log(l); } catch (Exception) { } }
     }
@@ -507,7 +511,7 @@ internal sealed class GcEventLog : IDisposable
     {
         var c = CultureInfo.InvariantCulture;
         return "gen " + en.Depth + " #" + en.Count + " " + TypeName(en.Type) + ", reason: " + ReasonName(en.Reason)
-            + ", pause " + (en.PauseKnown ? en.PauseMs.ToString("0.0", c) + " ms" : "?") + ", triggered on OS thread " + en.OsThread + (en.OnGameThread ? " (the game thread)" : " (not the game thread)");
+            + ", pause " + (en.PauseKnown ? en.PauseMs.ToString("0.0", c) + (en.Type == 1 ? " ms (first suspension only; a background GC stops the game briefly more than once)" : " ms") : "?") + ", started on OS thread " + en.OsThread + (en.OnGameThread ? " (the game thread: the allocation that triggered it ran there, with workstation GC)" : " (not the game thread; with server GC the collecting thread is not the allocating one)");
     }
 
     /// <summary>The tally by generation, reason and type, and the last gen 2 collections (newest first).</summary>
