@@ -86,7 +86,7 @@ internal sealed class StallMonitor : IDisposable
     // ---- allocation share, per-minute process sample, full blocking pauses per hour (numbers only, diag) ----
     private long ownAllocBytes, ownAllocAtMinute;
     private readonly long createdTs = Stopwatch.GetTimestamp();
-    private long nextMinuteTs, lastFullIndex;
+    private long nextMinuteTs, lastFullIndex, lastMinuteTs;
     private long prevAllocated = -1;
     private int prevMin0, prevMin1, prevMin2;
     private readonly MinuteSample[] minutes = new MinuteSample[60];
@@ -118,6 +118,7 @@ internal sealed class StallMonitor : IDisposable
         minLogGapTicks = (long)(minLogGapMs / 1000.0 * Stopwatch.Frequency);
         loadHandler = (_, _) => Interlocked.Increment(ref assembliesLoaded);
         try { AppDomain.CurrentDomain.AssemblyLoad += loadHandler; } catch (Exception) { }
+        try { lastFullIndex = GC.GetGCMemoryInfo(GCKind.FullBlocking).Index; } catch (Exception) { } // collections from before this monitor existed are not ours to tally
     }
 
     public static long Stamp() => Stopwatch.GetTimestamp();
@@ -128,7 +129,7 @@ internal sealed class StallMonitor : IDisposable
     /// <summary>Bytes allocated on this thread so far; pass to <see cref="NoteOwnAlloc"/> after your own update or draw work (same thread).</summary>
     public static long AllocStamp() => GC.GetAllocatedBytesForCurrentThread();
 
-    /// <summary>Adds the bytes this thread allocated since <paramref name="startBytes"/> to the plugin'"'"'s own allocation total.</summary>
+    /// <summary>Adds the bytes this thread allocated since <paramref name="startBytes"/> to the plugin's own allocation total.</summary>
     public void NoteOwnAlloc(long startBytes)
     {
         var d = GC.GetAllocatedBytesForCurrentThread() - startBytes;
@@ -189,7 +190,7 @@ internal sealed class StallMonitor : IDisposable
         catch (Exception) { }
         double managed = 0;
         try { managed = GC.GetTotalMemory(false) / 1048576.0; } catch (Exception) { }
-        var rec = new StallRecord(DateTime.Now, gapMs, baseline, ownMs, gcPause.TotalMilliseconds, g0, g1, g2, asm, gen, compacted, concurrent, lastPause, index, heap, managed, gen == 2 ? FullGcText() : "");
+        var rec = new StallRecord(DateTime.Now, gapMs, baseline, ownMs, gcPause.TotalMilliseconds, g0, g1, g2, asm, gen, compacted, concurrent, lastPause, index, heap, managed, gen == 2 && !concurrent ? FullGcText() : "");
         Stalls++;
         if (rec.MostlyGc) StallsGc++; else if (rec.MostlyOwn) StallsOwn++; else StallsOutside++;
         if (gapMs > WorstGapMs) WorstGapMs = gapMs;
@@ -217,7 +218,7 @@ internal sealed class StallMonitor : IDisposable
             var c = CultureInfo.InvariantCulture;
             var g = f.GenerationInfo;
             string Mi(long b) => (b / 1048576.0).ToString("0", c);
-            return "full blocking GC #" + f.Index + " (MiB before->after): " + Gen(g, 0, "gen0") + ", " + Gen(g, 1, "gen1") + ", " + Gen(g, 2, "gen2") + ", " + Gen(g, 3, "LOH") + ", " + Gen(g, 4, "POH")
+            return "last full blocking GC #" + f.Index + " (MiB before->after): " + Gen(g, 0, "gen0") + ", " + Gen(g, 1, "gen1") + ", " + Gen(g, 2, "gen2") + ", " + Gen(g, 3, "LOH") + ", " + Gen(g, 4, "POH")
                 + "; fragmented " + Mi(f.FragmentedBytes) + " MiB, pinned objects " + f.PinnedObjectsCount + ", promoted " + Mi(f.PromotedBytes) + " MiB, committed " + Mi(f.TotalCommittedBytes)
                 + " MiB; memory load " + Mi(f.MemoryLoadBytes) + " of " + Mi(f.TotalAvailableMemoryBytes) + " MiB (high-load line " + Mi(f.HighMemoryLoadThresholdBytes) + ")";
         }
@@ -227,7 +228,7 @@ internal sealed class StallMonitor : IDisposable
     private static string Gen(ReadOnlySpan<GCGenerationInfo> g, int i, string n)
     {
         var c = CultureInfo.InvariantCulture;
-        return i < g.Length ? n + " " + (g[i].SizeBeforeBytes / 1048576.0).ToString("0", c) + "->" + (g[i].SizeAfterBytes / 1048576.0).ToString("0", c) : "";
+        return n + " " + (i < g.Length ? (g[i].SizeBeforeBytes / 1048576.0).ToString("0", c) + "->" + (g[i].SizeAfterBytes / 1048576.0).ToString("0", c) : "n/a");
     }
 
     // A gen 2 count went up: if it was a full BLOCKING collection (background ones do not stop the game), tally it for the hour.
@@ -262,6 +263,9 @@ internal sealed class StallMonitor : IDisposable
     private void MinuteTick(long now)
     {
         nextMinuteTs = now + 60L * Stopwatch.Frequency;
+        // a long gap (loading screen) makes this sample cover more than a minute: divide by the real time, not by 60
+        var secs = lastMinuteTs == 0 ? 60.0 : Math.Max(1.0, (now - lastMinuteTs) / (double)Stopwatch.Frequency);
+        lastMinuteTs = now;
         try
         {
             var allocated = GC.GetTotalAllocatedBytes(false);
@@ -272,8 +276,8 @@ internal sealed class StallMonitor : IDisposable
                 var s = new MinuteSample
                 {
                     At = DateTime.Now,
-                    ProcessAllocMiBPerS = (allocated - prevAllocated) / 1048576.0 / 60.0,
-                    OwnAllocKiBPerS = (own - ownAllocAtMinute) / 1024.0 / 60.0,
+                    ProcessAllocMiBPerS = (allocated - prevAllocated) / 1048576.0 / secs,
+                    OwnAllocKiBPerS = (own - ownAllocAtMinute) / 1024.0 / secs,
                     HeapMiB = GC.GetTotalMemory(false) / 1048576.0,
                     Gen0 = g0 - prevMin0, Gen1 = g1 - prevMin1, Gen2 = g2 - prevMin2,
                 };
