@@ -70,7 +70,7 @@ public sealed class Plugin : IDalamudPlugin
             Host.Start(Ui);
             Svc.Commands.AddHandler(Command, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Toggle Prime Chat. /pchat settings (settings window) · /pchat focus (cursor in the input) · /pchat reply (tell to whoever sent you the last tell; nothing is sent) · /pchat pad (controller mode on/off; Start leaves it) · /pchat popout (desktop window)",
+                HelpMessage = "Toggle Prime Chat. /pchat settings (settings window) · /pchat focus (cursor in the input) · /pchat reply (tell to whoever sent you the last tell; nothing is sent) · /pchat pad (controller mode on/off; Start leaves it) · /pchat popout (desktop window) · /pchat popout wpf (WPF test window, measuring only)",
             });
         }
         catch
@@ -114,6 +114,7 @@ public sealed class Plugin : IDalamudPlugin
                 case "reply": case "r": Ui.ReplyToLastTell(); break;
                 case "pad": Ui.TogglePadMode(); break;
                 case "popout": case "window": Ui.ToggleDesktopWindow(); break;
+                case "popout wpf": case "window wpf": Ui.Host.ToggleWpfSpike(); break;
                 default: Ui.Toggle(); break;
             }
         }

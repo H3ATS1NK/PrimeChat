@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8.4
+
+- New test command /pchat popout wpf: opens a small measuring-only WPF window on its own thread (it shows no chat and
+  sends nothing) so we can see whether a WPF pop-out can live safely inside the plugin. Diagnostics only: opens,
+  closes, errors, whether the thread ended, update gaps.
+
 ## 0.1.8.3
 
 - A tell can no longer go to someone with the same name on another world: every incoming line now remembers the

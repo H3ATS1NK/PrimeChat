@@ -223,6 +223,15 @@ internal sealed class HideDiag
           .Append(", refused: ").Append((dw?.SendsRefused ?? 0).ToString(CultureInfo.InvariantCulture))
           .Append(", last error: ").AppendLine(dw != null && dw.LastError.Length > 0 ? dw.LastError : "-");
         sb.AppendLine();
+        var ws = h.WpfSpikeIfCreated;
+        sb.AppendLine("[wpf spike]");
+        sb.Append("opens: ").Append((ws?.Opens ?? 0).ToString(CultureInfo.InvariantCulture)).Append(", closes: ").Append((ws?.Closes ?? 0).ToString(CultureInfo.InvariantCulture))
+          .Append(", open now: ").Append((ws?.IsOpen ?? false).ToString()).Append(", open failures: ").Append((ws?.OpenFailures ?? 0).ToString(CultureInfo.InvariantCulture))
+          .Append(", dispatcher errors: ").Append((ws?.DispatcherErrors ?? 0).ToString(CultureInfo.InvariantCulture)).Append(" (").Append(ws != null && ws.LastErrorType.Length > 0 ? ws.LastErrorType : "-").AppendLine(")");
+        sb.Append("threads started: ").Append((ws?.ThreadsStarted ?? 0).ToString(CultureInfo.InvariantCulture)).Append(", ended: ").Append((ws?.ThreadsEnded ?? 0).ToString(CultureInfo.InvariantCulture))
+          .Append(", alive now: ").Append((ws?.ThreadAlive ?? false).ToString()).Append(", WPF loaded in: ").Append(ws?.LoadedFrom ?? "-").Append(", render: ").AppendLine(ws?.RenderInfo ?? "-");
+        sb.Append("update gap: ").AppendLine(ws?.FrameMarks ?? "-");
+        sb.AppendLine();
         sb.AppendLine("[last error]");
         var err = BridgeLog.LastError;
         sb.AppendLine(err.Where.Length == 0 ? "none" : err.Where + ": " + err.Type + ", " + Age(err.At, now));

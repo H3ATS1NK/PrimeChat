@@ -84,6 +84,7 @@ public interface IChatHost
     bool DesktopWindowOpen => false;
     /// <summary>Opens the desktop window on that tab, or closes it.</summary>
     void ToggleDesktopWindow(string? tabId) { }
+    void ToggleWpfSpike() { }
     /// <summary>The companion app has run on this PC before (so OpenCompanion can start it).</summary>
     bool CompanionAppFound => false;
     /// <summary>Starts the companion app the player installed. False when it is not found or could not start.</summary>

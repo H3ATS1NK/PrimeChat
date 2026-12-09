@@ -45,6 +45,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     internal DesktopWindowHost Desktop => desktop ??= new DesktopWindowHost(Store);
     internal DesktopWindowHost? DesktopIfCreated => desktop;
     public bool DesktopWindowOpen => desktop?.IsOpen == true;
+    private WpfSpike? wpfSpike;
+    internal WpfSpike? WpfSpikeIfCreated => wpfSpike;
+    /// <summary>/pchat popout wpf: the measuring-only WPF window (step 1 of the WPF pop-out). Framework thread.</summary>
+    public void ToggleWpfSpike() => (wpfSpike ??= new WpfSpike()).Toggle();
     public void ToggleDesktopWindow(string? tabId)
     {
         Desktop.SyncFromHost(this);
@@ -555,6 +559,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private void OnUpdate(IFramework fw)
     {
         frame++;
+        wpfSpike?.NoteUpdate();
         UpdateThreadId = Environment.CurrentManagedThreadId;
         prof.Begin();
         try { RefreshIdentity(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: identity"); }
@@ -811,6 +816,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try { capture.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose capture"); }
         try { companion.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose companion"); }
         try { desktop?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose desktop window"); }
+        try { wpfSpike?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose wpf spike"); }
         try { offers.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose context menu"); }
         try { colours.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose colours"); }
         if (started)

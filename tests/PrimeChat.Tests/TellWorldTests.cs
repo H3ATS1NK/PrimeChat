@@ -160,3 +160,36 @@ public class TellHomeWorldReviewTests
         Assert.Contains("m.SenderTellTarget", src);
     }
 }
+
+public class WpfSpikeSourceTests
+{
+    private static string Src(string f)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PrimeChat.csproj"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(dir!.FullName, "Game", f));
+    }
+
+    [Fact]
+    public void Spike_ReadsNoChat_SendsNothing_AndHasNoApplicationObject()
+    {
+        var s = Src("WpfSpike.cs");
+        foreach (var banned in new[] { "ChatStore", "ChatMessage", "Send(", "CompanionInput", "Application.Current", "new Application", "XamlReader", "Process.Start", "ImGui" })
+            Assert.DoesNotContain(banned, s);
+        Assert.Contains("SoftwareOnly", s);
+        Assert.Contains("Join(3000)", s);
+    }
+}
+
+public class WpfSpikeStartupRaceTests
+{
+    [Fact]
+    public void Run_ChecksDisposedBeforeCreatingTheDispatcherWorkAndBeforeShow()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PrimeChat.csproj"))) dir = dir.Parent;
+        var s = File.ReadAllText(Path.Combine(dir!.FullName, "Game", "WpfSpike.cs"));
+        Assert.Contains("dispatcher = d; if (disposed) return;", s);
+        Assert.Contains("if (disposed) return; window = w;", s);
+    }
+}
