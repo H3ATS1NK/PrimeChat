@@ -129,7 +129,7 @@ internal sealed class StallMonitor : IDisposable
             if (baseline > 0 && gapMs > thresholdMs && gapMs > baseline * BaselineFactor) Record(now, gapMs, baseline, pause - lastGcPause, g0 - lastG0, g1 - lastG1, g2 - lastG2, asm - lastAssemblies);
             else if (baseline > 0 && gapMs > thresholdMs) SlowFrameRateGaps++;
             if (baseline == 0) BaselineMs = gapMs;
-            else if (gapMs < baseline * BaselineFactor) { BaselineMs = baseline * 0.95 + gapMs * 0.05; runCount = 0; }
+            else if (gapMs < baseline * BaselineFactor) { BaselineMs = baseline * 0.95 + gapMs * 0.05; runCount = 0; runSum = 0; }
             else
             {
                 // a frame rate that dropped and stays down (60 to 17 fps, a loading screen): after SettleGaps similar gaps in a row
