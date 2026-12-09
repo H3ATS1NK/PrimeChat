@@ -140,6 +140,15 @@ public sealed class ChatSettings
     public float DesktopH { get; set; }
     public bool DesktopOnTop { get; set; }
 
+    /// <summary>The WPF pop-out (/pchat popout wpf): place, size, on top, maximised, last channel. Width 0 = default.</summary>
+    public float PopoutWpfX { get; set; }
+    public float PopoutWpfY { get; set; }
+    public float PopoutWpfW { get; set; }
+    public float PopoutWpfH { get; set; }
+    public bool PopoutWpfOnTop { get; set; }
+    public bool PopoutWpfMaximized { get; set; }
+    public int PopoutWpfChannel { get; set; }
+
     // ---- history ----
     public bool HistoryEnabled { get; set; } = true;
     public int HistoryRetentionDays { get; set; } = 60;

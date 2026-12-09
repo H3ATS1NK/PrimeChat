@@ -8,6 +8,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using PrimeChat.Contracts;
 using PrimeChat.Core;
+using PrimeChat.Desktop;
 
 namespace PrimeChat.Game;
 
@@ -48,7 +49,31 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private WpfSpike? wpfSpike;
     internal WpfSpike? WpfSpikeIfCreated => wpfSpike;
     /// <summary>/pchat popout wpf: the measuring-only WPF window (step 1 of the WPF pop-out). Framework thread.</summary>
-    public void ToggleWpfSpike() => (wpfSpike ??= new WpfSpike()).Toggle();
+    public void ToggleWpfSpike() => (wpfSpike ??= new WpfSpike()).Toggle(PopoutPlaceFromSettings());
+    /// <summary>True while the WPF pop-out is open or opening: the local link (CompanionServer) stays up for it.</summary>
+    internal bool PopoutWantsLink => wpfSpike?.WantsLink == true;
+
+    private PopoutPlace PopoutPlaceFromSettings()
+    {
+        var s = Settings;
+        var p = new PopoutPlace { AlwaysOnTop = s.PopoutWpfOnTop, Maximized = s.PopoutWpfMaximized, LastChannel = s.PopoutWpfChannel };
+        if (s.PopoutWpfW >= 100 && s.PopoutWpfH >= 100) { p.Left = s.PopoutWpfX; p.Top = s.PopoutWpfY; p.Width = s.PopoutWpfW; p.Height = s.PopoutWpfH; }
+        return p;
+    }
+
+    /// <summary>Framework thread: the closed pop-out's place goes into the settings (the window thread never touches them).</summary>
+    private void KeepPopoutPlace(PopoutPlace p)
+    {
+        var s = Settings;
+        if (double.IsFinite(p.Left) && double.IsFinite(p.Top) && p.Width >= 100 && p.Height >= 100)
+        {
+            s.PopoutWpfX = (float)p.Left; s.PopoutWpfY = (float)p.Top; s.PopoutWpfW = (float)p.Width; s.PopoutWpfH = (float)p.Height;
+        }
+        s.PopoutWpfOnTop = p.AlwaysOnTop;
+        s.PopoutWpfMaximized = p.Maximized;
+        s.PopoutWpfChannel = p.LastChannel;
+        RequestSave();
+    }
     public void ToggleDesktopWindow(string? tabId)
     {
         Desktop.SyncFromHost(this);
@@ -559,7 +584,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private void OnUpdate(IFramework fw)
     {
         frame++;
-        wpfSpike?.NoteUpdate();
+        wpfSpike?.NoteUpdate(KeepPopoutPlace);
         UpdateThreadId = Environment.CurrentManagedThreadId;
         prof.Begin();
         try { RefreshIdentity(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: identity"); }

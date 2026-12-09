@@ -63,7 +63,7 @@ internal sealed class CompanionServer : IDisposable
     public void Tick(ChatHost host)
     {
         if (disposed) return;
-        var want = host.Settings.CompanionEnabled;
+        var want = host.Settings.CompanionEnabled || host.PopoutWantsLink;
         if (want && cts == null) Start();
         else if (!want && cts != null) Stop("turned off in the settings", waitForLoop: false);
 

@@ -161,25 +161,6 @@ public class TellHomeWorldReviewTests
     }
 }
 
-public class WpfSpikeSourceTests
-{
-    private static string Src(string f)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PrimeChat.csproj"))) dir = dir.Parent;
-        return File.ReadAllText(Path.Combine(dir!.FullName, "Game", f));
-    }
-
-    [Fact]
-    public void Spike_ReadsNoChat_SendsNothing_AndHasNoApplicationObject()
-    {
-        var s = Src("WpfSpike.cs");
-        foreach (var banned in new[] { "ChatStore", "ChatMessage", "Send(", "CompanionInput", "Application.Current", "new Application", "XamlReader", "Process.Start", "ImGui" })
-            Assert.DoesNotContain(banned, s);
-        Assert.Contains("SoftwareOnly", s);
-        Assert.Contains("Join(3000)", s);
-    }
-}
 
 public class WpfSpikeStartupRaceTests
 {
@@ -209,5 +190,76 @@ public class SlowTickRecordTests
         Assert.Contains("DescribeSlow", Src("HideDiag.cs"));
         Assert.Contains("slow != slowSeen", Src("HideDiag.cs"));
         Assert.Contains("SavesOver30++", Src("ChatHost.cs"));
+    }
+}
+
+public class WpfPopoutSourceTests
+{
+    private static string Src(params string[] p)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PrimeChat.csproj"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(new[] { dir!.FullName }.Concat(p).ToArray()));
+    }
+
+    [Fact]
+    public void Window_SendsOnlyFromTrySend_WhichOnlyEnterReaches_AndHasNoApplicationOrProcess()
+    {
+        var w = Src("Desktop", "PopoutWindow.cs");
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(w, @"link\.TrySend\(").Count);
+        var sendIdx = w.IndexOf("link.TrySend(", StringComparison.Ordinal);
+        Assert.True(w.LastIndexOf("private void TrySend()", sendIdx, StringComparison.Ordinal) >= 0);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(w, @"[^\w.]TrySend\(\);").Count); // only the Enter handler
+        Assert.Contains("case Key.Enter when !ctrl:", w);
+        Assert.Contains("if (!e.IsRepeat) TrySend();", w);
+        foreach (var f in new[] { "PopoutWindow.cs", "PopoutLink.cs", "LineBlock.cs", "PopoutXaml.cs", "PopoutPlace.cs" })
+        {
+            var s = Src("Desktop", f);
+            foreach (var banned in new[] { "Process.Start", "new Application", "Application.Current", "ImGui", "HttpClient", "WebClient", "Socket" })
+                Assert.DoesNotContain(banned, s);
+        }
+    }
+
+    [Fact]
+    public void GameThread_NeverBuildsTheWindow()
+    {
+        var host = Src("Game", "WpfSpike.cs");
+        // the window is constructed only inside Run (the WPF thread), never in Toggle/NoteUpdate/Dispose
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(host, @"new PopoutWindow\(").Count);
+        Assert.True(host.IndexOf("new PopoutWindow(", StringComparison.Ordinal) > host.IndexOf("private void Run(", StringComparison.Ordinal));
+        Assert.DoesNotContain(".Show()", host.Substring(0, host.IndexOf("private void Run(", StringComparison.Ordinal)));
+        Assert.Contains("SetApartmentState(ApartmentState.STA)", host);
+        Assert.Contains("Join(3000)", host);
+    }
+
+    [Fact]
+    public void Layout_IsFrameworkOnlyXaml_NoCompiledXamlOrCustomTypes()
+    {
+        var x = Src("Desktop", "PopoutXaml.cs");
+        Assert.DoesNotContain("clr-namespace", x);
+        Assert.DoesNotContain("local:", x);
+        Assert.DoesNotContain("StaticResource", x.Substring(x.IndexOf("public const string Layout", StringComparison.Ordinal)));
+        Assert.DoesNotContain("<Application", x);
+    }
+}
+
+public class WpfPopoutTeardownTests
+{
+    private static string Src(params string[] p)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PrimeChat.csproj"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(new[] { dir!.FullName }.Concat(p).ToArray()));
+    }
+
+    [Fact]
+    public void Link_IsStoppedOnEveryExit_NotOnlyWhenTheWindowCloses()
+    {
+        var host = Src("Game", "WpfSpike.cs");
+        Assert.Contains("built?.DisposeLink();", host);                       // in Run's finally: early return, failed open, unload
+        Assert.Contains("w.Close()", host.Substring(host.IndexOf("public void Dispose()", StringComparison.Ordinal))); // Dispose closes first
+        var w = Src("Desktop", "PopoutWindow.cs");
+        Assert.Contains("private PopoutLink link = null!;", w);               // not started by a field initializer
+        Assert.True(w.IndexOf("link = new PopoutLink();", StringComparison.Ordinal) > w.IndexOf("BuildUi();", StringComparison.Ordinal));
     }
 }

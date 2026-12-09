@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.8.6
+
+- /pchat popout wpf now opens the real Prime Chat window as an ordinary Windows window beside the game (opt-in; the
+  game window and the other desktop window are unchanged): tabs with unread counts, coloured lines, search with "Older
+  history", channel and tell box, input history. It lives on its own thread, draws in software and never touches the
+  game's thread; it gets its chat through the same local link as the companion app (kept open only while the window
+  is), and a line is sent only when you press Enter in its box. It remembers its place, size and always-on-top.
+- Diagnostics: pop-out counters next to the slow-tick record (opens, closes, errors, the most the game thread spent on it).
+
 ## 0.1.8.5
 
 - Diagnostics: a short stall in the game's update (over 30 ms) now explains itself. The timing of each part of Prime
