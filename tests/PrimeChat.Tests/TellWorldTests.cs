@@ -193,3 +193,21 @@ public class WpfSpikeStartupRaceTests
         Assert.Contains("if (disposed) return; window = w;", s);
     }
 }
+
+public class SlowTickRecordTests
+{
+    [Fact]
+    public void Profile_RunsAllSession_KeepsSlowTicks_AndTheDiagWritesSoonAfterOne()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PrimeChat.csproj"))) dir = dir.Parent;
+        string Src(string f) => File.ReadAllText(Path.Combine(dir!.FullName, "Game", f));
+        var up = Src("UpdateProfile.cs");
+        Assert.Contains("on = true;", up);
+        Assert.DoesNotContain("< WatchMs;", up);
+        Assert.Contains("NoteSlow(total, frame)", up);
+        Assert.Contains("DescribeSlow", Src("HideDiag.cs"));
+        Assert.Contains("slow != slowSeen", Src("HideDiag.cs"));
+        Assert.Contains("SavesOver30++", Src("ChatHost.cs"));
+    }
+}

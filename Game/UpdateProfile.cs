@@ -37,7 +37,7 @@ internal sealed class UpdateProfile
 
     public void Begin()
     {
-        on = Ms(Stopwatch.GetTimestamp() - loadedTs) < WatchMs;
+        on = true; // the whole session now: ten timestamps per frame, nothing allocated unless the frame is slow
         if (!on) return;
         frameTs = lastTs = Stopwatch.GetTimestamp();
         gcAtFrame = GC.GetTotalPauseDuration();
@@ -58,12 +58,70 @@ internal sealed class UpdateProfile
         on = false;
         var total = Ms(Stopwatch.GetTimestamp() - frameTs);
         if (total > 50) SlowFrames++;
-        if (total <= WorstMs) return;
+        TicksSeen++;
+        if (total > SlowLineMs) NoteSlow(total, frame);
+        if (total > SessionWorstMs)
+        {
+            SessionWorstMs = total;
+            SessionWorstFrame = frame;
+            SessionWorstAt = DateTime.Now;
+        }
+        if (Ms(frameTs - loadedTs) >= WatchMs || total <= WorstMs) return; // the startup record covers the first minute only
         WorstMs = total;
         WorstAtS = Ms(frameTs - loadedTs) / 1000.0;
         WorstGcMs = (GC.GetTotalPauseDuration() - gcAtFrame).TotalMilliseconds;
         WorstFrame = frame;
         for (var i = 0; i < parts.Length; i++) worstParts[i] = Ms(parts[i]);
+    }
+
+    // The whole session: every tick over SlowLineMs is kept (the newest RingSize) with the part of OnUpdate it spent
+    // its time in and the garbage-collector pause during it. Times and part names only: no chat, no names.
+    public const double SlowLineMs = 30;
+    private const int RingSize = 8;
+    private readonly SlowTick[] ring = new SlowTick[RingSize];
+    private int ringNext;
+    public long TicksSeen { get; private set; }
+    public int SlowTicks { get; private set; }
+    public double SessionWorstMs { get; private set; }
+    public long SessionWorstFrame { get; private set; }
+    public DateTime SessionWorstAt { get; private set; }
+
+    private readonly struct SlowTick
+    {
+        public SlowTick(DateTime at, long frame, double total, double gc, int part, double partMs)
+        { At = at; Frame = frame; Total = total; Gc = gc; Part = part; PartMs = partMs; }
+        public readonly DateTime At;
+        public readonly long Frame;
+        public readonly double Total, Gc, PartMs;
+        public readonly int Part;
+    }
+
+    private void NoteSlow(double total, long frame)
+    {
+        var big = 0;
+        for (var i = 1; i < parts.Length; i++) if (parts[i] > parts[big]) big = i;
+        var gc = (GC.GetTotalPauseDuration() - gcAtFrame).TotalMilliseconds;
+        ring[ringNext] = new SlowTick(DateTime.Now, frame, total, gc, big, Ms(parts[big]));
+        ringNext = (ringNext + 1) % RingSize;
+        SlowTicks++;
+    }
+
+    /// <summary>[slow ticks]: the whole-session record, newest first. For diag.txt.</summary>
+    public void DescribeSlow(StringBuilder sb)
+    {
+        var c = CultureInfo.InvariantCulture;
+        sb.Append("ticks seen: ").Append(TicksSeen.ToString(c)).Append(", over ").Append(SlowLineMs.ToString("0", c)).Append(" ms: ")
+          .Append(SlowTicks.ToString(c)).Append(", over 50 ms: ").Append(SlowFrames.ToString(c)).Append(", slowest this session: ")
+          .Append(SessionWorstMs.ToString("0.0", c)).Append(" ms");
+        if (SessionWorstMs > 0) sb.Append(" at ").Append(SessionWorstAt.ToString("HH:mm:ss", c)).Append(" (frame ").Append(SessionWorstFrame.ToString(c)).Append(')');
+        sb.AppendLine();
+        var shown = Math.Min(SlowTicks, RingSize);
+        for (var k = 0; k < shown; k++)
+        {
+            var t = ring[(ringNext - 1 - k + 2 * RingSize) % RingSize];
+            sb.Append("  ").Append(t.At.ToString("HH:mm:ss", c)).Append("  ").Append(t.Total.ToString("0.0", c)).Append(" ms, mostly ")
+              .Append(Names[t.Part]).Append(' ').Append(t.PartMs.ToString("0.0", c)).Append(" ms, GC pause ").Append(t.Gc.ToString("0.0", c)).AppendLine(" ms");
+        }
     }
 
     // the draw (Dalamud times the whole UiBuilder.Draw): fonts prelude and the windows, slowest each in the first minute
@@ -91,8 +149,8 @@ internal sealed class UpdateProfile
         if (WorstMs <= 0) { sb.AppendLine("slowest update: not measured yet"); return; }
         sb.Append("slowest update in the first ").Append((WatchMs / 1000).ToString(c)).Append(" s: ")
           .Append(WorstMs.ToString("0.0", c)).Append(" ms at ").Append(WorstAtS.ToString("0.0", c)).Append(" s (frame ")
-          .Append(WorstFrame.ToString(c)).Append("), GC pause in it ").Append(WorstGcMs.ToString("0.0", c)).Append(" ms, frames over 50 ms: ")
-          .AppendLine(SlowFrames.ToString(c));
+          .Append(WorstFrame.ToString(c)).Append("), GC pause in it ").Append(WorstGcMs.ToString("0.0", c)).Append(" ms")
+          .AppendLine();
         sb.Append("parts:");
         for (var i = 0; i < Names.Length; i++)
             sb.Append(i == 0 ? " " : ", ").Append(Names[i]).Append(' ').Append(worstParts[i].ToString("0.0", c));

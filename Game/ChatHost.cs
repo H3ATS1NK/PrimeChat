@@ -790,9 +790,14 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         saveDueAt = Environment.TickCount64 + SaveDelayMs;
     }
 
+    /// <summary>Diag: the config save runs on the game thread; how often and how long (counts and ms only).</summary>
+    public int SaveCount, SavesOver30;
+    public double SaveSlowestMs;
+
     private void SaveNow()
     {
         if (disposed) return;
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         try { config.Save(); }
         catch (Exception ex)
         {
@@ -800,6 +805,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             SaveRetries++;
             if (!disposed) RequestSave(); // e.g. a list was being edited while it was written: try again shortly, never drop the change
         }
+        var ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        SaveCount++;
+        if (ms > SaveSlowestMs) SaveSlowestMs = ms;
+        if (ms > 30) SavesOver30++;
     }
 
     // ================= unload =================

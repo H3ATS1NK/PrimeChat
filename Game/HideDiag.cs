@@ -21,12 +21,17 @@ internal sealed class HideDiag
     private long nextAt;
     private int writing;
 
+    private int slowSeen;
+    private long slowWriteAt;
     public HideDiag() => nextAt = loadedAt + FirstAfterMs;
 
     /// <summary>Framework tick: writes when due. Never throws.</summary>
     public void Tick(ChatHost host)
     {
         var now = Environment.TickCount64;
+        // a tick over 30 ms writes the diag soon (at most every 5 s), so the next stall explains itself
+        var slow = host.Profile.SlowTicks;
+        if (slow != slowSeen && now >= slowWriteAt) { slowSeen = slow; slowWriteAt = now + 5000; nextAt = now + EveryMs; Write(host, final: false); return; }
         if (now < nextAt) return;
         nextAt = now + EveryMs;
         Write(host, final: false);
@@ -202,6 +207,11 @@ internal sealed class HideDiag
           .Append(Warmup.UiReadyMs < 0 ? "-" : Warmup.UiReadyMs.ToString("0", CultureInfo.InvariantCulture) + " ms").Append(", all after ")
           .AppendLine(Warmup.DoneMs < 0 ? "-" : Warmup.DoneMs.ToString("0", CultureInfo.InvariantCulture) + " ms");
         h.Profile.Describe(sb);
+        sb.AppendLine();
+        sb.AppendLine("[slow ticks]");
+        h.Profile.DescribeSlow(sb);
+        sb.Append("config saves: ").Append(h.SaveCount.ToString(CultureInfo.InvariantCulture)).Append(", slowest ").Append(h.SaveSlowestMs.ToString("0.0", CultureInfo.InvariantCulture))
+          .Append(" ms, over 30 ms: ").AppendLine(h.SavesOver30.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine();
         sb.AppendLine("[companion]");
         var comp = h.Companion;

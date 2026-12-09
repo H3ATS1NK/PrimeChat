@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8.5
+
+- Diagnostics: a short stall in the game's update (over 30 ms) now explains itself. The timing of each part of Prime
+  Chat's update is kept for the whole session instead of the first minute; the diag file lists the newest slow ticks
+  with the part they spent their time in and the garbage-collector pause, and is rewritten soon after one. Config
+  saves are timed too (how many, the slowest). Times and part names only: no chat text, no names.
+
 ## 0.1.8.4
 
 - New test command /pchat popout wpf: opens a small measuring-only WPF window on its own thread (it shows no chat and
