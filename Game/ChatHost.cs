@@ -34,7 +34,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private readonly HistoryWriter history;
     private readonly UpdateProfile prof = new(); // diag: the first minute of OnUpdate, part by part
     /// <summary>Gaps between framework updates over 50 ms, told apart as own code, GC pause or outside (Shared/StallMonitor.cs).</summary>
-    internal readonly PrimeShared.StallMonitor Stalls = new(msg => { try { Svc.Log.Information("PrimeChat: " + msg); } catch { } });
+    internal PrimeShared.StallMonitor? Stalls; // created in Start (its AssemblyLoad subscription must not outlive a failed constructor)
     internal UpdateProfile Profile => prof;
     private readonly ItemLinkOffers offers;
     private readonly HideDiag diag = new();
@@ -156,6 +156,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     {
         if (started) return;
         started = true;
+        Stalls = new PrimeShared.StallMonitor(msg => { try { Svc.Log.Information("PrimeChat: " + msg); } catch { } });
         Ui = ui;
         RefreshIdentity();
         Svc.Framework.Update += OnUpdate;
@@ -581,12 +582,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try { fonts.OnDraw(); }
         catch (Exception ex) { BridgeLog.Warn(ex, "draw prelude"); }
         prof.Drawn(0, t0);
-        Stalls.NoteOwn(t0);
+        Stalls?.NoteOwn(t0);
     }
 
     private void OnUpdate(IFramework fw)
     {
-        Stalls.Tick(); // first, before the warm-up hold: the gap between two updates
+        Stalls?.Tick(); // first, before the warm-up hold: the gap between two updates
         var ownT0 = PrimeShared.StallMonitor.Stamp();
         if (!Warmup.UpdateMayRun) { HeldTicks++; return; } // the update code is still being compiled off this thread (capped at 5 s); chat is captured by its event meanwhile
         frame++;
@@ -681,7 +682,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         diag.Tick(this);
         prof.Mark(9);
         prof.End(frame);
-        Stalls.NoteOwn(ownT0);
+        Stalls?.NoteOwn(ownT0);
     }
 
     private bool GameHidesUi()
@@ -858,7 +859,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         if (disposed) return;
         disposed = true;
         saveDueAt = 0; // Plugin saves once more after Dispose
-        try { Stalls.Dispose(); } catch { }
+        try { Stalls?.Dispose(); } catch { }
         try { capture.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose capture"); }
         try { companion.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose companion"); }
         try { desktop?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose desktop window"); }

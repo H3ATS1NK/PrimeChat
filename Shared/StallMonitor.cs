@@ -36,8 +36,8 @@ internal readonly struct StallRecord
         LastGcIndex = lastIndex; LastGcHeapMiB = lastHeap; ManagedMiB = managed;
     }
 
-    /// <summary>The plugin's own update and draw account for most of the gap (not an outside stall).</summary>
-    public bool MostlyOwn => OwnMs >= GapMs * 0.5;
+    /// <summary>The plugin's own update and draw, minus any GC pause inside them, account for at least half of the gap (checked after MostlyGc).</summary>
+    public bool MostlyOwn => OwnMs - Math.Min(OwnMs, GcPauseMs) >= GapMs * 0.5;
 
     /// <summary>The GC paused the game for most of the gap.</summary>
     public bool MostlyGc => GcPauseMs >= GapMs * 0.5;
@@ -45,9 +45,9 @@ internal readonly struct StallRecord
     public string Describe()
     {
         var c = CultureInfo.InvariantCulture;
-        return "gap " + GapMs.ToString("0.0", c) + " ms (" + (MostlyOwn ? "mostly own code" : MostlyGc ? "mostly GC pause" : "outside own code, GC pause not the main part")
-            + "): own " + OwnMs.ToString("0.0", c) + " ms, GC pause inside " + GcPauseMs.ToString("0.0", c)
-            + " ms, collections inside gen0/1/2 " + Gen0 + "/" + Gen1 + "/" + Gen2 + ", assemblies loaded inside " + AssembliesLoaded
+        return "gap " + GapMs.ToString("0.0", c) + " ms (" + (MostlyGc ? "mostly GC pause" : MostlyOwn ? "mostly own code" : "outside own code, GC pause not the main part")
+            + "): own " + OwnMs.ToString("0.0", c) + " ms, GC pause in process inside " + GcPauseMs.ToString("0.0", c)
+            + " ms, collections inside gen0/1/2 " + Gen0 + "/" + Gen1 + "/" + Gen2 + ", assemblies loaded in process inside " + AssembliesLoaded
             + "; last GC #" + LastGcIndex + " gen " + LastGcGeneration + (LastGcCompacted ? " compacted" : "") + (LastGcConcurrent ? " concurrent" : " blocking")
             + " pause " + LastGcPauseMs.ToString("0.0", c) + " ms, heap " + LastGcHeapMiB.ToString("0", c) + " MiB; managed now " + ManagedMiB.ToString("0", c) + " MiB";
     }
@@ -136,7 +136,7 @@ internal sealed class StallMonitor : IDisposable
         try { managed = GC.GetTotalMemory(false) / 1048576.0; } catch (Exception) { }
         var rec = new StallRecord(DateTime.Now, gapMs, ownMs, gcPause.TotalMilliseconds, g0, g1, g2, asm, gen, compacted, concurrent, lastPause, index, heap, managed);
         Stalls++;
-        if (rec.MostlyOwn) StallsOwn++; else if (rec.MostlyGc) StallsGc++; else StallsOutside++;
+        if (rec.MostlyGc) StallsGc++; else if (rec.MostlyOwn) StallsOwn++; else StallsOutside++;
         if (gapMs > WorstGapMs) WorstGapMs = gapMs;
         lock (ringLock)
         {
