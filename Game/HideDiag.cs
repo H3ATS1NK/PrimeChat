@@ -221,6 +221,7 @@ internal sealed class HideDiag
         sb.AppendLine();
         sb.AppendLine("[slow ticks]");
         h.Profile.DescribeSlow(sb);
+        h.Stalls.Describe(sb);
         var pw = h.WpfSpikeIfCreated;
         sb.Append("pop-out (WPF): open now ").Append((pw?.IsOpen ?? false).ToString()).Append(", opens ").Append((pw?.Opens ?? 0).ToString(CultureInfo.InvariantCulture))
           .Append(", closes ").Append((pw?.Closes ?? 0).ToString(CultureInfo.InvariantCulture)).Append(", errors ").Append(((pw?.DispatcherErrors ?? 0) + (pw?.OpenFailures ?? 0)).ToString(CultureInfo.InvariantCulture))

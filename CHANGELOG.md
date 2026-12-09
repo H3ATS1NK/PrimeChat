@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8.9
+
+- Diagnostics only: a stall monitor (Shared/StallMonitor.cs) times the gap between game updates (about 45 ns per update).
+  A gap over 50 ms is logged once (at most one line per 2 s) and kept, with the last 20, in diag.txt: how much of it was
+  Prime Chat's own update and draw, the garbage-collection pause and collections inside it, assemblies loaded inside it,
+  and the last collection's kind and heap size. Only the runtime's own counters are read, never other plugins' code or state.
+
 ## 0.1.8.8
 
 - Load-time smoothness: the code the first frame update and the first draw really call is now compiled in the

@@ -134,3 +134,25 @@ public class WarmupWalkerWiringTests
         Assert.True(w.IndexOf("WarmupWalker.Walk(Opt(upd))", StringComparison.Ordinal) < w.IndexOf("WarmupWalker.Walk(Opt(draw))", StringComparison.Ordinal));
     }
 }
+
+public class StallMonitorWiringTests
+{
+    private static string Src(string rel)
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "PrimeChat.csproj"))) dir = Path.GetDirectoryName(dir);
+        return File.ReadAllText(Path.Combine(dir!, rel));
+    }
+
+    [Fact]
+    public void Tick_IsTheFirstThingInOnUpdate_AndTheMonitorReadsOnlyRuntimeCounters()
+    {
+        var host = Src("Game/ChatHost.cs");
+        var i = host.IndexOf("private void OnUpdate(IFramework fw)", StringComparison.Ordinal);
+        Assert.True(host.IndexOf("Stalls.Tick()", i, StringComparison.Ordinal) - i < 80);
+        var m = Src("Shared/StallMonitor.cs");
+        foreach (var banned in new[] { "Process", "GetAssemblies", "Dalamud", "HttpClient", "Socket", "File." })
+            Assert.DoesNotContain(banned, m);
+        Assert.Contains("GC.GetTotalPauseDuration", m);
+    }
+}
