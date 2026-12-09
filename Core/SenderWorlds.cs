@@ -25,6 +25,25 @@ public static class SenderWorlds
         return (linkWorldId, name);
     }
 
+    /// <summary>The sender's home world name for tell targets: whenever the link has a world, also your own. "" when unknown.</summary>
+    public static string HomeName(uint linkWorldId, Func<uint, string>? worldName)
+    {
+        if (linkWorldId == 0) return "";
+        try { return worldName?.Invoke(linkWorldId) ?? ""; } catch { return ""; }
+    }
+
+    /// <summary>
+    /// Which world a typed "First Last" most likely means, from the worlds players of that name were seen on.
+    /// One world seen: that one. Two different worlds seen for the same name: "" (never pick between namesakes).
+    /// </summary>
+    public static string Remember(string? known, string seenWorld)
+    {
+        if (string.IsNullOrEmpty(seenWorld)) return known ?? "";
+        if (known == null) return seenWorld;                 // first time
+        if (known.Length == 0) return "";                    // already ambiguous: stays so
+        return string.Equals(known, seenWorld, StringComparison.OrdinalIgnoreCase) ? known : "";
+    }
+
     /// <summary>
     /// The home world to look for when acting on a line's sender (nearby match, party invite). A line with a world id
     /// is trusted whenever it arrived. A line without one (no player link, or saved before 0.1.8) means "the world I was

@@ -44,7 +44,7 @@ public sealed class ChatStore
     {
         public TabState(TabDefinition def) { Def = def; Matcher = new TabMatcher(def); }
         public readonly TabDefinition Def;
-        public readonly TabMatcher Matcher;
+        public TabMatcher Matcher; // rebuilt when a tell tab learns its partner's world
         public readonly List<ChatMessage> Feed = new();
         public int Unread;
         public long FirstUnread;
@@ -76,6 +76,7 @@ public sealed class ChatStore
     private string lastTellFrom = "";
     private long lastTellId;
     private int tellTabsRefused;
+    private int tellTabsCompleted;
     private readonly HashSet<string> refusedPartners = new(StringComparer.OrdinalIgnoreCase);
 
     public ChatStore(int capacity, IEnumerable<TabDefinition> tabs, bool autoTellTabs = true, int maxTellTabs = 8)
@@ -122,12 +123,25 @@ public sealed class ChatStore
                 if (!t.Matcher.Matches(message)) continue;
                 Route(t, message, ref quiet);
                 routed = true;
-                if (t.Def.TellPartner != null) routedToTellTab = true;
+                if (t.Def.TellPartner != null)
+                {
+                    routedToTellTab = true;
+                    // A tell tab saved as "First Last" (no world) learns the world from the first line that has one, so
+                    // a later tell from that tab goes to that person and never to a namesake on another world.
+                    if (t.Def.TellPartner.IndexOf('@') < 0 && message.SenderWorld.Length == 0 && message.SenderTellWorld.Length > 0)
+                    {
+                        t.Def.TellPartner = message.SenderTellTarget;
+                        t.Def.LastTellTarget = message.SenderTellTarget;
+                        t.Matcher = new TabMatcher(t.Def);
+                        created.Add(t.Def.Clone()); // the host copies the partner into the saved settings
+                        tellTabsCompleted++;
+                    }
+                }
             }
 
             if (AutoTellTabs && !routedToTellTab && Channels.IsTell(message.Channel) && message.SenderName.Length > 0)
             {
-                var partner = message.SenderDisplay;
+                var partner = message.SenderTellTarget; // with the home world whenever known, also your own world
                 if (!HasTellTabFor(partner))
                 {
                     if (CountTellTabs() < MaxTellTabs)
@@ -150,10 +164,10 @@ public sealed class ChatStore
 
             if (Channels.IsTell(message.Channel) && message.SenderName.Length > 0)
             {
-                NotePartner(TellTarget.Format(message.SenderName, message.SenderWorld), front: true);
+                NotePartner(message.SenderTellTarget, front: true);
                 if (message.Channel == ChatChannel.TellIncoming && !message.FromLocalPlayer)
                 {
-                    lastTellFrom = TellTarget.Format(message.SenderName, message.SenderWorld);
+                    lastTellFrom = message.SenderTellTarget;
                     lastTellId = message.Id;
                 }
             }
@@ -257,6 +271,8 @@ public sealed class ChatStore
 
     /// <summary>How many people sent a tell that got no tab because MaxTellTabs tell tabs already exist (each person counts once).</summary>
     public int TellTabsRefused { get { lock (gate) return tellTabsRefused; } }
+    /// <summary>How many tell tabs saved without a world learned their partner's world from a line (diag).</summary>
+    public int TellTabsCompleted { get { lock (gate) return tellTabsCompleted; } }
 
     private bool HasTellTabFor(string partner)
     {
@@ -374,7 +390,7 @@ public sealed class ChatStore
             {
                 var m = cand[k];
                 if (take[k] && Channels.IsTell(m.Channel) && m.SenderName.Length > 0)
-                    NotePartner(TellTarget.Format(m.SenderName, m.SenderWorld), front: false);
+                    NotePartner(m.SenderTellTarget, front: false);
             }
 
             foreach (var t in tabs)

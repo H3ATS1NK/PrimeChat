@@ -30,6 +30,7 @@ internal sealed class InputBar
     private string tellTarget = "";
     private SendChannel channel = SendChannel.Say;
     private string? tabId;
+    private string? tabPartner; // the shown tell tab's partner as last loaded
 
     private bool focusRequested;
     private bool moveCursorToEnd;
@@ -121,6 +122,7 @@ internal sealed class InputBar
     {
         if (tab.Id == tabId) return;
         tabId = tab.Id;
+        tabPartner = tab.TellPartner;
         if (tab.TellPartner != null)
         {
             channel = SendChannel.Tell;
@@ -129,6 +131,15 @@ internal sealed class InputBar
         }
         channel = tab.LastSendChannel;
         tellTarget = tab.LastTellTarget ?? "";
+    }
+
+    /// <summary>The shown tell tab learned its partner's world (a saved "First Last" became "First Last@World"): follow it,
+    /// so the box shows and sends that person and never a guess.</summary>
+    public void RefreshPartner(TabDefinition tab)
+    {
+        if (tab.Id != tabId || tab.TellPartner == null || tab.TellPartner == tabPartner) return;
+        tabPartner = tab.TellPartner;
+        if (channel == SendChannel.Tell) tellTarget = tab.TellPartner.Trim();
     }
 
     public void CycleChannel(int dir)
@@ -332,6 +343,19 @@ internal sealed class InputBar
         ImGui.SetNextItemWidth(ImGui.CalcTextSize("Firstname Lastname@World").X * 0.9f);
         if (ImGui.InputTextWithHint("##pc_tell", "First Last@World", ref tellTarget, 64, ImGuiInputTextFlags.EnterReturnsTrue))
         { focusRequested = true; moveCursorToEnd = true; }
+        // Shown = sent: a "First Last" without a world gets, visibly and before Enter, the world it would be sent to
+        // (the sender's home world when Prime Chat saw them, else the world you are on). Change it here if it is wrong.
+        if (!ImGui.IsItemActive() && tellTarget.Length > 0 && tellTarget.IndexOf('@') < 0)
+        {
+            // the shown tab's own partner wins over a guess from other lines (a namesake may have been seen)
+            var partner = tabPartner;
+            Func<string, string?> known = n => partner is { } p && p.IndexOf('@') > 0
+                && string.Equals(n.Trim(), p.Substring(0, p.IndexOf('@')).Trim(), StringComparison.OrdinalIgnoreCase)
+                ? p.Substring(p.IndexOf('@') + 1)
+                : ui.Host.KnownWorld(n);
+            var completed = TellTarget.WithWorld(tellTarget, known, ui.Host.LocalWorldName);
+            if (completed.IndexOf('@') > 0) tellTarget = completed;
+        }
         if (ImGui.IsItemDeactivatedAfterEdit()) RememberChannel();
         PrimeTheme.Tooltip("Who the tell goes to: First Last, or First Last@World for other worlds. Ctrl+R: reply to the last tell.");
         ImGui.SameLine(0, 2f * Theme.Scale);

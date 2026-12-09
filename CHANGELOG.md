@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.8.3
+
+- A tell can no longer go to someone with the same name on another world: every incoming line now remembers the
+  sender's home world (also for people on the world you are on), and replies, new tell tabs, the recent-partners list
+  and the tell-name box all use Name@World. Tell tabs saved without a world learn it from the next line from that
+  person; two people with the same name on different worlds get separate tabs.
+- "Reply in Tell" and "Send a tell" in the line menu use the same Name@World; a saved tell tab only learns its world from a line from your own world, and the tell box follows the tab's partner when it learns one.
+- Chat history keeps the sender's home world in an optional "H" field; older history files read as before.
+- Diagnostics: how many tell tabs learned their world (a count only).
+
 ## 0.1.8.2
 
 - Holding Enter can no longer send a line you had left in the box: only a fresh press of Enter sends (in the game

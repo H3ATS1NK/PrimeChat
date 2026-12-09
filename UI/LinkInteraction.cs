@@ -227,7 +227,7 @@ internal sealed class LinkInteraction
         var reply = SendChannels.FromIncoming(m.Channel);
         if (reply.HasValue)
         {
-            var target = Channels.IsTell(m.Channel) && m.SenderName.Length > 0 ? TellTarget.Format(m.SenderName, m.SenderWorld) : null;
+            var target = Channels.IsTell(m.Channel) && m.SenderName.Length > 0 ? m.SenderTellTarget : null;
             if (ImGui.MenuItem("Reply in " + SendChannels.Label(reply.Value)))
             {
                 ui.Input.SetChannel(reply.Value, target, focus: true);
@@ -239,7 +239,7 @@ internal sealed class LinkInteraction
             if (ImGui.MenuItem("Search this sender")) ui.Search.OpenWith(text: null, sender: m.SenderName);
             if (ImGui.MenuItem("Send " + m.SenderName + " a tell"))
             {
-                ui.Input.StartTell(TellTarget.Format(m.SenderName, m.SenderWorld));
+                ui.Input.StartTell(m.SenderTellTarget);
                 ImGui.CloseCurrentPopup();
             }
         }

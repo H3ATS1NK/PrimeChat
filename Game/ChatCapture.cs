@@ -72,6 +72,7 @@ internal sealed class ChatCapture : IDisposable
         string name = "";
         uint worldId = 0;
         string world = "";
+        string homeWorld = "";
         SeString? sender = null;
         try { sender = m.Sender; } catch (Exception ex) { BridgeLog.Warn(ex, "chat capture: sender"); }
         if (sender != null)
@@ -82,7 +83,7 @@ internal sealed class ChatCapture : IDisposable
             if (pp != null)
             {
                 name = CleanName(pp.PlayerName);
-                (worldId, world) = WorldFor(pp);
+                (worldId, world, homeWorld) = WorldFor(pp);
             }
             else
             {
@@ -119,6 +120,7 @@ internal sealed class ChatCapture : IDisposable
             SenderName = name,
             SenderWorldId = worldId,
             SenderWorld = world,
+            SenderHomeWorld = homeWorld,
             FromLocalPlayer = fromLocal,
             Segments = segments,
         };
@@ -173,7 +175,7 @@ internal sealed class ChatCapture : IDisposable
             }
             case PlayerPayload pp:
             {
-                var (wid, wname) = WorldFor(pp);
+                var (wid, wname, _) = WorldFor(pp);
                 builder.BeginLink(LinkInfo.ForPlayer(CleanName(pp.PlayerName), wid, wname));
                 break;
             }
@@ -206,14 +208,15 @@ internal sealed class ChatCapture : IDisposable
     }
 
     /// <summary>Home world id (always kept when known) and display world name (only when it differs from the local player's current world).</summary>
-    private (uint Id, string Name) WorldFor(PlayerPayload pp)
+    private (uint Id, string Name, string Home) WorldFor(PlayerPayload pp)
     {
         uint wid;
         try { wid = pp.World.RowId; } catch { wid = 0; }
         Remember(pp, wid);
         if (wid != 0) SendersWithWorld++; else SendersLinkNoWorld++;
         // kept with the line from now on (and in history): see SenderWorlds
-        return SenderWorlds.AtArrival(wid, host.LocalWorldId, WorldName);
+        var (id, shown) = SenderWorlds.AtArrival(wid, host.LocalWorldId, WorldName);
+        return (id, shown, SenderWorlds.HomeName(wid, WorldName)); // the home world name too: tells go to Name@HomeWorld
     }
 
     // diag only (counts): what the game gave us about each named sender when the line arrived
@@ -233,11 +236,12 @@ internal sealed class ChatCapture : IDisposable
         var w = WorldName(wid);
         if (w.Length == 0) return;
         if (knownWorlds.Count > 2000) knownWorlds.Clear();
-        knownWorlds[name] = w;
+        // two different worlds seen for one name = namesakes: remembered as "" so no world is picked for a typed tell
+        knownWorlds.AddOrUpdate(name, w, (_, known) => SenderWorlds.Remember(known, w));
     }
 
     internal string? KnownWorld(string playerName) =>
-        knownWorlds.TryGetValue((playerName ?? "").Trim(), out var w) ? w : null;
+        knownWorlds.TryGetValue((playerName ?? "").Trim(), out var w) && w.Length > 0 ? w : null;
 
     internal string WorldName(uint wid)
     {

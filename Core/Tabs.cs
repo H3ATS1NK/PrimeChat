@@ -163,8 +163,8 @@ public sealed class TabMatcher
             {
                 if (!Channels.IsTell(m.Channel)) return false;
                 if (!string.Equals(m.SenderName, partnerName, StringComparison.OrdinalIgnoreCase)) return false;
-                if (partnerWorld.Length > 0 && m.SenderWorld.Length > 0
-                    && !string.Equals(m.SenderWorld, partnerWorld, StringComparison.OrdinalIgnoreCase)) return false;
+                if (partnerWorld.Length > 0 && m.SenderTellWorld.Length > 0
+                    && !string.Equals(m.SenderTellWorld, partnerWorld, StringComparison.OrdinalIgnoreCase)) return false;
             }
             foreach (var r in excludes)
                 if (RuleMatches(r, m)) return false;

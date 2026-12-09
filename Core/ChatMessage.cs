@@ -30,6 +30,18 @@ public sealed class ChatMessage
     /// <summary>Sender home world row id (World sheet), 0 if same world as the player or unknown.</summary>
     public uint SenderWorldId { get; init; }
 
+    /// <summary>
+    /// 2026-12-09: the sender's home world name whenever the game gave one, also when it is the world you are on (SenderWorld
+    /// is "" then). Used for tell targets, so a tell always goes to Name@HomeWorld, wherever you are when you answer.
+    /// </summary>
+    public string SenderHomeWorld { get; init; } = "";
+
+    /// <summary>The world to address this sender on: the home world when known, else the shown world, else "".</summary>
+    public string SenderTellWorld => SenderHomeWorld.Length > 0 ? SenderHomeWorld : SenderWorld;
+
+    /// <summary>"Name@HomeWorld" when the home world is known, else what SenderDisplay shows. "" for system lines.</summary>
+    public string SenderTellTarget => SenderName.Length > 0 && SenderTellWorld.Length > 0 ? SenderName + "@" + SenderTellWorld : SenderName;
+
     /// <summary>Sender world name ("Lamia"), "" if unknown/same world.</summary>
     public string SenderWorld { get; init; } = "";
 

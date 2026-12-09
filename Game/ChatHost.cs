@@ -761,7 +761,17 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             if (!Store.TryTakeCreatedTabs(createdTabs) || createdTabs.Count == 0) return;
             var s = Settings;
             foreach (var t in createdTabs)
-                if (!s.Tabs.Exists(x => x.Id == t.Id)) s.Tabs.Add(t);
+            {
+                var have = s.Tabs.Find(x => x.Id == t.Id);
+                if (have == null) s.Tabs.Add(t);
+                else if (have.TellPartner != null && t.TellPartner != null && have.TellPartner != t.TellPartner
+                         && TellTarget.SamePerson(have.TellPartner, t.TellPartner))
+                {
+                    // a tell tab saved without a world learned its partner's world: keep that in the saved settings
+                    have.TellPartner = t.TellPartner;
+                    have.LastTellTarget = t.LastTellTarget;
+                }
+            }
         }
         RequestSave();
     }

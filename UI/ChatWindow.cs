@@ -392,6 +392,7 @@ internal sealed class ChatWindow : Window
                 feed.BeginVisit(tab.Id, store.FirstUnreadId(tab.Id));
                 ui.Input.LoadTab(tab);
             }
+            else ui.Input.RefreshPartner(tab);
             if (!storeActiveSet || store.ActiveTabId != tab.Id)
             {
                 store.SetActiveTab(tab.Id);

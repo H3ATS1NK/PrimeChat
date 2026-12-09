@@ -117,7 +117,7 @@ internal sealed class LineLayout
             }
             if (m.SenderName.Length > 0)
             {
-                var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderWorld);
+                var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld); // the name menu addresses them on their home world
                 var senderFont = style.BoldSenders ? FontRole.Bold : FontRole.Regular;
                 if (m.Channel == ChatChannel.TellOutgoing)
                 {

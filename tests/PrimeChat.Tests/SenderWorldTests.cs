@@ -43,7 +43,7 @@ public sealed class SenderWorldTests : IDisposable
     public void Source_CaptureStoresTheWorldThroughAtArrival_AndNeverDropsYourOwnWorld()
     {
         var capture = Source("Game", "ChatCapture.cs");
-        Assert.Contains("return SenderWorlds.AtArrival(wid, host.LocalWorldId, WorldName);", capture);
+        Assert.Contains("SenderWorlds.AtArrival(wid, host.LocalWorldId, WorldName);", capture);
         // the old rule that threw the id away for senders from the world you are on
         Assert.DoesNotContain("wid == host.LocalWorldId) return (0, \"\")", capture);
     }
