@@ -16,7 +16,7 @@ using System.Threading;
 
 namespace PrimeShared;
 
-/// <summary>One recorded stall (a gap between two framework updates over the threshold).</summary>
+/// <summary>One recorded stall (a gap between two framework updates over the threshold and well over the usual gap).</summary>
 internal readonly struct StallRecord
 {
     public readonly DateTime At;
@@ -60,6 +60,10 @@ internal sealed class StallMonitor : IDisposable
     public const int KeepLast = 20;
     /// <summary>A gap is a stall only when it is this many times the usual gap (and over the threshold).</summary>
     public const double BaselineFactor = 2.0;
+    /// <summary>This many similar high gaps in a row (within 25% of each other) become the new usual gap.</summary>
+    public const int SettleGaps = 10;
+    private int runCount;
+    private double runSum;
 
     private readonly double thresholdMs;
     private readonly long minLogGapTicks;
@@ -78,7 +82,7 @@ internal sealed class StallMonitor : IDisposable
     private readonly AssemblyLoadEventHandler loadHandler;
     private bool disposed;
 
-    /// <summary>Gaps over the threshold seen since creation (all of them, also the ones not logged).</summary>
+    /// <summary>Gaps over the threshold AND well over the usual gap, since creation (all of them, also the ones not logged).</summary>
     public int Stalls { get; private set; }
     /// <summary>Gaps over the threshold that were normal for the current frame rate (not counted as stalls).</summary>
     public int SlowFrameRateGaps { get; private set; }
@@ -125,7 +129,15 @@ internal sealed class StallMonitor : IDisposable
             if (baseline > 0 && gapMs > thresholdMs && gapMs > baseline * BaselineFactor) Record(now, gapMs, baseline, pause - lastGcPause, g0 - lastG0, g1 - lastG1, g2 - lastG2, asm - lastAssemblies);
             else if (baseline > 0 && gapMs > thresholdMs) SlowFrameRateGaps++;
             if (baseline == 0) BaselineMs = gapMs;
-            else if (gapMs < baseline * BaselineFactor) BaselineMs = baseline * 0.95 + gapMs * 0.05;
+            else if (gapMs < baseline * BaselineFactor) { BaselineMs = baseline * 0.95 + gapMs * 0.05; runCount = 0; }
+            else
+            {
+                // a frame rate that dropped and stays down (60 to 17 fps, a loading screen): after SettleGaps similar gaps in a row
+                // that is the new usual gap, not a series of stalls
+                if (runCount > 0 && Math.Abs(gapMs - runSum / runCount) > 0.25 * (runSum / runCount)) { runCount = 0; runSum = 0; }
+                runCount++; runSum += gapMs;
+                if (runCount >= SettleGaps) { BaselineMs = runSum / runCount; runCount = 0; runSum = 0; }
+            }
         }
         lastTickTs = now;
         lastGcPause = pause;
