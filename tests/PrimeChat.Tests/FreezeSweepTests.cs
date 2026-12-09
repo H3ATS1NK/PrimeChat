@@ -151,7 +151,7 @@ public class StallMonitorWiringTests
         var i = host.IndexOf("private void OnUpdate(IFramework fw)", StringComparison.Ordinal);
         Assert.True(host.IndexOf("Stalls?.Tick()", i, StringComparison.Ordinal) - i < 80);
         var m = Src("Shared/StallMonitor.cs");
-        foreach (var banned in new[] { "System.Diagnostics.Process", "Process.Start", "GetAssemblies", "Dalamud", "HttpClient", "Socket", "File." })
+        foreach (var banned in new[] { "System.Diagnostics.Process", "Process.Start", "Process.Get", "GC.Collect(", "GetTotalMemory(true", "GC.WaitForPendingFinalizers", "GetAssemblies", "Dalamud", "HttpClient", "Socket", "File." })
             Assert.DoesNotContain(banned, m);
         Assert.Contains("GC.GetTotalPauseDuration", m);
     }
