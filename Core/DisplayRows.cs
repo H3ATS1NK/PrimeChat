@@ -58,7 +58,7 @@ public static class SpamClassifier
                 {
                     var text = m.PlainText ?? "";
                     foreach (var k in lootKeywords)
-                        if (!string.IsNullOrEmpty(k) && text.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (!string.IsNullOrWhiteSpace(k) && text.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0)
                             return SpamCategory.Loot;
                 }
                 return SpamCategory.None;

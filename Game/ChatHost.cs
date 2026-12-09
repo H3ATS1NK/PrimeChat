@@ -26,6 +26,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private readonly ItemInfoService items = new();
     private readonly LinkActions links;
     private readonly NativeChatHider hider = new();
+    private readonly HudScooter scooter = new();
     private readonly FontService fonts;
     private readonly ColourService colours = new();
     private readonly InputFocus focus = new();
@@ -42,8 +43,13 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private DesktopWindowHost? desktop;
     /// <summary>The desktop window (an OS window inside the plugin). Framework thread.</summary>
     internal DesktopWindowHost Desktop => desktop ??= new DesktopWindowHost(Store);
+    internal DesktopWindowHost? DesktopIfCreated => desktop;
     public bool DesktopWindowOpen => desktop?.IsOpen == true;
-    public void ToggleDesktopWindow(string? tabId) => Desktop.Toggle(tabId);
+    public void ToggleDesktopWindow(string? tabId)
+    {
+        Desktop.SyncFromHost(this);
+        Desktop.Toggle(tabId);
+    }
 
     // ================= IChatHost: companion window =================
 
@@ -77,7 +83,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private const long SoundGapMs = 1500;
     private long lastSoundAt = long.MinValue / 2;
     private MentionMatcher mentions = MentionMatcher.None;
-    private string mentionsFor = "\0";
+    private string mentionsLocalName = "";
+    private bool mentionsFirst;
+    private bool mentionsLast;
+    private int mentionsRevision = -1;
+    private int settingsRevision;
+    internal int SettingsRevision => settingsRevision;
     private long saveDueAt; // 0 = nothing pending; saved on the framework thread so the UI never edits mid-serialise
     private readonly List<TabDefinition> createdTabs = new();
 
@@ -120,6 +131,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         Svc.ClientState.Login += OnLogin;
         Svc.ClientState.Logout += OnLogout;
         hider.Start();
+        scooter.Start();
         colours.Start();
         offers.Start();
         capture.Start();
@@ -155,9 +167,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     public bool HistoryPaused { get; set; }
 
-    /// <summary>Capture (framework thread), after the line was stored: the optional tell / mention sound.</summary>
+    /// <summary>Capture (framework thread), after the line was stored: merge any auto tell tab, notify companion, play sound.</summary>
     internal void OnCaptured(ChatMessage msg)
     {
+        try { DrainCreatedTabs(); } catch (Exception ex) { BridgeLog.Warn(ex, "capture: tell tabs"); }
         try { companion.OnCaptured(msg); } catch (Exception ex) { BridgeLog.Warn(ex, "companion: line"); }
         try
         {
@@ -178,10 +191,15 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private MentionMatcher Mentions()
     {
         var s = Settings;
-        var key = localName + "\u0001" + s.HighlightMyName + s.HighlightLastName + "\u0001" + string.Join("\u0001", s.HighlightKeywords ?? new List<string>());
-        if (key != mentionsFor)
+        if (!string.Equals(localName, mentionsLocalName, StringComparison.Ordinal)
+            || s.HighlightMyName != mentionsFirst
+            || s.HighlightLastName != mentionsLast
+            || settingsRevision != mentionsRevision)
         {
-            mentionsFor = key;
+            mentionsLocalName = localName;
+            mentionsFirst = s.HighlightMyName;
+            mentionsLast = s.HighlightLastName;
+            mentionsRevision = settingsRevision;
             mentions = MentionMatcher.For(localName, s.HighlightMyName, s.HighlightLastName, s.HighlightKeywords);
         }
         return mentions;
@@ -200,6 +218,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     {
         try
         {
+            DrainCreatedTabs();
+            settingsRevision++;
             var s = Settings;
             if (tabsChanged) Store.SetTabs(s.Tabs);
             Store.SetSpamRules(s.Spam, s.LootKeywords);
@@ -306,7 +326,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     // at most every 250 ms, and the menu shows the last answer (one frame late at most).
     private sealed record NearbyAsk(string Key, string Name, uint WorldId, DateTimeOffset SeenAt);
     private volatile NearbyAsk? nearbyAsk;
-    private volatile string nearbyYesKey = "";
+    private volatile string nearbyFriendKey = "";
+    private volatile string nearbyBlacklistKey = "";
     private long nearbyAskedAt; // the menu asked last (ms); an ask older than 1 s is dropped (menu closed)
     private string nearbyDoneKey = "";
     private long nearbyDoneAt;
@@ -316,12 +337,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public int LastScanNameWorldMatches { get; private set; }
     public int NearbyByNameOnly { get; private set; }
 
-    public bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt)
+    public bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt, bool blacklist = false)
     {
         var key = name + "|" + worldId + "|" + seenAt.UtcTicks;
         if (nearbyAsk?.Key != key) nearbyAsk = new NearbyAsk(key, name, worldId, seenAt);
         System.Threading.Interlocked.Exchange(ref nearbyAskedAt, Environment.TickCount64);
-        return nearbyYesKey == key;
+        return (blacklist ? nearbyBlacklistKey : nearbyFriendKey) == key;
     }
 
     /// <summary>Framework thread, each tick: answers the menu's question.</summary>
@@ -330,7 +351,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         var ask = nearbyAsk;
         if (ask == null) return;
         var now = Environment.TickCount64;
-        if (now - System.Threading.Interlocked.Read(ref nearbyAskedAt) > 1000) { nearbyAsk = null; nearbyYesKey = ""; nearbyDoneKey = ""; return; }
+        if (now - System.Threading.Interlocked.Read(ref nearbyAskedAt) > 1000) { nearbyAsk = null; nearbyFriendKey = ""; nearbyBlacklistKey = ""; nearbyDoneKey = ""; return; }
         if (ask.Key == nearbyDoneKey && now - nearbyDoneAt < 250) return;
         var nearby = FindNearbyPlayer(ask.Name, ask.WorldId, ask.SeenAt, true, out var why, out var byNameOnly) != null;
         if (ask.Key != nearbyDoneKey) // once per menu opened on a player: why it is available or greyed out
@@ -344,7 +365,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         }
         nearbyDoneKey = ask.Key;
         nearbyDoneAt = now;
-        nearbyYesKey = nearby ? ask.Key : "";
+        nearbyFriendKey = nearby ? ask.Key : "";
+        nearbyBlacklistKey = nearby && !byNameOnly ? ask.Key : "";
     }
 
     /// <summary>Framework thread only. Exactly one nearby player with this full name and home world. A line without a
@@ -398,6 +420,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         ListClicks++;
         Svc.Framework.RunOnFrameworkThread(() =>
         {
+            if (disposed) return;
             try
             {
                 var why = AddPlayerToListNow(name, worldId, seenAt, blacklist);
@@ -469,6 +492,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         // the game's own invite (InfoProxyPartyInvite, by name and home world), on the game thread
         Svc.Framework.RunOnFrameworkThread(() =>
         {
+            if (disposed) return;
             try
             {
                 var p = FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyPartyInvite.Instance();
@@ -558,6 +582,13 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             }
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "update: native chat"); }
+        try
+        {
+            var chatRect = ui?.InGameHudRect;
+            var wantScoot = hider.Hiding && s.ScootHudUnderChat && !lastHidesUi && chatRect is { IsValid: true };
+            scooter.Update(wantScoot, chatRect);
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "update: hud scoot"); }
         try { CheckChatOnScreen(ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: chat on screen"); }
         prof.Mark(2);
 
@@ -575,16 +606,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try { focus.UpdatePad(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: controller"); }
         prof.Mark(4);
 
-        try
-        {
-            createdTabs.Clear();
-            if (Store.TryTakeCreatedTabs(createdTabs) && createdTabs.Count > 0)
-            {
-                foreach (var t in createdTabs)
-                    if (!s.Tabs.Exists(x => x.Id == t.Id)) s.Tabs.Add(t);
-                RequestSave();
-            }
-        }
+        try { DrainCreatedTabs(); }
         catch (Exception ex) { BridgeLog.Warn(ex, "update: tell tabs"); }
         prof.Mark(5);
 
@@ -630,6 +652,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     // ================= diag (states and counts only; see HideDiag) =================
 
     internal NativeChatHider Hider => hider;
+    internal HudScooter Scooter => scooter;
     internal InputFocus Focus => focus;
     internal int ConfigVersion => config.Version;
     internal bool MigratedThisLoad => config.MigratedThisLoad;
@@ -707,6 +730,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             focus.PadOff();
             focus.OnLogout();
             hider.RestoreAll("logout");
+            scooter.RestoreAll();
             sender.Clear();
             colours.MarkDirty();
             RefreshIdentity();
@@ -714,7 +738,19 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         catch (Exception ex) { BridgeLog.Warn(ex, "logout"); }
     }
 
+    private void DrainCreatedTabs()
+    {
+        createdTabs.Clear();
+        if (!Store.TryTakeCreatedTabs(createdTabs) || createdTabs.Count == 0) return;
+        var s = Settings;
+        foreach (var t in createdTabs)
+            if (!s.Tabs.Exists(x => x.Id == t.Id)) s.Tabs.Add(t);
+        RequestSave();
+    }
+
     // ================= saving =================
+
+    internal void SaveDesktopState() => RequestSave();
 
     private void RequestSave()
     {
@@ -755,6 +791,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         {
             try { focus.PadOff(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose controller mode"); }
             // stop re-hiding, unregister the listeners, then restore (in that order)
+            try { scooter.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose hud scoot"); }
             try { hider.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose native chat restore"); }
             try { diag.Write(this, final: true); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose diag"); }
             focus.DisposeTellHook(); // on the game thread: no "Send Tell" can be running in the hook right now

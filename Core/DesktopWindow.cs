@@ -96,23 +96,186 @@ public sealed class DesktopSendQueue
     }
 }
 
+/// <summary>Formatting options for <see cref="DesktopRtf.BuildFeed"/>.</summary>
+public sealed class DesktopFeedStyle
+{
+    public float FontPt { get; init; } = 10f;
+    public bool ShowTags { get; init; } = true;
+    public bool ShowTimestamps { get; init; } = true;
+    public bool Use24HourClock { get; init; } = true;
+    public bool ShowSeconds { get; init; }
+    public IReadOnlyDictionary<ChatChannel, uint>? ColourOverrides { get; init; }
+}
+
 /// <summary>The desktop window's feed as RTF (fast to put into a RichTextBox in one go): time, tag, sender, text.</summary>
 public static class DesktopRtf
 {
     // colour table: 1 time (grey), 2 sender (gold), 3 text (light), 4 tag (muted), 5 own lines / tells (accent)
     private const string Header = @"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}{\colortbl;\red150\green142\blue128;\red230\green196\blue120;\red236\green232\blue224;\red170\green160\blue140;\red240\green150\blue190;}\f0";
+    // extended colour table for BuildFeed: 1 time, 2 sender, 3 fallback text, 4 tag/muted, 5 day divider, 6 unread marker; 7+ dynamic per-channel / segment colours
+    private const string FeedHeaderPrefix = @"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}{\colortbl;\red150\green142\blue128;\red230\green196\blue120;\red236\green232\blue224;\red170\green160\blue140;\red210\green180\blue120;\red230\green175\blue90;";
+
+    /// <summary>
+    /// Renders <paramref name="rows"/> (built by <see cref="RowBuilder"/>) as RTF with per-channel colours, segment colours,
+    /// italics, spam folding/hiding, day dividers, continuation indentation, and timestamp preferences.
+    /// </summary>
+    public static string BuildFeed(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, int fromRow, DesktopFeedStyle? style = null)
+    {
+        style ??= new DesktopFeedStyle();
+        var start = Math.Max(0, fromRow);
+        var count = Math.Max(0, rows.Count - start);
+        var halfPt = (int)Math.Round(Math.Clamp(style.FontPt, 6f, 48f) * 2f);
+        var timeFmt = style.Use24HourClock
+            ? (style.ShowSeconds ? "HH:mm:ss" : "HH:mm")
+            : (style.ShowSeconds ? "h:mm:ss tt" : "h:mm tt");
+
+        var palette = new Dictionary<uint, int>();
+        var dynamicColors = new List<uint>();
+        int ColorId(uint rgba)
+        {
+            var rgb = rgba & 0xFFFFFF00u;
+            if (palette.TryGetValue(rgb, out var id)) return id;
+            id = 7 + dynamicColors.Count;
+            dynamicColors.Add(rgb);
+            palette[rgb] = id;
+            return id;
+        }
+        uint ChannelColor(ChatChannel ch) =>
+            style.ColourOverrides != null && style.ColourOverrides.TryGetValue(ch, out var ov) && ov != 0
+                ? ov
+                : Channels.DefaultColor(ch);
+
+        var body = new StringBuilder(64 + count * 96);
+        for (var r = start; r < rows.Count; r++)
+        {
+            var row = rows[r];
+            switch (row.Kind)
+            {
+                case RowKind.DayDivider:
+                    body.Append(@"\li0\cf5 --- ")
+                        .Append(Escape(row.Day.ToString("dddd, d MMMM yyyy", CultureInfo.CurrentCulture)))
+                        .Append(@" ---\par ");
+                    break;
+
+                case RowKind.UnreadMarker:
+                    body.Append(@"\li0\cf6 --- New messages ---\par ");
+                    break;
+
+                case RowKind.FoldSummary:
+                    body.Append(@"\li0\cf4 [")
+                        .Append(row.Count.ToString(CultureInfo.InvariantCulture))
+                        .Append(' ')
+                        .Append(Escape(SpamClassifier.Describe(row.Category, row.Count)))
+                        .Append(@"]\par ");
+                    break;
+
+                case RowKind.Message:
+                {
+                    if ((uint)row.Index >= (uint)messages.Count) break;
+                    var m = messages[row.Index];
+                    if (m == null) break;
+                    if (row.ShowHeader)
+                    {
+                        body.Append(@"\li0");
+                        if (style.ShowTimestamps)
+                            body.Append(@"\cf1 ").Append(Escape(m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture))).Append(' ');
+                        if (style.ShowTags)
+                            body.Append(@"\cf4 [").Append(Escape(Channels.ShortTag(m.Channel))).Append("] ");
+                        if (m.SenderName.Length > 0)
+                        {
+                            var who = Escape(m.SenderDisplay);
+                            if (m.Channel == ChatChannel.TellOutgoing)
+                                body.Append(@"\cf2 >> ").Append(who).Append(": ");
+                            else if (m.Channel is ChatChannel.TellIncoming or ChatChannel.GmTell)
+                                body.Append(@"\cf2 ").Append(who).Append(" >> ");
+                            else if (m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote)
+                                body.Append(@"\cf2 ").Append(who).Append(' ');
+                            else
+                                body.Append(@"\cf2 ").Append(who).Append(": ");
+                        }
+                    }
+                    else
+                    {
+                        body.Append(@"\li360");
+                    }
+
+                    var chColId = ColorId(ChannelColor(m.Channel));
+                    if (m.Segments.Count == 0)
+                    {
+                        body.Append(@"\cf").Append(chColId.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(Escape(m.PlainText));
+                    }
+                    else
+                    {
+                        var italic = false;
+                        var lastColId = -1;
+                        foreach (var seg in m.Segments)
+                        {
+                            if (string.IsNullOrEmpty(seg.Text)) continue;
+                            var segColId = seg.Color.HasValue && (seg.Color.Value & 0xFFu) > 0 ? ColorId(seg.Color.Value) : chColId;
+                            var wroteCol = segColId != lastColId;
+                            if (wroteCol)
+                            {
+                                body.Append(@"\cf").Append(segColId.ToString(CultureInfo.InvariantCulture));
+                                lastColId = segColId;
+                            }
+                            if (seg.Italic != italic)
+                            {
+                                body.Append(seg.Italic ? @"\i " : @"\i0 ");
+                                italic = seg.Italic;
+                            }
+                            else if (wroteCol)
+                            {
+                                body.Append(' ');
+                            }
+                            body.Append(Escape(seg.Text));
+                        }
+                        if (italic) body.Append(@"\i0");
+                    }
+                    body.Append(@"\par ");
+                    break;
+                }
+            }
+        }
+
+        var result = new StringBuilder(FeedHeaderPrefix.Length + dynamicColors.Count * 22 + body.Length + 32);
+        result.Append(FeedHeaderPrefix);
+        foreach (var rgb in dynamicColors)
+        {
+            result.Append(@"\red").Append(((rgb >> 24) & 0xFFu).ToString(CultureInfo.InvariantCulture))
+                  .Append(@"\green").Append(((rgb >> 16) & 0xFFu).ToString(CultureInfo.InvariantCulture))
+                  .Append(@"\blue").Append(((rgb >> 8) & 0xFFu).ToString(CultureInfo.InvariantCulture))
+                  .Append(';');
+        }
+        result.Append(@"}\f0\fs").Append(halfPt.ToString(CultureInfo.InvariantCulture)).Append(' ')
+              .Append(body)
+              .Append('}');
+        return result.ToString();
+    }
 
     public static string Build(IReadOnlyList<ChatMessage> lines, int from, float fontPt, bool showTags)
     {
-        var sb = new StringBuilder(64 + (lines.Count - from) * 80);
+        var start = Math.Max(0, from);
+        var count = Math.Max(0, lines.Count - start);
+        var sb = new StringBuilder(64 + count * 80);
         sb.Append(Header).Append(@"\fs").Append(((int)Math.Round(fontPt * 2)).ToString(CultureInfo.InvariantCulture)).Append(' ');
-        for (var i = Math.Max(0, from); i < lines.Count; i++)
+        for (var i = start; i < lines.Count; i++)
         {
             var m = lines[i];
-            var tell = m.Channel is ChatChannel.TellIncoming or ChatChannel.TellOutgoing;
+            var tell = Channels.IsTell(m.Channel);
             sb.Append(@"\cf1 ").Append(Escape(m.Time.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture))).Append(' ');
             if (showTags) sb.Append(@"\cf4 [").Append(Escape(Channels.ShortTag(m.Channel))).Append("] ");
-            if (m.SenderName.Length > 0) sb.Append(@"\cf2 ").Append(Escape(m.SenderName)).Append(": ");
+            if (m.SenderName.Length > 0)
+            {
+                var who = Escape(m.SenderDisplay);
+                if (m.Channel == ChatChannel.TellOutgoing)
+                    sb.Append(@"\cf2 >> ").Append(who).Append(": ");
+                else if (m.Channel is ChatChannel.TellIncoming or ChatChannel.GmTell)
+                    sb.Append(@"\cf2 ").Append(who).Append(" >> ");
+                else if (m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote)
+                    sb.Append(@"\cf2 ").Append(who).Append(' ');
+                else
+                    sb.Append(@"\cf2 ").Append(who).Append(": ");
+            }
             sb.Append(tell ? @"\cf5 " : @"\cf3 ").Append(Escape(m.PlainText)).Append(@"\par ");
         }
         return sb.Append('}').ToString();

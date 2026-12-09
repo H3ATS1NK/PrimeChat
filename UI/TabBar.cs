@@ -41,6 +41,7 @@ internal sealed class TabBar
     private bool renameFocus;
     private bool confirmRemove;
     private float padFontSize = -1;
+    private float padFrameX = -1;
     private string badgePad = "";
 
     public TabBar(ChatUi ui) => this.ui = ui;
@@ -184,7 +185,12 @@ internal sealed class TabBar
             if (IconTab(FontAwesomeIcon.Gamepad, "##pc_tpad", flags)) ui.Pad.Toggle();
             Tip(ui.Host.Pad.PadMode ? "Leave controller mode" : "Controller mode (optional; /pchat pad)");
             if (IconTab(settings.PoppedOut ? FontAwesomeIcon.CompressAlt : FontAwesomeIcon.ExternalLinkAlt, "##pc_tpop", flags)) ui.Main.TogglePopOut();
-            Tip(settings.PoppedOut ? "Pop in: back into the game window" : "Pop out: own window, can go to another monitor");
+            var blocked = ui.Main.Blocked;
+            Tip(settings.PoppedOut
+                ? "Pop in: back into the game window"
+                : blocked != PopOutBlock.None
+                    ? "Pop out: " + ChatWindow.BlockedHint(blocked) + " Click for details."
+                    : "Pop out: own window, can go to another monitor");
             if (IconTab(FontAwesomeIcon.Cog, "##pc_tcog", flags)) ui.OpenSettings();
             Tip("Settings");
         }
@@ -209,8 +215,10 @@ internal sealed class TabBar
     private void UpdateBadgePad()
     {
         var fs = ImGui.GetFontSize();
-        if (Math.Abs(fs - padFontSize) < 0.01f) return;
+        var fx = ImGui.GetStyle().FramePadding.X;
+        if (Math.Abs(fs - padFontSize) < 0.01f && Math.Abs(fx - padFrameX) < 0.01f) return;
         padFontSize = fs;
+        padFrameX = fx;
         var space = Math.Max(1f, ImGui.CalcTextSize(" ").X);
         var need = BadgeWidth("99+") + 4f * Theme.Scale;
         badgePad = new string(' ', Math.Clamp((int)MathF.Ceiling(need / space), 2, 24));
@@ -276,7 +284,10 @@ internal sealed class TabBar
             w += ImGui.CalcTextSize(FontAwesomeIcon.Filter.ToIconString()).X + pad + gap;
             if (settings.HideTitleBar)
                 foreach (var icon in TitleIcons)
-                    w += ImGui.CalcTextSize(icon.ToIconString()).X + pad + gap;
+                {
+                    var actual = icon == FontAwesomeIcon.ExternalLinkAlt && settings.PoppedOut ? FontAwesomeIcon.CompressAlt : icon;
+                    w += ImGui.CalcTextSize(actual.ToIconString()).X + pad + gap;
+                }
         }
         finally { ImGui.PopFont(); }
         return w;
@@ -307,7 +318,7 @@ internal sealed class TabBar
         if (!ImGui.BeginPopup(MorePopup)) return;
         try
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || hiddenTabs.Count == 0) { ImGui.CloseCurrentPopup(); return; }
+            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed || hiddenTabs.Count == 0) { ImGui.CloseCurrentPopup(); return; }
             ImGui.TextColored(PrimeColors.Gold, "More tabs");
             ImGui.Separator();
             var store = ui.Host.Store;
@@ -415,7 +426,7 @@ internal sealed class TabBar
         {
             var tabs = ui.Host.Settings.Tabs;
             var idx = ChatUi.IndexOfTab(tabs, ctxTabId);
-            if (idx < 0 || ImGui.IsKeyPressed(ImGuiKey.Escape)) { ImGui.CloseCurrentPopup(); return; }
+            if (idx < 0 || ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
             var tab = tabs[idx];
 
             ImGui.TextColored(PrimeColors.Gold, tab.Name);
@@ -428,12 +439,13 @@ internal sealed class TabBar
 
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
             if (renameFocus) { ImGui.SetKeyboardFocusHere(); renameFocus = false; }
-            if (ImGui.InputTextWithHint("##rename", "Tab name", ref renameBuf, 40, ImGuiInputTextFlags.EnterReturnsTrue)
-                || ImGui.IsItemDeactivatedAfterEdit())
+            var renameEnter = ImGui.InputTextWithHint("##rename", "Tab name", ref renameBuf, 40, ImGuiInputTextFlags.EnterReturnsTrue);
+            if (renameEnter || ImGui.IsItemDeactivatedAfterEdit())
             {
                 var n = renameBuf.Trim();
                 if (n.Length > 0 && n != tab.Name) { tab.Name = n; ui.Changed(true); }
             }
+            if (renameEnter) ImGui.CloseCurrentPopup();
             ImGui.SameLine();
             ImGui.TextColored(Theme.Muted, "rename");
 
@@ -485,7 +497,7 @@ internal sealed class TabBar
         if (!ImGui.BeginPopup(AddPopup)) return;
         try
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape)) { ImGui.CloseCurrentPopup(); return; }
+            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
             ImGui.TextColored(PrimeColors.Gold, "Add a tab (one click)");
             ImGui.Separator();
             foreach (var (key, name) in TabPresets.All)

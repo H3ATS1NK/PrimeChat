@@ -184,6 +184,38 @@ public class DesktopWindowTests
         Assert.Contains(@"\fs22", rtf);
     }
 
+    [Fact]
+    public void Rtf_FormatsTellsEmotesAndOutOfRangeFrom()
+    {
+        var empty = DesktopRtf.Build(Array.Empty<ChatMessage>(), 10, 11f, showTags: false);
+        Assert.StartsWith(@"{\rtf1", empty);
+        Assert.EndsWith("}", empty);
+
+        var lines = new List<ChatMessage>
+        {
+            new() { Channel = ChatChannel.TellOutgoing, SenderName = "Ann Lee", SenderWorld = "Phoenix", Time = DateTimeOffset.UnixEpoch, Segments = new[] { Segment.Plain("hi") } },
+            new() { Channel = ChatChannel.TellIncoming, SenderName = "Ann Lee", SenderWorld = "Phoenix", Time = DateTimeOffset.UnixEpoch, Segments = new[] { Segment.Plain("hey") } },
+            new() { Channel = ChatChannel.GmTell, SenderName = "GM Bob", Time = DateTimeOffset.UnixEpoch, Segments = new[] { Segment.Plain("hello") } },
+            new() { Channel = ChatChannel.CustomEmote, SenderName = "Ann Lee", Time = DateTimeOffset.UnixEpoch, Segments = new[] { Segment.Plain("waves.") } },
+        };
+        var rtf = DesktopRtf.Build(lines, 0, 11f, showTags: false);
+        Assert.Contains(@"\cf2 >> Ann Lee@Phoenix: \cf5 hi\par", rtf);
+        Assert.Contains(@"\cf2 Ann Lee@Phoenix >> \cf5 hey\par", rtf);
+        Assert.Contains(@"\cf2 GM Bob >> \cf5 hello\par", rtf);
+        Assert.Contains(@"\cf2 Ann Lee \cf3 waves.\par", rtf);
+    }
+
+    [Fact]
+    public void Source_DiagNeverLogsExceptionMessages_AndReadsDesktopLazily()
+    {
+        var host = File.ReadAllText(Path.Combine(Root(), "Game", "DesktopWindowHost.cs"));
+        Assert.DoesNotContain("ex.Message", host);
+        Assert.DoesNotContain("e.Exception.Message", host);
+        var diag = File.ReadAllText(Path.Combine(Root(), "Game", "HideDiag.cs"));
+        Assert.Contains("h.DesktopIfCreated", diag);
+        Assert.DoesNotContain("var dw = h.Desktop;", diag);
+    }
+
     private static string Root()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -266,7 +298,7 @@ public class DesktopWindowTests
         foreach (Match m in calls)
         {
             var before = ui.Substring(Math.Max(0, m.Index - 160), Math.Min(160, m.Index));
-            Assert.Matches(new Regex(@"if \(ImGui\.MenuItem\(""Add to (Friend List|Blacklist)"", """", false, nearby\)\)\s*\{\s*var why = ui\.Host$"), before);
+            Assert.Matches(new Regex(@"if \(ImGui\.MenuItem\(""Add to (Friend List|Blacklist)"", """", false, nearby(Blacklist)?\)\)\s*\{\s*var why = ui\.Host$"), before);
         }
         var host = File.ReadAllText(Path.Combine(Root(), "Game", "ChatHost.cs"));
         // only the game's own commands with <t>; never a typed name
@@ -283,5 +315,126 @@ public class DesktopWindowTests
             Assert.False(Regex.IsMatch(code, @"ViewportsEnable\s*[|&]?="), Path.GetFileName(f) + " sets ViewportsEnable");
             Assert.DoesNotContain("dalamudConfig.json", code);
         }
+    }
+
+    [Fact]
+    public void DesktopRtf_BuildFeed_Colours_Italics_Dividers_And_Spam()
+    {
+        var day1 = new DateTimeOffset(2026, 6, 1, 14, 5, 0, TimeSpan.Zero);
+        var msgs = new List<ChatMessage>
+        {
+            new()
+            {
+                Id = 1,
+                Time = day1,
+                Channel = ChatChannel.Party,
+                SenderName = "Y'shtola",
+                Segments = new[]
+                {
+                    Segment.Plain("deal "),
+                    new Segment { Text = "100", Color = 0xFF2211FF },
+                    Segment.Plain("pts "),
+                    new Segment { Text = "quietly", Italic = true },
+                },
+            },
+            new()
+            {
+                Id = 2,
+                Time = day1.AddSeconds(10),
+                Channel = ChatChannel.Party,
+                SenderName = "Y'shtola",
+                Segments = new[] { Segment.Plain("second line") },
+            },
+            new()
+            {
+                Id = 3,
+                Time = day1.AddSeconds(20),
+                Channel = ChatChannel.Damage,
+                Segments = new[] { Segment.Plain("You hit for 999.") },
+            },
+            new()
+            {
+                Id = 4,
+                Time = day1.AddSeconds(30),
+                Channel = ChatChannel.SystemMessage,
+                Segments = new[] { Segment.Plain("You obtain a Potion.") },
+            },
+            new()
+            {
+                Id = 5,
+                Time = day1.AddSeconds(31),
+                Channel = ChatChannel.SystemMessage,
+                Segments = new[] { Segment.Plain("You obtain an Antidote.") },
+            },
+        };
+
+        var opts = new DisplayOptions
+        {
+            GroupConsecutive = true,
+            GroupWindow = TimeSpan.FromMinutes(3),
+            ApplySpam = true,
+            FoldMinRun = 2,
+            DayDividers = true,
+            TimeZone = TimeZoneInfo.Utc,
+            LootKeywords = new[] { "You obtain" },
+            Spam = new Dictionary<SpamCategory, SpamMode>
+            {
+                [SpamCategory.Combat] = SpamMode.Hide,
+                [SpamCategory.Loot] = SpamMode.Fold,
+            },
+        };
+
+        var rows = new List<DisplayRow>();
+        RowBuilder.Build(msgs, opts, 0, new HashSet<long>(), rows);
+
+        var style = new DesktopFeedStyle
+        {
+            FontPt = 11f,
+            ShowTags = true,
+            ShowTimestamps = false,
+            ColourOverrides = new Dictionary<ChatChannel, uint>
+            {
+                [ChatChannel.Party] = 0x33AAFFFF,
+            },
+        };
+
+        var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, style);
+        Assert.Contains(@"\red51\green170\blue255", rtf); // per-channel party override
+        Assert.Contains(@"\red255\green34\blue17", rtf);  // segment explicit colour
+        Assert.Contains(@"\i quietly\i0", rtf);           // italic segment
+        Assert.Contains("100", rtf);
+        Assert.Contains("pts", rtf);
+        Assert.DoesNotContain("100 pts", rtf);             // no stray space after digit-ending segment
+        Assert.Contains(@"\li360", rtf);                   // grouped continuation indent
+        Assert.Contains("--- ", rtf);                      // day divider
+        Assert.Contains("2 loot messages", rtf);           // folded spam summary
+        Assert.DoesNotContain("Potion", rtf);
+        Assert.DoesNotContain("999", rtf);                 // hidden combat spam
+        Assert.DoesNotContain("14:05", rtf);               // ShowTimestamps = false
+    }
+
+    [Fact]
+    public void DesktopWindow_KeepOnScreen_ClampsOffscreenBounds()
+    {
+        var rect = new ScreenRect(new System.Numerics.Vector2(0, 0), new System.Numerics.Vector2(1920, 1040));
+        var screens = new List<MonitorArea> { new(rect, rect) };
+        var kept = PopOut.KeepOnScreen(
+            new System.Numerics.Vector2(1500, 800),
+            new System.Numerics.Vector2(760, 480),
+            new System.Numerics.Vector2(360, 220),
+            screens);
+        Assert.NotNull(kept);
+        var (pos, size) = kept.Value;
+        Assert.InRange(pos.X, 0f, 1920f - size.X);
+        Assert.InRange(pos.Y, 0f, 1040f - size.Y);
+        Assert.Equal(760f, size.X);
+        Assert.Equal(480f, size.Y);
+
+        var unplugged = PopOut.KeepOnScreen(
+            new System.Numerics.Vector2(-5000, -5000),
+            new System.Numerics.Vector2(760, 480),
+            new System.Numerics.Vector2(360, 220),
+            screens);
+        Assert.Null(unplugged);
     }
 }

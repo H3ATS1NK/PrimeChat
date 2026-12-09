@@ -332,4 +332,32 @@ public sealed class ReviewFixTests : IDisposable
             Assert.DoesNotContain(left, m => m.PlainText.StartsWith("before ", StringComparison.Ordinal));
         }
     }
+
+    // ------------------------------------------------------------------ tell world disambiguation & loot keywords
+
+    [Fact]
+    public void TellTarget_SamePerson_DisambiguatesDifferentWorlds()
+    {
+        Assert.False(TellTarget.SamePerson("Alice Doe@Phoenix", "Alice Doe@Lich"));
+        Assert.True(TellTarget.SamePerson("Alice Doe@Phoenix", "alice doe@phoenix"));
+        Assert.True(TellTarget.SamePerson("Alice Doe", "Alice Doe@Phoenix"));
+        Assert.True(TellTarget.SamePerson("Alice Doe@Phoenix", "Alice Doe"));
+        Assert.False(TellTarget.SamePerson("", "Alice Doe"));
+
+        var s = new ChatStore(1000, new[] { TabPresets.TellTab("Alice Doe@Phoenix") }, autoTellTabs: true, maxTellTabs: 4);
+        s.Add(Msg(ChatChannel.TellIncoming, "Alice Doe", "from lich", world: "Lich", worldId: 36));
+        var tellTabs = s.TabsSnapshot().Where(t => t.TellPartner != null).ToList();
+        Assert.Equal(2, tellTabs.Count);
+        Assert.Contains(tellTabs, t => t.TellPartner == "Alice Doe@Phoenix");
+        Assert.Contains(tellTabs, t => t.TellPartner == "Alice Doe@Lich");
+    }
+
+    [Fact]
+    public void SpamClassifier_IgnoresWhitespaceOnlyLootKeywords_KeepsSpacedKeyword()
+    {
+        var msg = Msg(ChatChannel.SystemMessage, "", "Welcome to Eorzea.");
+        Assert.Equal(SpamCategory.None, SpamClassifier.Classify(msg, new[] { " ", "\t", "" }));
+        var loot = Msg(ChatChannel.SystemMessage, "", "Alice Doe obtains a Potion.");
+        Assert.Equal(SpamCategory.Loot, SpamClassifier.Classify(loot, new[] { " ", " obtains " }));
+    }
 }

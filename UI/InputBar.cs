@@ -32,6 +32,7 @@ internal sealed class InputBar
     private string? tabId;
 
     private bool focusRequested;
+    private bool moveCursorToEnd;
     private bool active;
     private string? pendingAppend;
     private string? pendingReplace;
@@ -59,6 +60,7 @@ internal sealed class InputBar
     public void RequestFocus(string? prefill = null)
     {
         focusRequested = true;
+        moveCursorToEnd = true;
         if (!string.IsNullOrEmpty(prefill)) SetTextIfEmpty(prefill);
     }
 
@@ -70,6 +72,7 @@ internal sealed class InputBar
     public void RequestSlash()
     {
         focusRequested = true;
+        moveCursorToEnd = true;
         slashFrames = 3;
     }
 
@@ -80,6 +83,7 @@ internal sealed class InputBar
     public void RequestFocusFromGame()
     {
         focusRequested = true;
+        moveCursorToEnd = true;
         gameKeyFrames = 4;
     }
 
@@ -91,18 +95,24 @@ internal sealed class InputBar
         channel = c;
         if (target != null) tellTarget = target;
         RememberChannel();
-        if (focus) focusRequested = true;
+        if (focus) { focusRequested = true; moveCursorToEnd = true; }
     }
 
     /// <summary>Puts an item token at the end of the text (with spaces around it) and remembers the link for Enter.</summary>
     public void InsertItemLink(PendingItemLink link, ItemLinkSource source)
     {
         if (link == null || !ItemLinkPolicy.Allowed(source)) return; // only an explicit "Link in chat" (DESIGN §6.4)
-        if (!pending.Exists(p => p.Token == link.Token)) pending.Add(link);
+        if (pending.Count >= 10)
+        {
+            ui.SetStatus("Too many item links in one line.", StatusKind.Warning);
+            return;
+        }
+        pending.Add(link);
         var current = text;
         var sep = current.Length == 0 || current.EndsWith(' ') ? "" : " ";
         Append(sep + link.Token + " ");
         focusRequested = true;
+        moveCursorToEnd = true;
         if (current.Trim().Length > 0) ui.SetStatus("Item link added to the end of your line. Nothing is sent until you press Enter.", StatusKind.Info);
     }
 
@@ -111,8 +121,14 @@ internal sealed class InputBar
     {
         if (tab.Id == tabId) return;
         tabId = tab.Id;
+        if (tab.TellPartner != null)
+        {
+            channel = SendChannel.Tell;
+            tellTarget = tab.TellPartner.Trim();
+            return;
+        }
         channel = tab.LastSendChannel;
-        tellTarget = tab.LastTellTarget ?? tab.TellPartner ?? "";
+        tellTarget = tab.LastTellTarget ?? "";
     }
 
     public void CycleChannel(int dir)
@@ -167,7 +183,7 @@ internal sealed class InputBar
         var before = text;
         var escPressed = active && (ImGui.IsKeyPressed(ImGuiKey.Escape, false) || ui.PadBackPressed); // Esc, or B on the pad
         var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CallbackHistory | ImGuiInputTextFlags.CallbackEdit;
-        if (pendingAppend != null || pendingReplace != null) flags |= ImGuiInputTextFlags.CallbackAlways;
+        if (pendingAppend != null || pendingReplace != null || moveCursorToEnd) flags |= ImGuiInputTextFlags.CallbackAlways;
 
         // the typed text in the channel's colour, like the game's input line ('/' commands stay plain)
         var tint = !text.TrimStart().StartsWith('/') && text.Length > 0;
@@ -177,6 +193,7 @@ internal sealed class InputBar
         var nowActive = ImGui.IsItemActive();
         if (!nowActive)
         {
+            moveCursorToEnd = false;
             // not active: apply queued edits directly to our string (ImGui reads it on next activation)
             if (pendingReplace != null) { text = pendingReplace; pendingReplace = null; }
             if (pendingAppend != null) { text += pendingAppend; pendingAppend = null; }
@@ -296,7 +313,7 @@ internal sealed class InputBar
                 {
                     channel = c;
                     RememberChannel();
-                    focusRequested = c != SendChannel.Tell || tellTarget.Length > 0;
+                    if (c != SendChannel.Tell || tellTarget.Length > 0) { focusRequested = true; moveCursorToEnd = true; }
                 }
                 ImGui.PopStyleColor();
                 if (selected) ImGui.SetItemDefaultFocus();
@@ -312,7 +329,7 @@ internal sealed class InputBar
     {
         ImGui.SetNextItemWidth(ImGui.CalcTextSize("Firstname Lastname@World").X * 0.9f);
         if (ImGui.InputTextWithHint("##pc_tell", "First Last@World", ref tellTarget, 64, ImGuiInputTextFlags.EnterReturnsTrue))
-            focusRequested = true;
+        { focusRequested = true; moveCursorToEnd = true; }
         if (ImGui.IsItemDeactivatedAfterEdit()) RememberChannel();
         PrimeTheme.Tooltip("Who the tell goes to: First Last, or First Last@World for other worlds. Ctrl+R: reply to the last tell.");
         ImGui.SameLine(0, 2f * Theme.Scale);
@@ -331,6 +348,7 @@ internal sealed class InputBar
                         tellTarget = partner;
                         RememberChannel();
                         focusRequested = true;
+                        moveCursorToEnd = true;
                     }
                 }
                 if (!any) ImGui.TextColored(Theme.Muted, "No tells yet.");
@@ -416,6 +434,8 @@ internal sealed class InputBar
     {
         var tab = ui.CurrentTab;
         if (tab == null) return;
+        // Dedicated per-person tell tabs keep Tell + their fixed TellPartner rather than being overwritten.
+        if (tab.TellPartner != null) return;
         var target = tellTarget.Trim();
         var newTarget = target.Length > 0 ? target : tab.LastTellTarget;
         if (tab.LastSendChannel == channel && tab.LastTellTarget == newTarget) return;
@@ -475,6 +495,11 @@ internal sealed class InputBar
                             data.InsertChars(data.BufTextLen, add);
                             MoveCursorToEnd(data);
                         }
+                    }
+                    if (moveCursorToEnd)
+                    {
+                        moveCursorToEnd = false;
+                        MoveCursorToEnd(data);
                     }
                     break;
             }

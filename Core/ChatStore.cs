@@ -261,7 +261,7 @@ public sealed class ChatStore
     private bool HasTellTabFor(string partner)
     {
         foreach (var t in tabs)
-            if (t.Def.TellPartner != null && string.Equals(t.Def.TellPartner.Trim(), partner, StringComparison.OrdinalIgnoreCase))
+            if (t.Def.TellPartner != null && TellTarget.SamePerson(t.Def.TellPartner, partner))
                 return true;
         return false;
     }

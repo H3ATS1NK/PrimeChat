@@ -139,6 +139,9 @@ internal sealed class CompanionServer : IDisposable
         c.Enqueue(new Outbound(CompanionProtocol.Sent(sendId, ok, text), null, false));
     }
 
+    private static readonly ChatChannel[] AllChannels = (ChatChannel[])Enum.GetValues(typeof(ChatChannel));
+    private readonly List<(ChatChannel, uint)> colourScratch = new(AllChannels.Length);
+
     /// <summary>State, tabs and colours: sent again only when they changed.</summary>
     private void Refresh(ChatHost host, Connection c)
     {
@@ -149,13 +152,13 @@ internal sealed class CompanionServer : IDisposable
         var tabs = CompanionProtocol.Tabs(host.Store.TabsSnapshot(), s.Spam, s.LootKeywords);
         if (!Same(tabs, lastTabs)) { lastTabs = tabs; c.Enqueue(new Outbound(tabs, null, false)); }
 
-        var list = new List<(ChatChannel, uint)>();
-        foreach (ChatChannel ch in Enum.GetValues(typeof(ChatChannel)))
+        colourScratch.Clear();
+        foreach (var ch in AllChannels)
         {
             var v = host.ChannelColour(ch);
-            list.Add((ch, Rgba(v.X, v.Y, v.Z, v.W)));
+            colourScratch.Add((ch, Rgba(v.X, v.Y, v.Z, v.W)));
         }
-        var colours = CompanionProtocol.Colours(list);
+        var colours = CompanionProtocol.Colours(colourScratch);
         if (!Same(colours, lastColours)) { lastColours = colours; c.Enqueue(new Outbound(colours, null, false)); }
     }
 
@@ -214,6 +217,14 @@ internal sealed class CompanionServer : IDisposable
         if (waitForLoop)
         {
             try { oldLoop?.Wait(300); } catch { }
+            try { old.Dispose(); } catch { }
+        }
+        else if (oldLoop != null)
+        {
+            _ = oldLoop.ContinueWith(_ => { try { old.Dispose(); } catch { } }, TaskScheduler.Default);
+        }
+        else
+        {
             try { old.Dispose(); } catch { }
         }
         current = null;
@@ -348,6 +359,7 @@ internal sealed class CompanionServer : IDisposable
         {
             c.Abort();
             try { await writer.ConfigureAwait(false); } catch { }
+            c.DisposeStop();
         }
     }
 
@@ -359,6 +371,7 @@ internal sealed class CompanionServer : IDisposable
     private sealed class Connection
     {
         private readonly CancellationTokenSource stop = new();
+        private int stopDisposed;
         private readonly Channel<Outbound> outbound = Channel.CreateBounded<Outbound>(new BoundedChannelOptions(OutboundCapacity)
         {
             SingleReader = true,
@@ -432,6 +445,12 @@ internal sealed class CompanionServer : IDisposable
             outbound.Writer.TryComplete();
             try { stop.Cancel(); } catch (ObjectDisposedException) { }
             try { Pipe.Dispose(); } catch { }
+        }
+
+        public void DisposeStop()
+        {
+            if (Interlocked.Exchange(ref stopDisposed, 1) == 0)
+                try { stop.Dispose(); } catch { }
         }
     }
 

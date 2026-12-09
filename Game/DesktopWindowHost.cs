@@ -30,10 +30,99 @@ internal sealed class DesktopWindowHost : IDisposable
     public int SendsOk;
     public int SendsRefused;
     public volatile string LastError = "";
-    /// <summary>Kept across opens (this load only).</summary>
+    /// <summary>Kept across opens and persisted in ChatSettings.DesktopOnTop.</summary>
     public volatile bool OnTop;
     /// <summary>Your home world, copied on the framework thread for the window's byte counter (a tell gets "@World").</summary>
     public volatile string LocalWorld = "";
+    public volatile int SavedX;
+    public volatile int SavedY;
+    public volatile int SavedW;
+    public volatile int SavedH;
+    internal volatile DesktopSnapshot? Snapshot;
+
+    private readonly object geoLock = new();
+    private bool settingsInitialized;
+    private bool geoDirty;
+    private int dirtyX, dirtyY, dirtyW, dirtyH;
+    private bool dirtyOnTop;
+    private long lastSnapshotAt;
+    private int lastSnapshotRevision = -1;
+    private int hostRevision = -1;
+    private static readonly ChatChannel[] AllChannels = (ChatChannel[])Enum.GetValues(typeof(ChatChannel));
+    private readonly Dictionary<ChatChannel, uint> scratchColours = new();
+
+    internal void SyncFromHost(ChatHost host)
+    {
+        var s = host.Settings;
+        if (!settingsInitialized)
+        {
+            settingsInitialized = true;
+            OnTop = s.DesktopOnTop;
+            SavedX = (int)Math.Round(s.DesktopX);
+            SavedY = (int)Math.Round(s.DesktopY);
+            SavedW = (int)Math.Round(s.DesktopW);
+            SavedH = (int)Math.Round(s.DesktopH);
+        }
+
+        var now = Environment.TickCount64;
+        var rev = host.SettingsRevision;
+        if (Snapshot != null && rev == lastSnapshotRevision && now - lastSnapshotAt < 1000) return;
+
+        scratchColours.Clear();
+        var colourChanged = Snapshot == null;
+        foreach (var ch in AllChannels)
+        {
+            var rgba = PackRgba(host.ChannelColour(ch));
+            scratchColours[ch] = rgba;
+            if (!colourChanged && (!Snapshot!.ChannelColours.TryGetValue(ch, out var prev) || prev != rgba))
+                colourChanged = true;
+        }
+        lastSnapshotAt = now;
+        lastSnapshotRevision = rev;
+        if (!colourChanged && rev == hostRevision && Snapshot != null) return;
+
+        hostRevision = rev;
+        var nextRev = (Snapshot?.Revision ?? 0) + 1;
+        var spamCopy = s.Spam != null ? new Dictionary<SpamCategory, SpamMode>(s.Spam) : new Dictionary<SpamCategory, SpamMode>();
+        var kwCopy = s.LootKeywords != null ? s.LootKeywords.ToArray() : Array.Empty<string>();
+        var colCopy = new Dictionary<ChatChannel, uint>(scratchColours);
+        Snapshot = new DesktopSnapshot(
+            nextRev,
+            s.ShowTimestamps,
+            s.Use24HourClock,
+            s.ShowSeconds,
+            s.GroupConsecutive,
+            TimeSpan.FromSeconds(Math.Clamp(s.GroupWindowSeconds, 0, 3600)),
+            spamCopy,
+            kwCopy,
+            Math.Clamp(s.FoldMinRun, 2, 100),
+            s.DayDividers,
+            colCopy);
+    }
+
+    internal void ReportGeometry(Rectangle bounds, bool onTopState)
+    {
+        OnTop = onTopState;
+        SavedX = bounds.X;
+        SavedY = bounds.Y;
+        SavedW = bounds.Width;
+        SavedH = bounds.Height;
+        lock (geoLock)
+        {
+            dirtyX = bounds.X;
+            dirtyY = bounds.Y;
+            dirtyW = bounds.Width;
+            dirtyH = bounds.Height;
+            dirtyOnTop = onTopState;
+            geoDirty = true;
+        }
+    }
+
+    private static uint PackRgba(System.Numerics.Vector4 c) =>
+        ((uint)Math.Clamp((int)MathF.Round(c.X * 255f), 0, 255) << 24)
+        | ((uint)Math.Clamp((int)MathF.Round(c.Y * 255f), 0, 255) << 16)
+        | ((uint)Math.Clamp((int)MathF.Round(c.Z * 255f), 0, 255) << 8)
+        | (uint)Math.Clamp((int)MathF.Round(c.W * 255f), 0, 255);
 
     /// <summary>Framework thread: open (on <paramref name="tabId"/>) or close.</summary>
     public void Toggle(string? tabId)
@@ -67,7 +156,7 @@ internal sealed class DesktopWindowHost : IDisposable
         }
         catch (Exception ex)
         {
-            LastError = ex.GetType().Name + ": " + ex.Message;
+            LastError = "run: " + ex.GetType().Name;
             BridgeLog.Warn(ex, "desktop window");
         }
         finally
@@ -80,7 +169,7 @@ internal sealed class DesktopWindowHost : IDisposable
 
     private void OnThreadException(object? sender, ThreadExceptionEventArgs e)
     {
-        LastError = e.Exception.GetType().Name + ": " + e.Exception.Message;
+        LastError = "event: " + e.Exception.GetType().Name;
         BridgeLog.Warn(e.Exception, "desktop window event");
     }
 
@@ -100,6 +189,34 @@ internal sealed class DesktopWindowHost : IDisposable
     public void Tick(ChatHost host)
     {
         LocalWorld = host.LocalWorldName ?? "";
+        bool hasGeo;
+        int gx = 0, gy = 0, gw = 0, gh = 0;
+        bool got = false;
+        lock (geoLock)
+        {
+            hasGeo = geoDirty;
+            if (hasGeo)
+            {
+                gx = dirtyX; gy = dirtyY; gw = dirtyW; gh = dirtyH; got = dirtyOnTop;
+                geoDirty = false;
+            }
+        }
+        if (hasGeo)
+        {
+            var s = host.Settings;
+            if (Math.Abs(s.DesktopX - gx) > 0.5f || Math.Abs(s.DesktopY - gy) > 0.5f
+                || Math.Abs(s.DesktopW - gw) > 0.5f || Math.Abs(s.DesktopH - gh) > 0.5f
+                || s.DesktopOnTop != got)
+            {
+                s.DesktopX = gx;
+                s.DesktopY = gy;
+                s.DesktopW = gw;
+                s.DesktopH = gh;
+                s.DesktopOnTop = got;
+                host.SaveDesktopState();
+            }
+        }
+        SyncFromHost(host);
         Sends.Drain(req =>
         {
             var msg = new CompanionClientMessage(CompanionClientKind.Send, Channel: req.Channel, Target: req.Target, Text: req.Text);
@@ -130,6 +247,42 @@ internal sealed class DesktopWindowHost : IDisposable
     }
 }
 
+internal sealed record DesktopSnapshot(
+    int Revision,
+    bool ShowTimestamps,
+    bool Use24HourClock,
+    bool ShowSeconds,
+    bool GroupConsecutive,
+    TimeSpan GroupWindow,
+    IReadOnlyDictionary<SpamCategory, SpamMode> Spam,
+    IReadOnlyList<string> LootKeywords,
+    int FoldMinRun,
+    bool DayDividers,
+    IReadOnlyDictionary<ChatChannel, uint> ChannelColours)
+{
+    public DisplayOptions ToDisplayOptions(bool applySpam) => new()
+    {
+        GroupConsecutive = GroupConsecutive,
+        GroupWindow = GroupWindow,
+        Spam = Spam,
+        ApplySpam = applySpam,
+        LootKeywords = LootKeywords,
+        FoldMinRun = FoldMinRun,
+        DayDividers = DayDividers,
+        TimeZone = TimeZoneInfo.Local,
+    };
+
+    public DesktopFeedStyle ToFeedStyle(float fontPt, bool showTags) => new()
+    {
+        FontPt = fontPt,
+        ShowTags = showTags,
+        ShowTimestamps = ShowTimestamps,
+        Use24HourClock = Use24HourClock,
+        ShowSeconds = ShowSeconds,
+        ColourOverrides = ChannelColours,
+    };
+}
+
 /// <summary>The window: tab picker, always-on-top, the feed, channel picker (+ tell name), input, status line.</summary>
 internal sealed class DesktopForm : Form
 {
@@ -153,10 +306,15 @@ internal sealed class DesktopForm : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 150 };
     private readonly Font uiFont = new("Segoe UI", 10f);
     private readonly List<ChatMessage> lines = new();
-    private readonly List<(string Id, string Name, HashSet<ChatChannel> Channels, string? Partner)> tabs = new();
+    private readonly List<DisplayRow> displayRows = new();
+    private readonly HashSet<long> noExpandedFolds = new();
+    private readonly List<(string Id, string Name, HashSet<ChatChannel> Channels, string? Partner, bool FoldSpam, bool ShowChannelTag)> tabs = new();
+    private readonly InputHistory history = new(100);
+    private bool recallingHistory;
     private string? channelSetFor; // the tab the send channel was last set from (a manual pick stays until the next tab switch)
     private string? tabId;
     private long seenVersion = long.MinValue;
+    private int seenSnapshotRev = -1;
     private long tabsCheckedAt;
     private long feedShownAt; // when the feed was last rebuilt (a rebuild redraws up to 400 lines)
     private const long FeedMinMs = 400; // busy chat: at most ~2.5 rebuilds a second; a quiet feed shows a new line at once
@@ -164,6 +322,8 @@ internal sealed class DesktopForm : Form
     private int waitingId;
     private string waitingText = "";
     private bool showingCount; // the status line shows the byte counter
+    private bool readyForGeo;
+    private long geoPendingSaveAt;
     private const string IdleText = "Sends only what you type here and confirm with Enter.";
     private static readonly Color Warn = Color.FromArgb(240, 150, 110);
 
@@ -173,14 +333,44 @@ internal sealed class DesktopForm : Form
         this.store = store;
         this.tabId = tabId;
         Text = "Prime Chat";
-        StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(760, 480);
         MinimumSize = new Size(360, 220);
+        var placed = false;
+        if (host.SavedW >= 200 && host.SavedH >= 150)
+        {
+            var screens = Screen.AllScreens;
+            var mons = new List<MonitorArea>(screens.Length);
+            foreach (var sc in screens)
+            {
+                var b = sc.Bounds;
+                var wa = sc.WorkingArea;
+                mons.Add(new MonitorArea(
+                    new ScreenRect(new System.Numerics.Vector2(b.X, b.Y), new System.Numerics.Vector2(b.Width, b.Height)),
+                    new ScreenRect(new System.Numerics.Vector2(wa.X, wa.Y), new System.Numerics.Vector2(wa.Width, wa.Height))));
+            }
+            var kept = PopOut.KeepOnScreen(
+                new System.Numerics.Vector2(host.SavedX, host.SavedY),
+                new System.Numerics.Vector2(host.SavedW, host.SavedH),
+                new System.Numerics.Vector2(MinimumSize.Width, MinimumSize.Height),
+                mons);
+            if (kept is { } k)
+            {
+                StartPosition = FormStartPosition.Manual;
+                Location = new Point((int)Math.Round(k.Pos.X), (int)Math.Round(k.Pos.Y));
+                Size = new Size((int)Math.Round(k.Size.X), (int)Math.Round(k.Size.Y));
+                placed = true;
+            }
+        }
+        if (!placed)
+        {
+            StartPosition = FormStartPosition.CenterScreen;
+            Size = new Size(760, 480);
+        }
         BackColor = Bg;
         ForeColor = Ink;
         Font = uiFont;
         AutoScaleMode = AutoScaleMode.Dpi;
         ShowInTaskbar = true;
+        KeyPreview = true;
         TopMost = host.OnTop;
         onTop.Checked = host.OnTop;
 
@@ -214,7 +404,7 @@ internal sealed class DesktopForm : Form
         Controls.Add(grid);
 
         status.Text = IdleText;
-        input.TextChanged += (_, _) => Guard(UpdateCounter);
+        input.TextChanged += (_, _) => Guard(() => { if (!recallingHistory) history.ResetCursor(); UpdateCounter(); });
         target.TextChanged += (_, _) => Guard(UpdateCounter);
         tabBox.SelectedIndexChanged += (_, _) => Guard(() =>
         {
@@ -222,18 +412,110 @@ internal sealed class DesktopForm : Form
             if (i >= 0 && i < tabs.Count && tabs[i].Id != this.tabId) { this.tabId = tabs[i].Id; seenVersion = long.MinValue; feedShownAt = 0; }
             ApplyTabChannel();
         });
-        onTop.CheckedChanged += (_, _) => Guard(() => { TopMost = onTop.Checked; host.OnTop = onTop.Checked; });
+        onTop.CheckedChanged += (_, _) => Guard(() =>
+        {
+            TopMost = onTop.Checked;
+            var rect = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            host.ReportGeometry(rect, onTop.Checked);
+        });
         channelBox.SelectedIndexChanged += (_, _) => Guard(() => { target.Visible = SelectedChannel == SendChannel.Tell; UpdateCounter(); });
+        KeyDown += OnFormKeyDown;
+        input.KeyDown += OnInputNavKeyDown;
         input.KeyDown += OnInputKeyDown;
         input.KeyUp += (_, e) => { if (e.KeyCode == Keys.Enter) enterDown = false; };
         input.LostFocus += (_, _) => enterDown = false; // Enter released elsewhere: the next press still counts
         Deactivate += (_, _) => enterDown = false;
         target.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; input.Focus(); } };
+        LocationChanged += (_, _) => ScheduleGeoSave();
+        ResizeEnd += (_, _) => ScheduleGeoSave();
+        FormClosing += (_, _) => Guard(() =>
+        {
+            geoPendingSaveAt = 0;
+            var rect = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            if (rect.Width >= 200 && rect.Height >= 150) host.ReportGeometry(rect, onTop.Checked);
+        });
         timer.Tick += (_, _) => Guard(OnTick);
-        Shown += (_, _) => Guard(() => { if (host.CloseRequested) Close(); else input.Focus(); });
+        Shown += (_, _) => Guard(() => { if (host.CloseRequested) Close(); else { readyForGeo = true; input.Focus(); } });
         FormClosed += (_, _) => timer.Stop();
         timer.Start();
         Guard(OnTick);
+    }
+
+    protected override bool ProcessCmdKey(ref System.Windows.Forms.Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.Tab))
+        {
+            StepTab(1);
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.Shift | Keys.Tab))
+        {
+            StepTab(-1);
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void StepTab(int delta)
+    {
+        if (tabBox.Items.Count <= 1) return;
+        var n = tabBox.Items.Count;
+        var cur = tabBox.SelectedIndex < 0 ? 0 : tabBox.SelectedIndex;
+        tabBox.SelectedIndex = (cur + delta + n) % n;
+    }
+
+    private void ScheduleGeoSave()
+    {
+        if (readyForGeo && WindowState == FormWindowState.Normal)
+            geoPendingSaveAt = Environment.TickCount64 + 400;
+    }
+
+    private void OnFormKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Alt && !e.Control && !e.Shift)
+        {
+            var idx = e.KeyCode is >= Keys.D1 and <= Keys.D9 ? e.KeyCode - Keys.D1
+                : e.KeyCode is >= Keys.NumPad1 and <= Keys.NumPad9 ? e.KeyCode - Keys.NumPad1 : -1;
+            if (idx >= 0 && idx < tabBox.Items.Count)
+            {
+                tabBox.SelectedIndex = idx;
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+            return;
+        }
+        if (e.Control && !e.Alt && !e.Shift && e.KeyCode == Keys.R)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            Guard(ReplyToLastTell);
+        }
+    }
+
+    private void ReplyToLastTell()
+    {
+        var (from, _) = store.LastIncomingTell;
+        if (from.Length == 0)
+        {
+            SetStatus("No tell received yet this session.");
+            input.Focus();
+            return;
+        }
+        var curIdx = tabs.FindIndex(t => t.Id == tabId);
+        if (curIdx >= 0 && tabs[curIdx].Partner != null && !TellTarget.SamePerson(tabs[curIdx].Partner, from))
+        {
+            var destIdx = tabs.FindIndex(t => t.Partner != null && TellTarget.SamePerson(t.Partner, from));
+            if (destIdx < 0) destIdx = tabs.FindIndex(t => t.Partner == null && (t.Channels.Contains(ChatChannel.TellOutgoing) || t.Channels.Contains(ChatChannel.TellIncoming)));
+            if (destIdx < 0) destIdx = tabs.FindIndex(t => t.Partner == null);
+            if (destIdx >= 0) tabBox.SelectedIndex = destIdx;
+        }
+        var tellIdx = -1;
+        for (var i = 0; i < SendChannels.All.Count; i++)
+            if (SendChannels.All[i] == SendChannel.Tell) { tellIdx = i; break; }
+        if (tellIdx >= 0) channelBox.SelectedIndex = tellIdx;
+        target.Text = from;
+        input.Focus();
+        SetStatus("Replying to " + from + ".");
     }
 
     /// <summary>On a tab switch (and at open): the send channel follows the tab (FC tab -> Free Company, a tell tab -> a tell
@@ -289,8 +571,32 @@ internal sealed class DesktopForm : Form
         try { a(); }
         catch (Exception ex)
         {
-            host.LastError = ex.GetType().Name + ": " + ex.Message;
+            host.LastError = "ui: " + ex.GetType().Name;
             BridgeLog.Warn(ex, "desktop window");
+        }
+    }
+
+    private void OnInputNavKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode is not (Keys.Up or Keys.Down)) return;
+        if (e.Control && !e.Alt && !e.Shift && channelBox.Items.Count > 0)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            var dir = e.KeyCode == Keys.Up ? -1 : 1;
+            var n = channelBox.Items.Count;
+            channelBox.SelectedIndex = ((channelBox.SelectedIndex < 0 ? 0 : channelBox.SelectedIndex) + dir + n) % n;
+            return;
+        }
+        if (e.Modifiers == Keys.None)
+        {
+            var next = e.KeyCode == Keys.Up ? history.Older(input.Text) : history.Newer();
+            if (next == null) return;
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            recallingHistory = true;
+            try { input.Text = next; input.SelectionStart = input.Text.Length; }
+            finally { recallingHistory = false; }
         }
     }
 
@@ -328,6 +634,7 @@ internal sealed class DesktopForm : Form
             waitingId = 0;
             if (ok)
             {
+                history.Add(waitingText.Trim());
                 if (input.Text == waitingText) input.Clear(); // the line went out: clear it (unless you typed on)
                 SetStatus("Sent.");
             }
@@ -335,16 +642,25 @@ internal sealed class DesktopForm : Form
         }
 
         var now = Environment.TickCount64;
+        if (geoPendingSaveAt != 0 && now >= geoPendingSaveAt)
+        {
+            geoPendingSaveAt = 0;
+            if (WindowState == FormWindowState.Normal && Bounds.Width >= 200 && Bounds.Height >= 150)
+                host.ReportGeometry(Bounds, onTop.Checked);
+        }
         if (now - tabsCheckedAt > 2000 || tabs.Count == 0)
         {
             tabsCheckedAt = now;
             RefreshTabs();
         }
-        // only when the feed changed, at most every FeedMinMs, and not while minimised (it catches up on restore)
+        var snap = host.Snapshot;
+        var snapChanged = snap != null && snap.Revision != seenSnapshotRev;
+        // only when the feed changed (or settings changed), at most every FeedMinMs, and not while minimised (it catches up on restore)
         if (tabId != null && now - feedShownAt >= FeedMinMs && WindowState != FormWindowState.Minimized
-            && store.CopyFeed(tabId, lines, ref seenVersion))
+            && (store.CopyFeed(tabId, lines, ref seenVersion) || snapChanged))
         {
-            ShowFeed();
+            seenSnapshotRev = snap?.Revision ?? -1;
+            ShowFeed(snap);
             feedShownAt = Environment.TickCount64;
         }
     }
@@ -353,10 +669,17 @@ internal sealed class DesktopForm : Form
     {
         var snap = store.TabsSnapshot();
         var same = snap.Count == tabs.Count;
-        for (var i = 0; same && i < snap.Count; i++) same = snap[i].Id == tabs[i].Id && snap[i].Name == tabs[i].Name;
+        for (var i = 0; same && i < snap.Count; i++)
+        {
+            var displayName = snap[i].TellPartner != null ? "Tells: " + snap[i].TellPartner : snap[i].Name;
+            same = snap[i].Id == tabs[i].Id && displayName == tabs[i].Name
+                && snap[i].TellPartner == tabs[i].Partner && snap[i].FoldSpam == tabs[i].FoldSpam
+                && snap[i].ShowChannelTag == tabs[i].ShowChannelTag
+                && snap[i].Channels.SetEquals(tabs[i].Channels);
+        }
         if (same) return;
         tabs.Clear();
-        foreach (var t in snap) tabs.Add((t.Id, t.TellPartner != null ? "Tells: " + t.TellPartner : t.Name, t.Channels, t.TellPartner));
+        foreach (var t in snap) tabs.Add((t.Id, t.TellPartner != null ? "Tells: " + t.TellPartner : t.Name, t.Channels, t.TellPartner, t.FoldSpam, t.ShowChannelTag));
         tabBox.BeginUpdate();
         try
         {
@@ -364,13 +687,14 @@ internal sealed class DesktopForm : Form
             foreach (var t in tabs) tabBox.Items.Add(t.Name);
         }
         finally { tabBox.EndUpdate(); }
+        seenSnapshotRev = -1;
         var idx = tabs.FindIndex(t => t.Id == tabId);
         if (idx < 0 && tabs.Count > 0) { idx = 0; tabId = tabs[0].Id; seenVersion = long.MinValue; feedShownAt = 0; }
         if (idx >= 0) tabBox.SelectedIndex = idx;
         ApplyTabChannel();
     }
 
-    private void ShowFeed()
+    private void ShowFeed(DesktopSnapshot? snap)
     {
         var atBottom = AtBottom();
         var keepPos = Point.Empty;
@@ -378,10 +702,15 @@ internal sealed class DesktopForm : Form
         SendMessage(feed.Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
         try
         {
-            var first = Math.Max(0, lines.Count - MaxLines); // tags only when the lines shown mix channels
-            var mixed = false;
-            for (var i = first + 1; i < lines.Count && !mixed; i++) mixed = lines[i].Channel != lines[first].Channel;
-            feed.Rtf = DesktopRtf.Build(lines, lines.Count - MaxLines, FontPt, mixed);
+            var tabIdx = tabs.FindIndex(t => t.Id == tabId);
+            var applySpam = tabIdx < 0 || tabs[tabIdx].FoldSpam;
+            var dispOpts = snap != null ? snap.ToDisplayOptions(applySpam) : new DisplayOptions { ApplySpam = applySpam, TimeZone = TimeZoneInfo.Local };
+            RowBuilder.Build(lines, dispOpts, 0, noExpandedFolds, displayRows);
+
+            var firstRow = Math.Max(0, displayRows.Count - MaxLines);
+            var showTags = tabIdx >= 0 ? tabs[tabIdx].ShowChannelTag : true;
+            var style = snap != null ? snap.ToFeedStyle(FontPt, showTags) : new DesktopFeedStyle { FontPt = FontPt, ShowTags = showTags };
+            feed.Rtf = DesktopRtf.BuildFeed(lines, displayRows, firstRow, style);
             if (atBottom)
             {
                 feed.SelectionStart = feed.TextLength;

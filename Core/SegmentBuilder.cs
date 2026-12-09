@@ -162,11 +162,11 @@ public static class UrlDetector
     // Start: "http://", "https://" or "www." not preceded by a letter/digit. Body: anything but whitespace, quotes,
     // angle brackets and the game's private-use glyphs (U+E000..U+F8FF).
     private static readonly Regex Pattern = new(
-        @"(?<![\p{L}\p{N}_])(?:https?://|www\.)[^\s<>""" + (char)0xE000 + "-" + (char)0xF8FF + "]+",
+        @"(?<![\p{L}\p{N}_])(?:https?://|www\.)[^\s<>""「」『』【】〔〕《》〈〉" + (char)0xE000 + "-" + (char)0xF8FF + "]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         TimeSpan.FromMilliseconds(100));
 
-    private const string TrailingPunctuation = ".,;:!?)]}'\"";
+    private const string TrailingPunctuation = ".,;:!?)]}'\"。、！？）］｝";
 
     /// <summary>All URLs in text, left to right, non-overlapping. Never throws; returns empty on null/empty.</summary>
     public static IReadOnlyList<Match> Find(string? text)
@@ -208,9 +208,17 @@ public static class UrlDetector
             var c = text[start + length - 1];
             if (TrailingPunctuation.IndexOf(c) < 0) break;
             // Keep a closing bracket that closes one opened inside the URL: https://en.wikipedia.org/wiki/Foo_(bar)
-            if (c is ')' or ']' or '}')
+            if (c is ')' or ']' or '}' or '）' or '］' or '｝')
             {
-                var open = c == ')' ? '(' : c == ']' ? '[' : '{';
+                var open = c switch
+                {
+                    ')' => '(',
+                    ']' => '[',
+                    '}' => '{',
+                    '）' => '（',
+                    '］' => '［',
+                    _ => '｛',
+                };
                 int opens = 0, closes = 0;
                 for (var i = start; i < start + length; i++)
                 {

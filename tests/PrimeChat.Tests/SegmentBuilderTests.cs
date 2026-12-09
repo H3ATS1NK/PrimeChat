@@ -203,4 +203,18 @@ public class SegmentBuilderTests
         // the game's private-use glyphs end a URL
         Assert.Equal(new[] { "https://a.com" }, Urls("https://a.com" + ((char)0xE03C)));
     }
+
+    [Fact]
+    public void UrlDetector_CjkPunctuationAndBrackets()
+    {
+        static string[] Urls(string t) => UrlDetector.Find(t).Select(m => m.Url).ToArray();
+        Assert.Equal(new[] { "https://example.com/a" }, Urls("【https://example.com/a】"));
+        Assert.Equal(new[] { "https://example.com/b" }, Urls("「https://example.com/b」"));
+        Assert.Equal(new[] { "https://example.com/c" }, Urls("（https://example.com/c）"));
+        Assert.Equal(new[] { "https://example.com/（bar）" }, Urls("https://example.com/（bar）！"));
+        Assert.Equal(new[] { "https://example.com" }, Urls("https://example.com。、！？"));
+        Assert.Equal(new[] { "https://example.com" }, Urls("「https://example.com。」"));
+        Assert.Equal(new[] { "https://example.com/a(b)" }, Urls("https://example.com/a(b)。"));
+        Assert.Equal(new[] { "https://ja.wikipedia.org/wiki/ファイナルファンタジー" }, Urls("【https://ja.wikipedia.org/wiki/ファイナルファンタジー】"));
+    }
 }

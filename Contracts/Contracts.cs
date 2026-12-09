@@ -104,8 +104,8 @@ public interface IChatHost
     /// <summary>The game's own party invite for this player (what its player menu does), run after the player clicked
     /// "Invite to party". False when it could not be asked (logged out, yourself, no name).</summary>
     bool InviteToParty(string name, uint worldId, DateTimeOffset seenAt) => false;
-    /// <summary>True when exactly one player with this name and home world is nearby (Add Friend / Blacklist can reach them).</summary>
-    bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt) => false;
+    /// <summary>True when exactly one nearby player matches (name and home world; Add Friend may also match a unique name when the line had no world).</summary>
+    bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt, bool blacklist = false) => false;
     /// <summary>The player's click on "Add to Friend List" / "Add to Blacklist": targets them briefly, runs the game's own
     /// /friendlist add &lt;t&gt; or /blacklist add &lt;t&gt;, then puts your previous target back. "" when asked, else why not.</summary>
     string AddPlayerToList(string name, uint worldId, DateTimeOffset seenAt, bool blacklist) => "Not available.";
@@ -154,6 +154,8 @@ public interface IChatUi : IDisposable
 {
     /// <summary>The main chat window is open (and not collapsed). B hides the native chat only while this is true.</summary>
     bool IsOpen { get; }
+    /// <summary>PrimeChat's settled rectangle in game-client coordinates when drawn inside the game window; null when closed, collapsed or popped out.</summary>
+    HudRect? InGameHudRect { get; }
     void Toggle();
     void Open();
     void OpenSettings();

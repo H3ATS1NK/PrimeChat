@@ -1,0 +1,284 @@
+using System;
+using System.Collections.Generic;
+using Newtonsoft.Json;
+using PrimeChat.Core;
+using Xunit;
+
+namespace PrimeChat.Tests;
+
+public class HudScootTests
+{
+    private const int ScreenW = 1920;
+    private const int ScreenH = 1080;
+
+    private static HudAddonSnapshot Addon(
+        ushort id, string name, int x, int y, int w = 220, int h = 90,
+        bool visible = true, bool framed = false, bool hudInit = true) =>
+        new(id, name, visible, framed, hudInit, x, y, w, h);
+
+    private static List<HudMoveCommand> ApplyAndStep(
+        HudScootTracker tracker,
+        bool active,
+        HudRect chat,
+        HudAddonSnapshot[] addons)
+    {
+        var cmds = new List<HudMoveCommand>();
+        tracker.Update(active, chat, ScreenW, ScreenH, addons, cmds);
+        foreach (var cmd in cmds)
+        {
+            for (var i = 0; i < addons.Length; i++)
+            {
+                if (addons[i].Id == cmd.Id)
+                    addons[i] = addons[i] with { X = cmd.X, Y = cmd.Y };
+            }
+        }
+        return cmds;
+    }
+
+    [Fact]
+    public void Setting_DefaultsTrue_AndRoundTripsFalse()
+    {
+        Assert.True(new ChatSettings().ScootHudUnderChat);
+
+        var oldConfig = JsonConvert.DeserializeObject<ChatSettings>("{}")!;
+        Assert.True(oldConfig.ScootHudUnderChat);
+
+        var disabled = new ChatSettings { ScootHudUnderChat = false };
+        var json = JsonConvert.SerializeObject(disabled);
+        var back = JsonConvert.DeserializeObject<ChatSettings>(json)!;
+        Assert.False(back.ScootHudUnderChat);
+    }
+
+    [Fact]
+    public void LeftToRight_ScootsCornerPopupsAndNoticesClearOfChat()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var addons = new[]
+        {
+            Addon(1, "OperationGuide", 20, 990, 260, 48, hudInit: false),
+            Addon(2, "HowToNotice", 24, 920, 240, 56, hudInit: false),
+            Addon(3, "_Notification", 24, 850, 200, 52),
+            Addon(4, "ItemDetail", 28, 720, 300, 120, hudInit: false),
+        };
+
+        var cmds = ApplyAndStep(tracker, true, chat, addons);
+        Assert.Equal(4, cmds.Count);
+        Assert.All(cmds, c => Assert.False(c.IsRestore));
+
+        foreach (var a in addons)
+        {
+            var r = new HudRect(a.X, a.Y, a.Width, a.Height);
+            Assert.True(a.X > 1200, $"{a.Name} should move to the right side (was X={a.X})");
+            Assert.False(r.Intersects(chat), $"{a.Name} should not overlap chat");
+        }
+
+        for (var i = 0; i < addons.Length; i++)
+        {
+            var ri = new HudRect(addons[i].X, addons[i].Y, addons[i].Width, addons[i].Height);
+            for (var j = i + 1; j < addons.Length; j++)
+            {
+                var rj = new HudRect(addons[j].X, addons[j].Y, addons[j].Width, addons[j].Height);
+                Assert.False(ri.Intersects(rj), $"{addons[i].Name} overlaps {addons[j].Name}");
+            }
+        }
+    }
+
+    [Fact]
+    public void RightToLeft_ScootsBottomRightHudWidgetsToLeftSide()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(1280, 700, 620, 360);
+        var addons = new[]
+        {
+            Addon(10, "_MainCommand", 1600, 1020, 280, 40),
+            Addon(11, "_Money", 1740, 960, 140, 36),
+            Addon(12, "_BagWidget", 1580, 960, 140, 36),
+            Addon(13, "_Notification", 1680, 880, 200, 48),
+        };
+
+        var cmds = ApplyAndStep(tracker, true, chat, addons);
+        Assert.Equal(4, cmds.Count);
+        foreach (var a in addons)
+        {
+            Assert.True(a.X < 640, $"{a.Name} should move to the left side (was X={a.X})");
+            Assert.False(new HudRect(a.X, a.Y, a.Width, a.Height).Intersects(chat));
+        }
+
+        // Preserve non-overlapping relative layout among moved widgets
+        for (var i = 0; i < addons.Length; i++)
+        {
+            var ri = new HudRect(addons[i].X, addons[i].Y, addons[i].Width, addons[i].Height);
+            for (var j = i + 1; j < addons.Length; j++)
+            {
+                var rj = new HudRect(addons[j].X, addons[j].Y, addons[j].Width, addons[j].Height);
+                Assert.False(ri.Intersects(rj), $"{addons[i].Name} overlaps {addons[j].Name}");
+            }
+        }
+    }
+
+    [Fact]
+    public void ObstacleAvoidance_NudgesScootedTooltipAboveExistingBottomRightWidgets()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var mainCmd = Addon(10, "_MainCommand", 1610, 1020, 290, 48);
+        var money = Addon(11, "_Money", 1750, 986, 150, 30);
+        var bag = Addon(12, "_BagWidget", 1590, 986, 150, 30);
+        var detail = Addon(13, "ItemDetail", 24, 880, 280, 180, hudInit: false);
+        var addons = new[] { mainCmd, money, bag, detail };
+
+        var cmds = ApplyAndStep(tracker, true, chat, addons);
+        Assert.Single(cmds);
+        Assert.Equal(detail.Id, cmds[0].Id);
+
+        var moved = addons[3];
+        var movedRect = new HudRect(moved.X, moved.Y, moved.Width, moved.Height);
+        Assert.True(movedRect.Bottom <= 986, $"ItemDetail (Bottom={movedRect.Bottom}) should nudge above Y=986 widgets");
+        Assert.False(movedRect.Intersects(chat));
+        Assert.False(movedRect.Intersects(new HudRect(mainCmd.X, mainCmd.Y, mainCmd.Width, mainCmd.Height)));
+        Assert.False(movedRect.Intersects(new HudRect(money.X, money.Y, money.Width, money.Height)));
+        Assert.False(movedRect.Intersects(new HudRect(bag.X, bag.Y, bag.Width, bag.Height)));
+    }
+
+    [Fact]
+    public void ZeroPingPongAcrossFrames_AndCleanRestoreOnMoveOrDeactivate()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var addons = new[]
+        {
+            Addon(1, "_Notification", 24, 960, 220, 60),
+            Addon(2, "_Money", 1760, 1020, 140, 40),
+        };
+
+        var cmds1 = ApplyAndStep(tracker, true, chat, addons);
+        Assert.Single(cmds1);
+        Assert.Equal(1, tracker.ActiveCount);
+        var scootedX = addons[0].X;
+        var scootedY = addons[0].Y;
+        Assert.True(scootedX > 1200);
+
+        // Steady state across frames: zero commands
+        for (var f = 0; f < 5; f++)
+        {
+            var cmds = ApplyAndStep(tracker, true, chat, addons);
+            Assert.Empty(cmds);
+            Assert.Equal(scootedX, addons[0].X);
+            Assert.Equal(scootedY, addons[0].Y);
+        }
+
+        // Chat moves away (e.g. top-center): restores to exact original (24, 960)
+        var movedChat = new HudRect(650, 20, 620, 300);
+        var restoreCmds = ApplyAndStep(tracker, true, movedChat, addons);
+        Assert.Single(restoreCmds);
+        Assert.True(restoreCmds[0].IsRestore);
+        Assert.Equal(24, addons[0].X);
+        Assert.Equal(960, addons[0].Y);
+        Assert.Equal(0, tracker.ActiveCount);
+
+        // Scoot again then deactivate (e.g. closing chat / /hudlayout)
+        ApplyAndStep(tracker, true, chat, addons);
+        Assert.Equal(1, tracker.ActiveCount);
+        var deactivateCmds = ApplyAndStep(tracker, false, chat, addons);
+        Assert.Single(deactivateCmds);
+        Assert.True(deactivateCmds[0].IsRestore);
+        Assert.Equal(24, addons[0].X);
+        Assert.Equal(960, addons[0].Y);
+        Assert.Equal(0, tracker.ActiveCount);
+    }
+
+    [Fact]
+    public void DynamicLifecycle_ReScootsWhenGameResetsPosition_AndDropsWhenGameMovesClear()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var detail = Addon(20, "ItemDetail", 20, 820, 280, 160, hudInit: false);
+
+        var cmd1 = tracker.UpdateSingleDynamic(true, chat, ScreenW, ScreenH, detail);
+        Assert.NotNull(cmd1);
+        Assert.False(cmd1!.Value.IsRestore);
+        Assert.True(cmd1.Value.X > 1200);
+        var scootedX = cmd1.Value.X;
+        var scootedY = cmd1.Value.Y;
+
+        // Game resets ItemDetail back to (20, 820) on refresh -> immediately re-scoots same-frame
+        var cmd2 = tracker.UpdateSingleDynamic(true, chat, ScreenW, ScreenH, detail);
+        Assert.NotNull(cmd2);
+        Assert.Equal(scootedX, cmd2!.Value.X);
+        Assert.Equal(scootedY, cmd2.Value.Y);
+
+        // Game moves ItemDetail elsewhere clear of chat -> stops tracking without overwriting game's (1400, 400)
+        var elsewhere = detail with { X = 1400, Y = 400 };
+        var cmd3 = tracker.UpdateSingleDynamic(true, chat, ScreenW, ScreenH, elsewhere);
+        Assert.Null(cmd3);
+        Assert.Equal(0, tracker.ActiveCount);
+    }
+
+    [Fact]
+    public void RestoreOnHide_RestoresOriginalCoordsWhenAddonBecomesInvisible()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var addons = new[] { Addon(30, "OperationGuide", 24, 980, 240, 44, hudInit: false) };
+
+        ApplyAndStep(tracker, true, chat, addons);
+        Assert.Equal(1, tracker.ActiveCount);
+
+        addons[0] = addons[0] with { Visible = false };
+        var cmds = ApplyAndStep(tracker, true, chat, addons);
+        Assert.Single(cmds);
+        Assert.True(cmds[0].IsRestore);
+        Assert.Equal(24, addons[0].X);
+        Assert.Equal(980, addons[0].Y);
+        Assert.Equal(0, tracker.ActiveCount);
+    }
+
+    [Fact]
+    public void PairedItemDetailAndCompare_MoveTogetherSideBySide()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var addons = new[]
+        {
+            Addon(10, "_MainCommand", 1600, 1020, 300, 48),
+            Addon(40, "ItemDetail", 24, 880, 300, 160, hudInit: false),
+            // Sits mostly to the right of ItemDetail and outside/barely touching chat
+            Addon(41, "ItemDetailCompare", 640, 880, 300, 160, hudInit: false),
+        };
+
+        var cmds = ApplyAndStep(tracker, true, chat, addons);
+        Assert.Equal(2, cmds.Count);
+
+        var detailRect = new HudRect(addons[1].X, addons[1].Y, addons[1].Width, addons[1].Height);
+        var compareRect = new HudRect(addons[2].X, addons[2].Y, addons[2].Width, addons[2].Height);
+        Assert.Equal(detailRect.Y, compareRect.Y);
+        Assert.False(detailRect.Intersects(compareRect));
+        Assert.False(detailRect.Intersects(chat));
+        Assert.False(compareRect.Intersects(chat));
+    }
+
+    [Fact]
+    public void DenylistAndFramedWindows_AreNeverScooted()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var addons = new[]
+        {
+            Addon(50, "NamePlate", 20, 750, 200, 80, hudInit: false),
+            Addon(51, "FlyText", 20, 750, 200, 80, hudInit: false),
+            Addon(52, "_Exp", 20, 1040, 800, 20),
+            Addon(53, "_ActionBar", 20, 960, 400, 60),
+            Addon(54, "ChatLog", 20, 720, 480, 300),
+            Addon(55, "HudLayoutWindow", 20, 720, 300, 200, hudInit: false),
+            Addon(56, "ContextMenu", 20, 750, 180, 220, hudInit: false),
+            Addon(57, "Talk", 20, 750, 400, 160, hudInit: false),
+            Addon(58, "Inventory", 20, 720, 400, 320, framed: true, hudInit: true),
+            Addon(59, "Character", 20, 720, 400, 320, framed: true, hudInit: true),
+        };
+
+        var cmds = ApplyAndStep(tracker, true, chat, addons);
+        Assert.Empty(cmds);
+        Assert.Equal(0, tracker.ActiveCount);
+    }
+}

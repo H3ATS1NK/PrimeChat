@@ -53,6 +53,8 @@ internal sealed class ChatWindow : Window
     private Vector2 lastPos;
     private Vector2 lastSize;
     private long geometryDirtyAt;
+    private HudRect? settledHudRect;
+    private bool settledInGame;
 
     public ChatWindow(ChatUi ui) : base("Prime Chat###PrimeChatMain", BaseFlags)
     {
@@ -65,7 +67,11 @@ internal sealed class ChatWindow : Window
         RespectCloseHotkey = false;
         AllowPinning = true;       // Dalamud's title-bar menu: pin (no move / resize)
         AllowClickthrough = true;  // ... and click-through
-        IsOpen = ui.Host.Settings.WindowOpen; // open again if it was open last time
+        var initSettings = ui.Host.Settings;
+        IsOpen = initSettings.WindowOpen; // open again if it was open last time
+        settledInGame = !initSettings.PoppedOut;
+        if (!initSettings.PoppedOut && initSettings.InGameW > 0 && initSettings.InGameH > 0)
+            settledHudRect = new HudRect((int)MathF.Round(initSettings.InGameX), (int)MathF.Round(initSettings.InGameY), (int)MathF.Round(initSettings.InGameW), (int)MathF.Round(initSettings.InGameH));
         closeGate = new CloseGate(IsOpen);
         // our own X (see RequestClose): Dalamud's X cannot be told apart from its controller-B close
         ShowCloseButton = false;
@@ -123,6 +129,9 @@ internal sealed class ChatWindow : Window
 
     /// <summary>Drawn within the last 250 ms (not collapsed, not hidden by the game UI being hidden).</summary>
     public bool DrawnRecently => Environment.TickCount64 - drawnAt < 250;
+
+    internal HudRect? InGameHudRect =>
+        IsOpen && DrawnRecently && settledInGame && settledHudRect is { IsValid: true } r ? r : null;
 
     public void Uncollapse() => uncollapseFrames = 2;
 
@@ -611,7 +620,8 @@ internal sealed class ChatWindow : Window
             // 2026-12-06: the remembered spot is applied once at load, not left to ImGui's saved window settings (they are
             // keyed by the window title, which changed to "Prime Chat"). Only when a spot was saved for this place.
             placedAtLoad = true;
-            if (!s.PoppedOut && s.InGameW > 0 && s.InGameH > 0) PlaceFor(s);
+            if (s.PoppedOut && ViewportsEnabled && s.PopOutW > 0 && s.PopOutH > 0) PlaceFor(s);
+            else if (!s.PoppedOut && s.InGameW > 0 && s.InGameH > 0) PlaceFor(s);
         }
         if (s.PoppedOut && !ViewportsEnabled)
         {
@@ -660,14 +670,21 @@ internal sealed class ChatWindow : Window
     /// <summary>Remembers where the window is, per place (see SaveGeometry for the coordinates); saved after a move ends.</summary>
     private void TrackGeometry(ChatSettings s, long now)
     {
+        settledInGame = !(s.PoppedOut && ViewportsEnabled);
         if (placeFrames > 0) return;
         var pos = ImGui.GetWindowPos();
         var size = ImGui.GetWindowSize();
-        if (pos != lastPos || size != lastSize)
+        var moved = pos != lastPos || size != lastSize;
+        if (moved)
         {
             lastPos = pos;
             lastSize = size;
             geometryDirtyAt = now;
+        }
+        if (settledInGame && !(ImGui.IsMouseDown(ImGuiMouseButton.Left) && (moved || geometryDirtyAt != 0)))
+        {
+            var rel = pos - ImGui.GetMainViewport().Pos;
+            settledHudRect = new HudRect((int)MathF.Round(rel.X), (int)MathF.Round(rel.Y), (int)MathF.Round(size.X), (int)MathF.Round(size.Y));
         }
         if (geometryDirtyAt == 0 || ImGui.IsMouseDown(ImGuiMouseButton.Left) || now - geometryDirtyAt < 500) return;
         geometryDirtyAt = 0;
@@ -776,7 +793,8 @@ internal sealed class ChatWindow : Window
     {
         var (_, id) = ui.Host.Store.LastIncomingTell;
         if (id <= ui.TellSeenId || tab == null || ui.Search.IsOpen || feed.Filter.Length > 0) return;
-        if (tab.Channels.Contains(ChatChannel.TellIncoming) && feed.AtBottom && DrawnRecently) ui.TellSeenId = id;
+        if (tab.Channels.Contains(ChatChannel.TellIncoming) && feed.ContainsMessage(id) && feed.AtBottom && DrawnRecently)
+            ui.TellSeenId = id;
     }
 
     private bool TellNoticeActive(out string from)

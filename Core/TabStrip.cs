@@ -12,7 +12,7 @@ namespace PrimeChat.Core;
 /// </summary>
 public static class TabStrip
 {
-    private static readonly Regex Numbered = new(@"^(?<word>.*?)\s*(?<n>\d+)$", RegexOptions.CultureInvariant);
+    private static readonly Regex Numbered = new(@"^(?<word>.*?)\s*(?<n>\d+)$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
 
     /// <summary>A shorter label for a tight strip ("General" -> "Gen", "Free Company" -> "FC", "Linkshell 1" -> "LS1").
     /// Tell tabs (partner set) use the partner's first name. Returns the name itself when nothing shorter fits.</summary>
@@ -43,7 +43,9 @@ public static class TabStrip
             case "shout": return "Sh";
             case "yell": return "Yell";
         }
-        var m = Numbered.Match(n);
+        Match m;
+        try { m = Numbered.Match(n); }
+        catch (RegexMatchTimeoutException) { m = Match.Empty; }
         if (m.Success)
         {
             var w = m.Groups["word"].Value.Trim().ToLowerInvariant();

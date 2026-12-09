@@ -86,6 +86,7 @@ public sealed class ChatUi : IChatUi
     // ------------------------------------------------------------------ IChatUi
 
     public bool IsOpen => Main.IsOpen && Main.DrawnRecently;
+    public HudRect? InGameHudRect => Main.InGameHudRect;
 
     // ---- diag.txt only (states and counts)
     internal bool DiagMainOpen => Main.IsOpen;
@@ -178,8 +179,10 @@ public sealed class ChatUi : IChatUi
         Main.RequestFocus = true;
         Pending.Enqueue(() =>
         {
-            Input.StartTell(target.Trim());
-            SetStatus("Tell to " + target.Trim() + ": type your line and press Enter.", StatusKind.Info);
+            var trimmed = target.Trim();
+            SwitchTellTabIfOnOtherPartner(trimmed);
+            Input.StartTell(trimmed);
+            SetStatus("Tell to " + trimmed + ": type your line and press Enter.", StatusKind.Info);
         });
     }
 
@@ -198,8 +201,34 @@ public sealed class ChatUi : IChatUi
                 return;
             }
             TellSeenId = Math.Max(TellSeenId, id);
+            SwitchTellTabIfOnOtherPartner(from);
             Input.StartTell(from);
         });
+    }
+
+    /// <summary>When replying/starting a tell to someone else while viewing another person's tell tab, switch tabs instead of sending on their tab.</summary>
+    private void SwitchTellTabIfOnOtherPartner(string target)
+    {
+        var cur = CurrentTab;
+        if (cur?.TellPartner == null || TellTarget.SamePerson(cur.TellPartner, target)) return;
+        TabDefinition? dest = null;
+        TabDefinition? tellCapable = null;
+        TabDefinition? nonTell = null;
+        foreach (var t in Host.Settings.Tabs)
+        {
+            if (t.TellPartner != null && TellTarget.SamePerson(t.TellPartner, target)) { dest = t; break; }
+            if (t.TellPartner == null)
+            {
+                nonTell ??= t;
+                if (tellCapable == null && (t.Channels.Contains(ChatChannel.TellOutgoing) || t.Channels.Contains(ChatChannel.TellIncoming)))
+                    tellCapable = t;
+            }
+        }
+        dest ??= tellCapable ?? nonTell;
+        if (dest == null && Host.Settings.Tabs.Count > 0) dest = Host.Settings.Tabs[0];
+        if (dest == null || dest.Id == cur.Id) return;
+        Main.Tabs.Select(dest.Id);
+        Input.LoadTab(dest);
     }
 
     /// <summary>Id of the newest incoming tell the player has seen (the status-line notice shows newer ones).</summary>
@@ -284,27 +313,23 @@ public sealed class ChatUi : IChatUi
         catch (Exception ex) { ReportError(ex, "settings changed"); }
     }
 
-    private string status = "";
-    private StatusKind statusKind;
-    private long statusAt;
+    private sealed record StatusEntry(string Text, StatusKind Kind, long At);
+    private volatile StatusEntry? statusEntry;
 
     public void ReportNotSent(string message) => SetStatus(message, StatusKind.Warning);
     public void ReportInfo(string message) => SetStatus(message, StatusKind.Info);
 
-    internal void SetStatus(string text, StatusKind kind)
-    {
-        status = text ?? "";
-        statusKind = kind;
-        statusAt = Environment.TickCount64;
-    }
+    internal void SetStatus(string text, StatusKind kind) =>
+        statusEntry = string.IsNullOrEmpty(text) ? null : new StatusEntry(text, kind, Environment.TickCount64);
 
     /// <summary>The current status line text (empty when expired).</summary>
     internal (string Text, StatusKind Kind) CurrentStatus()
     {
-        if (status.Length == 0) return ("", StatusKind.Info);
-        var life = statusKind == StatusKind.Info ? 5000 : statusKind == StatusKind.Warning ? 10000 : 15000;
-        if (Environment.TickCount64 - statusAt > life) { status = ""; return ("", StatusKind.Info); }
-        return (status, statusKind);
+        var cur = statusEntry;
+        if (cur == null || cur.Text.Length == 0) return ("", StatusKind.Info);
+        var life = cur.Kind == StatusKind.Info ? 5000 : cur.Kind == StatusKind.Warning ? 10000 : 15000;
+        if (Environment.TickCount64 - cur.At > life) { statusEntry = null; return ("", StatusKind.Info); }
+        return (cur.Text, cur.Kind);
     }
 
     internal void ReportError(Exception ex, string where)
@@ -345,12 +370,10 @@ public sealed class ChatUi : IChatUi
     {
         if (string.IsNullOrWhiteSpace(partner)) return;
         var tabs = Host.Settings.Tabs;
-        var name = NameOnly(partner);
         foreach (var t in tabs)
         {
             if (t.TellPartner == null) continue;
-            if (string.Equals(t.TellPartner, partner, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(NameOnly(t.TellPartner), name, StringComparison.OrdinalIgnoreCase))
+            if (TellTarget.SamePerson(t.TellPartner, partner))
             {
                 Main.Tabs.Select(t.Id);
                 return;

@@ -21,10 +21,11 @@ internal struct VisualLine
     public int Line;
     /// <summary>Fold / day / unread lines: the text.</summary>
     public string? Label;
-    /// <summary>Fold lines: key (Id of the run's first message), first message index, run length, expanded state.</summary>
+    /// <summary>Fold lines: key (Id of the run's first message), first message index, run length, category, expanded state.</summary>
     public long FoldKey;
     public int First;
     public int Count;
+    public SpamCategory Category;
     public bool Expanded;
 }
 
@@ -36,6 +37,7 @@ internal struct VisualLine
 internal sealed class LinePainter
 {
     private readonly ChatUi ui;
+    private readonly List<int> foldScratch = new();
     private LinkInfo? hoveredLink;
     private LinkInfo? nextHoveredLink;
     private long hoveredKey;
@@ -54,6 +56,9 @@ internal sealed class LinePainter
 
     /// <summary>Message drawn with a highlight behind every line (the hit in a context view); null = none.</summary>
     public ChatMessage? Highlight { get; set; }
+
+    /// <summary>Display options used for resolving fold members in tooltips.</summary>
+    public DisplayOptions? Options { get; set; }
 
     /// <param name="messages">The message list fold lines index into (for fold tooltips); may be null.</param>
     /// <param name="idsByIndex">Use the line index for ImGui ids (search results: messages from history have Id 0).</param>
@@ -166,14 +171,14 @@ internal sealed class LinePainter
         var L = line.Layout!;
         var m = L.Message;
         var lineH = fonts.LineHeight;
-        var key = idsByIndex || m.Id == 0 ? -(index + 1L) : m.Id;
+        var key = idsByIndex || m.Id == 0 ? -(index - line.Line + 1L) : m.Id;
         var from = L.LineStart[line.Line];
         var to = L.LineStart[line.Line + 1];
 
         // backgrounds
         if (L.Mention) dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.MentionBg, alpha));
         if (Highlight != null && ReferenceEquals(Highlight, m)) dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.MatchBg, alpha * 0.6f));
-        if (hoveredKey != 0 && hoveredKey == (idsByIndex ? MessageKeyFor(m, key) : key))
+        if (hoveredKey != 0 && hoveredKey == key)
             dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.HoverBg, alpha));
         if (DimEmotes && m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote) alpha *= 0.72f;
 
@@ -202,7 +207,7 @@ internal sealed class LinePainter
             }
         }
 
-        ImGui.PushID((nint)(key * 64 + Math.Min(line.Line, 63)));
+        ImGui.PushID((nint)(key * 1024 + Math.Min(line.Line, 1023)));
         try
         {
             // one button per link span on this line (submitted first: the first hovered item wins)
@@ -237,7 +242,7 @@ internal sealed class LinePainter
             ImGui.SetItemAllowOverlap();
             var lineHovered = ImGui.IsItemHovered();
             var lineFocused = ImGui.IsItemFocused();
-            if (lineHovered || (lineFocused && ui.NavVisible)) nextHoveredKey = idsByIndex ? MessageKeyFor(m, key) : key;
+            if (lineHovered || (lineFocused && ui.NavVisible)) nextHoveredKey = key;
             if (ImGui.IsItemClicked(ImGuiMouseButton.Right) || (lineFocused && ui.ContextPressed) || (lineClicked && ui.PadMode))
                 ui.Links.Context(null, m);
             else if (lineClicked) ClickedMessage = m;
@@ -247,9 +252,6 @@ internal sealed class LinePainter
             ImGui.PopID();
         }
     }
-
-    /// <summary>For search results all lines of one message share the key of its first line.</summary>
-    private static long MessageKeyFor(ChatMessage m, long fallback) => m.Id != 0 ? m.Id : fallback;
 
     private static float TrimmedWidth(in Run run, in FontSet fonts)
     {
@@ -265,11 +267,21 @@ internal sealed class LinePainter
         {
             ImGui.PushTextWrapPos(ImGui.GetFontSize() * 28f);
             var n = Math.Min(3, line.Count);
-            for (var k = 0; k < n; k++)
+            RowBuilder.FoldMembers(messages, Options ?? new DisplayOptions(),
+                new DisplayRow(RowKind.FoldSummary, line.First, n, false, line.Category, default), foldScratch);
+            if (foldScratch.Count > 0)
             {
-                var idx = line.First + k;
-                if (idx < 0 || idx >= messages.Count) break;
-                ImGui.TextUnformatted(messages[idx].PlainText);
+                foreach (var idx in foldScratch)
+                    if ((uint)idx < (uint)messages.Count) ImGui.TextUnformatted(messages[idx].PlainText);
+            }
+            else
+            {
+                for (var k = 0; k < n; k++)
+                {
+                    var idx = line.First + k;
+                    if (idx < 0 || idx >= messages.Count) break;
+                    ImGui.TextUnformatted(messages[idx].PlainText);
+                }
             }
             if (line.Count > n) ImGui.TextColored(Theme.Muted, $"... and {line.Count - n} more. Click to show them.");
             else ImGui.TextColored(Theme.Muted, "Click to show them.");
@@ -347,6 +359,13 @@ internal sealed class FeedView
 
     public string Filter => filter;
 
+    public bool ContainsMessage(long id)
+    {
+        for (var i = msgs.Count - 1; i >= 0; i--)
+            if (msgs[i].Id == id) return true;
+        return false;
+    }
+
     /// <summary>Quick filter (session only, this feed only). "" turns it off.</summary>
     public void SetFilter(string text)
     {
@@ -363,7 +382,7 @@ internal sealed class FeedView
         filtered.Clear();
         foreach (var m in msgs)
             if (m.PlainText.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                || m.SenderName.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                || m.SenderDisplay.Contains(filter, StringComparison.OrdinalIgnoreCase))
                 filtered.Add(m);
     }
 
@@ -530,6 +549,7 @@ internal sealed class FeedView
             ImGui.TextColored(Theme.Muted, filter.Length > 0 ? "No line in this tab contains \"" + filter + "\"."
                 : msgs.Count == 0 ? "Nothing here yet: messages for this tab appear as they arrive." : "Everything here is hidden by the spam settings.");
         painter.DimEmotes = settings.DimEmotes;
+        painter.Options = options;
         painter.Paint(lines, View, fonts, width, alpha, false);
         if (painter.ClickedFold != 0)
         {
@@ -621,7 +641,7 @@ internal sealed class FeedView
                 {
                     if ((uint)row.Index >= (uint)msgs.Count) break;
                     var m = msgs[row.Index];
-                    if (expanded.Contains(m.Id))
+                    if (expanded.Contains(m.Id) && IsExpandedFoldStart(r))
                         lines.Add(new VisualLine { Kind = LineKind.Fold, FoldKey = m.Id, First = row.Index, Expanded = true, Label = "Fold these lines again" });
                     var L = cache.Get(m, row.ShowHeader, tag, style, fonts, width);
                     for (var l = 0; l < L.LineCount; l++) lines.Add(new VisualLine { Kind = LineKind.Message, Layout = L, Line = l });
@@ -633,7 +653,7 @@ internal sealed class FeedView
                     var key = msgs[row.Index].Id;
                     lines.Add(new VisualLine
                     {
-                        Kind = LineKind.Fold, FoldKey = key, First = row.Index, Count = row.Count,
+                        Kind = LineKind.Fold, FoldKey = key, First = row.Index, Count = row.Count, Category = row.Category,
                         Label = CachedFoldLabel(row.Category, row.Count),
                     });
                     break;
@@ -646,6 +666,23 @@ internal sealed class FeedView
                     break;
             }
         }
+    }
+
+    private bool IsExpandedFoldStart(int rowIdx)
+    {
+        if (options is not { ApplySpam: true }) return false;
+        var row = rows[rowIdx];
+        if (row.Category == SpamCategory.None || !options.Spam.TryGetValue(row.Category, out var mode) || mode != SpamMode.Fold)
+            return false;
+        var min = Math.Max(2, options.FoldMinRun);
+        var count = 0;
+        for (var k = rowIdx; k < rows.Count; k++)
+        {
+            var r = rows[k];
+            if (r.Kind != RowKind.Message || r.Category != row.Category) break;
+            if (++count >= min) return true;
+        }
+        return false;
     }
 
     private string DayLabel(DateOnly day)

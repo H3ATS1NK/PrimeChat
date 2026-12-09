@@ -51,6 +51,7 @@ internal sealed class SettingsWindow : Window
     {
         section = Section.Tabs;
         selectedTabId = tabId;
+        confirmDelete = false;
         IsOpen = true;
         BringToFront();
     }
@@ -201,6 +202,8 @@ internal sealed class SettingsWindow : Window
         }
         Check("Hide the title bar", s.HideTitleBar, v => s.HideTitleBar = v);
         Hint("Search, controller, pop out and settings then sit at the end of the tab row. Dalamud's pin and click-through menu needs the title bar.");
+        if (s.HideNativeChat)
+            Check("Scoot HUD elements beneath Prime Chat to the other side##win", s.ScootHudUnderChat, v => s.ScootHudUnderChat = v);
         PopOutControls();
         DesktopWindowControls();
         CompanionControls();
@@ -237,7 +240,23 @@ internal sealed class SettingsWindow : Window
             var k = s.HighlightKeywords[i];
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
             if (ImGui.InputText("##hl", ref k, 40)) s.HighlightKeywords[i] = k;
-            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+            if (ImGui.IsItemDeactivatedAfterEdit())
+            {
+                var trimmed = (s.HighlightKeywords[i] ?? "").Trim();
+                if (trimmed.Length < 2)
+                {
+                    ui.SetStatus("Highlight words need at least 2 letters.", StatusKind.Info);
+                    remove = i;
+                }
+                else
+                {
+                    var dup = false;
+                    for (var j = 0; j < s.HighlightKeywords.Count; j++)
+                        if (j != i && string.Equals(s.HighlightKeywords[j].Trim(), trimmed, StringComparison.OrdinalIgnoreCase)) { dup = true; break; }
+                    if (dup) remove = i;
+                    else { s.HighlightKeywords[i] = trimmed; Changed(); }
+                }
+            }
             ImGui.SameLine();
             if (PrimeTheme.SmallButton("Delete")) remove = i;
             ImGui.PopID();
@@ -307,7 +326,7 @@ internal sealed class SettingsWindow : Window
         var open = ui.Host.DesktopWindowOpen;
         if (PrimeTheme.SecondaryButton(open ? "Close the desktop window" : "Open the desktop window")) ui.ToggleDesktopWindow();
         Hint("Chat in its own Windows window that you can move anywhere, even with one monitor (/pchat popout). It shows one tab, "
-             + "can stay on top of the game, and sends only lines you type there and confirm with Enter. It closes when the plugin reloads.");
+             + "remembers its position, size and Always-on-top state, and sends only lines you type there and confirm with Enter.");
     }
 
     /// <summary>The companion app: a separate desktop window for chat, next to the game (works with one monitor).</summary>
@@ -410,12 +429,14 @@ internal sealed class SettingsWindow : Window
             var t = TabPresets.Create(key);
             tabs.Add(t);
             selectedTabId = t.Id;
+            confirmDelete = false;
             Changed(true);
         }, sameLineFirst: true, custom: () =>
         {
             var t = new TabDefinition { Name = "New tab" };
             tabs.Add(t);
             selectedTabId = t.Id;
+            confirmDelete = false;
             Changed(true);
         });
         PrimeTheme.Divider(2f);
@@ -439,7 +460,11 @@ internal sealed class SettingsWindow : Window
                     Changed(true);
                 }
                 ImGui.SameLine();
-                if (ImGui.Selectable(t.Name, t.Id == selectedTabId)) selectedTabId = t.Id;
+                var label = t.TellPartner != null && !t.Name.Contains(t.TellPartner, StringComparison.OrdinalIgnoreCase)
+                    ? $"{t.Name} ({t.TellPartner})"
+                    : t.Name;
+                if (ImGui.Selectable(label, t.Id == selectedTabId)) { selectedTabId = t.Id; confirmDelete = false; }
+                if (t.TellPartner != null && ImGui.IsItemHovered()) PrimeTheme.Tooltip("Tell tab with " + t.TellPartner);
                 ImGui.PopID();
             }
             if (tabs.Count == 0) ImGui.TextColored(Theme.Muted, "No tabs.");
@@ -450,7 +475,7 @@ internal sealed class SettingsWindow : Window
         if (ImGui.BeginChild("##pc_tabedit", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
         {
             var idx = ChatUi.IndexOfTab(tabs, selectedTabId);
-            if (idx < 0 && tabs.Count > 0) { idx = 0; selectedTabId = tabs[0].Id; }
+            if (idx < 0 && tabs.Count > 0) { idx = 0; selectedTabId = tabs[0].Id; confirmDelete = false; }
             if (idx >= 0) TabEditor(tabs, idx);
         }
         ImGui.EndChild();
@@ -462,7 +487,12 @@ internal sealed class SettingsWindow : Window
         var name = tab.Name;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
         if (ImGui.InputText("Name", ref name, 40)) { if (name.Trim().Length > 0) tab.Name = name; }
-        if (ImGui.IsItemDeactivatedAfterEdit()) Changed(true);
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            var trimmed = tab.Name.Trim();
+            if (trimmed.Length > 0) tab.Name = trimmed;
+            Changed(true);
+        }
         ImGui.SameLine();
         if (tab.TellPartner != null)
         {
@@ -667,7 +697,11 @@ internal sealed class SettingsWindow : Window
             var k = s.LootKeywords[i];
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
             if (ImGui.InputText("##kw", ref k, 80)) s.LootKeywords[i] = k;
-            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+            if (ImGui.IsItemDeactivatedAfterEdit())
+            {
+                if (string.IsNullOrWhiteSpace(s.LootKeywords[i])) remove = i;
+                else Changed();
+            }
             ImGui.SameLine();
             if (PrimeTheme.SmallButton("Delete")) remove = i;
             ImGui.PopID();
@@ -678,9 +712,13 @@ internal sealed class SettingsWindow : Window
         ImGui.SameLine();
         if ((PrimeTheme.SmallButton("Add") || add) && newKeyword.Length > 0)
         {
-            s.LootKeywords.Add(newKeyword);
+            if (!string.IsNullOrWhiteSpace(newKeyword)
+                && !s.LootKeywords.Exists(x => string.Equals(x, newKeyword, StringComparison.OrdinalIgnoreCase)))
+            {
+                s.LootKeywords.Add(newKeyword);
+                Changed();
+            }
             newKeyword = "";
-            Changed();
         }
     }
 
@@ -711,6 +749,8 @@ internal sealed class SettingsWindow : Window
         {
             ImGui.Indent();
             Check("The game's chat key (Enter, /) opens Prime Chat's input instead", s.RedirectGameChatKey, v => s.RedirectGameChatKey = v);
+            Check("Scoot HUD elements beneath Prime Chat to the other side of the screen", s.ScootHudUnderChat, v => s.ScootHudUnderChat = v);
+            Hint("On by default. Moves HUD widgets, corner prompts and fixed tooltips out from under Prime Chat, and puts them back when Prime Chat moves or closes (paused during HUD Layout).");
             ImGui.Unindent();
             Check("\"Link in chat (Prime Chat)\" in the inventory right-click menu", s.InventoryLinkMenu, v => s.InventoryLinkMenu = v);
             ImGui.TextColored(Theme.Muted, ui.Host.NativeChatHidden ? "The game's chat window is hidden right now." : "The game's chat window is visible right now.");
@@ -923,7 +963,7 @@ internal sealed class SettingsWindow : Window
         if (PrimeTheme.SecondaryButton("Open history folder")) ui.Host.OpenHistoryFolder();
         ImGui.SameLine();
         if (PrimeTheme.SecondaryButton("Delete all history...")) ImGui.OpenPopup("Delete history?##pc_hdel");
-        if (ImGui.BeginPopupModal("Delete history?##pc_hdel", ImGuiWindowFlags.AlwaysAutoResize))
+        if (ImGui.BeginPopupModal("Delete history?##pc_hdel", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings))
         {
             try
             {
@@ -942,7 +982,7 @@ internal sealed class SettingsWindow : Window
                 }
                 ImGui.SameLine();
                 if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
-                if (PrimeTheme.SecondaryButton("Cancel") || ImGui.IsKeyPressed(ImGuiKey.Escape)) ImGui.CloseCurrentPopup();
+                if (PrimeTheme.SecondaryButton("Cancel") || ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) ImGui.CloseCurrentPopup();
                 ImGui.SetItemDefaultFocus();
             }
             finally
@@ -969,7 +1009,7 @@ internal sealed class SettingsWindow : Window
         ImGui.BulletText("The game's chat window is always restored when Prime Chat closes or unloads.");
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
-        ImGui.TextColored(Theme.Muted, "Commands: /pchat (window), /pchat settings, /pchat focus, /pchat reply, /pchat pad (controller mode).");
+        ImGui.TextColored(Theme.Muted, "Commands: /pchat (window), /pchat settings, /pchat focus, /pchat reply, /pchat pad (controller mode), /pchat popout (desktop window).");
     }
 
     // ------------------------------------------------------------------ helpers

@@ -162,4 +162,26 @@ public class SettingsPersistenceTests
         Assert.Equal(0, o.RetentionDays);
         Assert.Contains(ChatChannel.Damage, o.ExcludedChannels);
     }
+
+    [Fact]
+    public void DesktopWindowSettings_RoundTrip()
+    {
+        var h = new Holder
+        {
+            Settings = new ChatSettings
+            {
+                DesktopX = 120f,
+                DesktopY = 90f,
+                DesktopW = 820f,
+                DesktopH = 510f,
+                DesktopOnTop = true,
+            },
+        };
+        var back = JsonConvert.DeserializeObject<Holder>(JsonConvert.SerializeObject(h, Json), Json)!;
+        Assert.Equal(120f, back.Settings.DesktopX);
+        Assert.Equal(90f, back.Settings.DesktopY);
+        Assert.Equal(820f, back.Settings.DesktopW);
+        Assert.Equal(510f, back.Settings.DesktopH);
+        Assert.True(back.Settings.DesktopOnTop);
+    }
 }

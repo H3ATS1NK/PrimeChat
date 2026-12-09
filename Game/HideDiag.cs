@@ -83,6 +83,7 @@ internal sealed class HideDiag
         sb.AppendLine("[settings]");
         sb.Append("HideNativeChat: ").AppendLine(s.HideNativeChat.ToString());
         sb.Append("RedirectGameChatKey: ").AppendLine(s.RedirectGameChatKey.ToString());
+        sb.Append("ScootHudUnderChat: ").AppendLine(s.ScootHudUnderChat.ToString());
         sb.Append("InventoryLinkMenu: ").AppendLine(s.InventoryLinkMenu.ToString());
         sb.Append("PoppedOut: ").AppendLine(s.PoppedOut.ToString());
         sb.AppendLine();
@@ -129,6 +130,14 @@ internal sealed class HideDiag
         sb.Append("count: ").Append(hider.Restores.ToString(CultureInfo.InvariantCulture))
           .Append(", last reason: ").Append(hider.LastRestoreReason.Length > 0 ? hider.LastRestoreReason : "-")
           .Append(", last: ").AppendLine(Age(hider.LastRestoreAt, now));
+        sb.AppendLine();
+        sb.AppendLine("[hud scoot]");
+        var scoot = h.Scooter;
+        sb.Append("active: ").Append(scoot.IsActive.ToString())
+          .Append(", lifecycle listeners: ").Append(scoot.EventsActive ? "registered" : "not registered")
+          .Append(", scooted now: ").Append(scoot.ActiveCount.ToString(CultureInfo.InvariantCulture))
+          .Append(", total scoots: ").Append(scoot.TotalScoots.ToString(CultureInfo.InvariantCulture))
+          .Append(", total restores: ").AppendLine(scoot.TotalRestores.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine();
         sb.AppendLine("[enter redirect]");
         sb.Append("native input active now: ").AppendLine(h.NativeInputActiveNow.ToString());
@@ -195,12 +204,12 @@ internal sealed class HideDiag
         sb.Append("last event: ").Append(comp.LastEvent.Length > 0 ? comp.LastEvent : "-")
           .Append(", ").AppendLine(Age(comp.LastEventAt, now));
         sb.AppendLine("[desktop window]");
-        var dw = h.Desktop;
-        sb.Append("open: ").Append(dw.IsOpen.ToString()).Append(", opens: ").Append(dw.Opens.ToString(CultureInfo.InvariantCulture))
-          .Append(", on top: ").Append(dw.OnTop.ToString())
-          .Append(", sends ok: ").Append(dw.SendsOk.ToString(CultureInfo.InvariantCulture))
-          .Append(", refused: ").Append(dw.SendsRefused.ToString(CultureInfo.InvariantCulture))
-          .Append(", last error: ").AppendLine(dw.LastError.Length > 0 ? dw.LastError : "-");
+        var dw = h.DesktopIfCreated;
+        sb.Append("open: ").Append((dw?.IsOpen ?? false).ToString()).Append(", opens: ").Append((dw?.Opens ?? 0).ToString(CultureInfo.InvariantCulture))
+          .Append(", on top: ").Append((dw?.OnTop ?? false).ToString())
+          .Append(", sends ok: ").Append((dw?.SendsOk ?? 0).ToString(CultureInfo.InvariantCulture))
+          .Append(", refused: ").Append((dw?.SendsRefused ?? 0).ToString(CultureInfo.InvariantCulture))
+          .Append(", last error: ").AppendLine(dw != null && dw.LastError.Length > 0 ? dw.LastError : "-");
         sb.AppendLine();
         sb.AppendLine("[last error]");
         var err = BridgeLog.LastError;

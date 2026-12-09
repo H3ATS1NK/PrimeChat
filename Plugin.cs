@@ -70,7 +70,7 @@ public sealed class Plugin : IDalamudPlugin
             Host.Start(Ui);
             Svc.Commands.AddHandler(Command, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Toggle Prime Chat. /pchat settings (settings window) · /pchat focus (cursor in the input) · /pchat reply (tell to whoever sent you the last tell; nothing is sent) · /pchat pad (controller mode on/off; Start leaves it)",
+                HelpMessage = "Toggle Prime Chat. /pchat settings (settings window) · /pchat focus (cursor in the input) · /pchat reply (tell to whoever sent you the last tell; nothing is sent) · /pchat pad (controller mode on/off; Start leaves it) · /pchat popout (desktop window)",
             });
         }
         catch

@@ -160,7 +160,7 @@ internal sealed class SearchPanel : IDisposable
         changed |= ImGui.Checkbox("Match case", ref matchCase);
         ImGui.SameLine();
         changed |= ImGui.Checkbox("Regex", ref regex);
-        PrimeTheme.Tooltip("The search text is a .NET regular expression (stops after 250 ms per line)");
+        PrimeTheme.Tooltip("The search text is a .NET regular expression (stops after 100 ms per line)");
         ImGui.SameLine();
         var chanLabel = channels.Count == 0 ? "All channels" : channels.Count.ToString(CultureInfo.InvariantCulture) + " channels";
         if (PrimeTheme.SmallButton(chanLabel + "##pc_qch")) ImGui.OpenPopup("##pc_qchpop");
@@ -371,13 +371,20 @@ internal sealed class SearchPanel : IDisposable
                 {
                     if (!DateTime.TryParseExact(customFrom.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var f))
                     { err = "From date: use yyyy-MM-dd, e.g. 2026-12-01."; return false; }
-                    from = new DateTimeOffset(f.Date).ToUniversalTime();
+                    try { from = new DateTimeOffset(f.Date).ToUniversalTime(); }
+                    catch (ArgumentOutOfRangeException) { from = DateTimeOffset.MinValue; }
                 }
                 if (customTo.Trim().Length > 0)
                 {
                     if (!DateTime.TryParseExact(customTo.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var t))
                     { err = "To date: use yyyy-MM-dd, e.g. 2026-12-06."; return false; }
-                    to = new DateTimeOffset(t.Date.AddDays(1).AddTicks(-1)).ToUniversalTime();
+                    try { to = t.Date == DateTime.MaxValue.Date ? DateTimeOffset.MaxValue : new DateTimeOffset(t.Date.AddDays(1).AddTicks(-1)).ToUniversalTime(); }
+                    catch (ArgumentOutOfRangeException) { to = DateTimeOffset.MaxValue; }
+                }
+                if (from.HasValue && to.HasValue && from.Value > to.Value)
+                {
+                    err = "From date is after the to date.";
+                    return false;
                 }
                 break;
         }
@@ -507,7 +514,8 @@ internal sealed class SearchPanel : IDisposable
         {
             if (!visible) return;
             var width = ImGui.GetContentRegionAvail().X;
-            var key = HashCode.Combine((int)(width / 8f), ui.Host.FontGeneration, ui.SettingsVersion, (int)(fonts.RegularSize * 10));
+            var key = HashCode.Combine((int)(width / 8f), ui.Host.FontGeneration, ui.SettingsVersion, ui.Style.MentionKey,
+                                       (int)(fonts.RegularSize * 10), (int)(fonts.BoldSize * 10), (int)(fonts.SmallSize * 10));
             if (key != layoutKey) { layoutKey = key; linesDirty = true; }
             painter.DimEmotes = ui.Host.Settings.DimEmotes;
             if (InContext)

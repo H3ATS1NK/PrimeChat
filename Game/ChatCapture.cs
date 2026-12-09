@@ -204,14 +204,14 @@ internal sealed class ChatCapture : IDisposable
         }
     }
 
-    /// <summary>World id/name for a player, only when it differs from the local player's current world (else 0/"").</summary>
+    /// <summary>Home world id (always kept when known) and display world name (only when it differs from the local player's current world).</summary>
     private (uint Id, string Name) WorldFor(PlayerPayload pp)
     {
         uint wid;
         try { wid = pp.World.RowId; } catch { return (0, ""); }
         Remember(pp, wid);
-        if (wid == 0 || wid == host.LocalWorldId) return (0, "");
-        return (wid, WorldName(wid));
+        if (wid == 0) return (0, "");
+        return (wid, wid == host.LocalWorldId ? "" : WorldName(wid));
     }
 
     // 2026-12-06 tell world: name -> home world of players seen in chat, for completing "/t First Last" (memory only)

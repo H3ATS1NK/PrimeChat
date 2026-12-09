@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PrimeChat.Core;
 
@@ -341,6 +342,22 @@ public static class TellTarget
     public static string Format(string playerName, string worldName) =>
         string.IsNullOrEmpty(worldName) ? playerName ?? "" : (playerName ?? "") + "@" + worldName;
 
+    /// <summary>True when a and b refer to the same player ("First Last" or "First Last@World"): names match
+    /// case-insensitively, and when both specify a world, worlds match too. Never throws.</summary>
+    public static bool SamePerson(string? a, string? b)
+    {
+        static (string Name, string World) Split(string? s)
+        {
+            var t = (s ?? "").Trim();
+            var at = t.IndexOf('@');
+            return at < 0 ? (t, "") : (t.Substring(0, at).Trim(), t.Substring(at + 1).Trim());
+        }
+        var (an, aw) = Split(a);
+        var (bn, bw) = Split(b);
+        if (an.Length == 0 || !string.Equals(an, bn, StringComparison.OrdinalIgnoreCase)) return false;
+        return aw.Length == 0 || bw.Length == 0 || string.Equals(aw, bw, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// 2026-12-06 tell world: the game refuses a typed /tell without "@World", even to someone on your own world ("To use
     /// that command, you must add the World name..."). A "First Last" target gets the world PrimeChat last saw that player
@@ -356,6 +373,11 @@ public static class TellTarget
         return string.IsNullOrEmpty(w) || !w.All(char.IsLetter) ? t : name + "@" + w;
     }
 
+    private static readonly Regex TellCommandRegex = new(
+        @"^(\s*/(?:t|tell)\s+)(\S+ \S+)(\s.*)?$",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(50));
+
     /// <summary>
     /// A typed "/t First Last text" or "/tell First Last text" (any case) with no world: the same line with the world added
     /// to the name (see WithWorld). Every other line, including "/t &lt;t&gt; hi" and "/r hi", comes back unchanged.
@@ -363,8 +385,9 @@ public static class TellTarget
     public static string CompleteCommand(string line, Func<string, string?>? knownWorld, string? localWorld)
     {
         var s = line ?? "";
-        var m = System.Text.RegularExpressions.Regex.Match(s, @"^(\s*/(?:t|tell)\s+)(\S+ \S+)(\s.*)?$",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        Match m;
+        try { m = TellCommandRegex.Match(s); }
+        catch (RegexMatchTimeoutException) { return s; }
         if (!m.Success || m.Groups[2].Value.Contains('@')) return s;
         var completed = WithWorld(m.Groups[2].Value, knownWorld, localWorld);
         return completed == m.Groups[2].Value ? s : m.Groups[1].Value + completed + m.Groups[3].Value;

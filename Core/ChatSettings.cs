@@ -71,6 +71,8 @@ public sealed class ChatSettings
     public bool HideNativeChat { get; set; } = true;
     /// <summary>When the native chat is hidden, the game's "open chat" (Enter, '/', controller chat key) focuses PrimeChat's input instead.</summary>
     public bool RedirectGameChatKey { get; set; } = true;
+    /// <summary>When native chat is hidden and PrimeChat sits over HUD widgets/notices, scoot them to the other side of the screen.</summary>
+    public bool ScootHudUnderChat { get; set; } = true;
     /// <summary>2026-12-06: the inventory right-click entry "Link in chat (Prime Chat)". Off by default: picked by accident (controller), it
     /// appended an item link to whatever the player was typing, and Enter sent it.</summary>
     public bool InventoryLinkMenu { get; set; }
@@ -130,6 +132,13 @@ public sealed class ChatSettings
     public float InGameY { get; set; }
     public float InGameW { get; set; }
     public float InGameH { get; set; }
+
+    /// <summary>Last position, size and always-on-top state of the desktop window. Width 0 = default size/position.</summary>
+    public float DesktopX { get; set; }
+    public float DesktopY { get; set; }
+    public float DesktopW { get; set; }
+    public float DesktopH { get; set; }
+    public bool DesktopOnTop { get; set; }
 
     // ---- history ----
     public bool HistoryEnabled { get; set; } = true;

@@ -152,10 +152,10 @@ internal sealed class HistoryWriter : IDisposable
         store.CopyAll(live);
         if (live.Count == 0) return restored;
         var seen = new HashSet<(long, ChatChannel, string, string)>();
-        foreach (var m in live) seen.Add((m.Time.ToUnixTimeMilliseconds(), m.Channel, m.SenderName, m.PlainText));
+        foreach (var m in live) seen.Add((m.Time.ToUnixTimeSeconds(), m.Channel, m.SenderDisplay, m.PlainText));
         var keep = new List<ChatMessage>(restored.Count);
         foreach (var m in restored)
-            if (!seen.Contains((m.Time.ToUnixTimeMilliseconds(), m.Channel, m.SenderName, m.PlainText))) keep.Add(m);
+            if (!seen.Contains((m.Time.ToUnixTimeSeconds(), m.Channel, m.SenderDisplay, m.PlainText))) keep.Add(m);
         return keep;
     }
 

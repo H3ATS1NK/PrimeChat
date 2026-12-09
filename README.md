@@ -42,7 +42,7 @@ instructions with troubleshooting, see the
 - **Clickable links**
   - Items: hover for name, icon, item level and more. Click to link the item in your next line.
   - Map flags: open the game map at the flag.
-  - Players: right-click to send a tell, open their tell tab, copy the name, or show only / hide this player in the tab.
+  - Players: right-click to send a tell, open their tell tab, invite to party, add nearby players to your Friend List or Blacklist, copy the name, or show only / hide this player in the tab.
   - Web addresses: open in your browser after a confirm that shows the real address.
   - Any message can be copied.
 - **Sending**
@@ -50,6 +50,7 @@ instructions with troubleshooting, see the
     `/fc`, `/l1`, `/cwl1` and so on.
   - It has a channel picker, a tell target, input history (Up / Down), and remembers the last channel used in each tab.
 - **The game's chat window is hidden while Prime Chat is open** (on by default; you can turn it off in the settings).
+  - By default, HUD elements, corner prompts and fixed tooltips that appear beneath Prime Chat are automatically scooted to the other side of the screen, and put back when Prime Chat moves, closes, or HUD Layout opens.
   - It comes back when Prime Chat is closed, collapsed, disabled or unloaded, and after logout.
   - In group pose the game keeps its chat (for emote commands). When Dalamud hides plugin windows there (its
     default), the game's chat comes back until you leave group pose.
@@ -75,7 +76,8 @@ instructions with troubleshooting, see the
 - **Desktop window**: chat in an ordinary Windows window that you can move anywhere, even with one monitor
   (`/pchat popout`, or **Settings > Open the desktop window**). Pick a tab at the top, tick **Always on top** if you
   want it over the game, choose the channel at the bottom left, type and press Enter. Closing it never affects the
-  game. For now it closes when the plugin reloads and does not remember where it was.
+  game, and it remembers its position, size, and **Always on top** state across reloads (`Ctrl+Tab`, `Alt+1..9`,
+  `Ctrl+R`, `Up`/`Down` history, and `Ctrl+Up`/`Ctrl+Down` channel cycling work there too).
 
 ## Install
 
@@ -226,8 +228,7 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
   - Pop out (its own OS window, and whether Dalamud keeps the window class), pop in to the same spot (also with the
     game windowed or on a second monitor, and with a Dalamud UI scale other than 100%), and turning multi-monitor
     windows off while popped out.
-  - The Enter and `/` redirect, and "Send Tell" / "Reply" taken over from the game's menus. The same person
-    replying twice in a row is not detected as a new tell target.
+  - The Enter and `/` redirect, and "Send Tell" / "Reply" taken over from the game's menus.
   - The mention and tell sounds.
   - Controller mode, including L2 (next tab with unread lines).
   - The game colour byte order.

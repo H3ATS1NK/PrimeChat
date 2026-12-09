@@ -248,6 +248,7 @@ internal sealed unsafe class InputFocus
     public void UpdateRedirect(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName)
     {
         var tell = NativeTellTarget(localWorldId, worldName);
+        var throttled = false;
         try
         {
             if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;
@@ -256,26 +257,35 @@ internal sealed unsafe class InputFocus
             var p = Svc.GameGui.GetAddonByName(NativeChatHider.ChatLogAddon);
             if (p.IsNull || !m->IsAddonFocused(p.Id)) return;
             // The game's "Send Tell" (Friend List ...) may put "/tell First Last@World " into its own (hidden) chat box
-            // and focus it. Take that target before the focus moves; then empty the hidden box so a later Enter does not
-            // find it again. Only the target is used; nothing is sent.
-            var boxTell = TakeTellFromNativeBox((AddonChatLog*)p.Address);
+            // and focus it. Take that target before the focus moves and empty the hidden box immediately so a later
+            // Enter does not find it again. Only the target is used; nothing is sent.
+            var chat = (AddonChatLog*)p.Address;
+            var boxTell = TakeTellFromNativeBox(chat);
+            var tellChanged = tell.Length > 0 && (!nativeTellKnown || !string.Equals(tell, lastNativeTell, StringComparison.OrdinalIgnoreCase));
             m->ClearFocus();
             ClearFocusCalls++;
+            if (boxTell.Length > 0 && chat != null)
+            {
+                try { if (chat->TextInput != null) chat->TextInput->SetText(""); }
+                catch (Exception ex) { BridgeLog.Warn(ex, "empty the game's chat box"); }
+            }
             var now = Environment.TickCount64;
-            if (now - lastRedirect < RedirectThrottleMs) return;
+            if (boxTell.Length == 0 && !tellChanged && now - lastRedirect < RedirectThrottleMs)
+            {
+                throttled = true;
+                return;
+            }
             lastRedirect = now;
             Redirects++;
             LastRedirectAt = now;
             // A tell target the game set just now ("Send Tell" from the party list, a nameplate, the friend list, or
             // the Reply key): carry it over instead of dropping it. Only the target and channel; nothing is sent.
-            if (boxTell.Length > 0 && boxToClear != null)
+            if (boxTell.Length > 0)
             {
                 BoxTells++;
-                try { if (boxToClear->TextInput != null) boxToClear->TextInput->SetText(""); } catch (Exception ex) { BridgeLog.Warn(ex, "empty the game's chat box"); }
-                boxToClear = null;
                 ui.StartTellFromGame(boxTell);
             }
-            else if (tell.Length > 0 && (!nativeTellKnown || !string.Equals(tell, lastNativeTell, StringComparison.OrdinalIgnoreCase)))
+            else if (tellChanged)
             {
                 TellPrefills++;
                 ui.StartTellFromGame(tell);
@@ -287,8 +297,11 @@ internal sealed unsafe class InputFocus
         }
         finally
         {
-            lastNativeTell = tell;
-            nativeTellKnown = true;
+            if (!throttled)
+            {
+                lastNativeTell = tell;
+                nativeTellKnown = true;
+            }
         }
     }
 
@@ -296,16 +309,14 @@ internal sealed unsafe class InputFocus
     public int BoxTexts { get; private set; }
     public int BoxSlashCommands { get; private set; }
     public int BoxTells { get; private set; }
-    private AddonChatLog* boxToClear;
     public int LabelTellish { get; private set; } // the hidden box's channel label looked like a tell ("Tell" or "@" in it)
 
     /// <summary>
     /// "First Last" / "First Last@World" when the hidden game chat box holds a tell command ("/tell ..." or "/t ...",
-    /// what the game's "Send Tell" may write there); the box is then emptied. "" otherwise (the box is left alone).
+    /// what the game's "Send Tell" may write there). "" otherwise (the box is left alone).
     /// </summary>
     private string TakeTellFromNativeBox(AddonChatLog* chat)
     {
-        boxToClear = null;
         try
         {
             if (chat == null) return "";
@@ -322,9 +333,7 @@ internal sealed unsafe class InputFocus
             var cmd = parts[0].ToLowerInvariant();
             if (cmd != "/tell" && cmd != "/t") return "";
             var target = parts[1] + " " + parts[2]; // First Last[@World]; anything after it is not part of the name
-            if (!TellTarget.TryParse(target, out _, out _)) return "";
-            boxToClear = chat; // emptied only once the target is used (after the focus moved)
-            return target;
+            return TellTarget.TryParse(target, out _, out _) ? target : "";
         }
         catch (Exception ex)
         {
