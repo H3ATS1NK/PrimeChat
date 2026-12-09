@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <!-- Layout and ownership: see docs/dev/DESIGN.md. -->
   <PropertyGroup>
-    <Version>0.1.8.6</Version>
+    <Version>0.1.8.7</Version>
     <Description>PrimeChat: a readable, searchable replacement for the game's chat window. Local only: history stays on your PC, and it never sends anything you did not type and confirm with Enter.</Description>
     <Nullable>enable</Nullable>
     <!-- the desktop window (Game/DesktopWindowHost.cs): Dalamud's own runtimeconfig includes Microsoft.WindowsDesktop.App -->

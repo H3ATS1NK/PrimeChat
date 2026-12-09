@@ -107,6 +107,7 @@ internal sealed class CompanionServer : IDisposable
             // Only the newest MaxBacklogLines: the companion keeps no more than that.
             var all = new List<ChatMessage>();
             host.Store.CopyAll(all);
+            if (all.Count > CompanionProtocol.MaxBacklogLines) all.RemoveRange(0, all.Count - CompanionProtocol.MaxBacklogLines); // Id order: the newest are the tail; sort only those
             all.Sort((a, b) => a.Time != b.Time ? a.Time.CompareTo(b.Time) : a.Id.CompareTo(b.Id));
             var from = Math.Max(0, all.Count - CompanionProtocol.MaxBacklogLines);
             Refresh(host, c);
@@ -479,22 +480,22 @@ internal sealed class CompanionServer : IDisposable
     {
         var path = FindApp();
         if (path == null) return false;
-        try
+        // ShellExecute can take tens of ms (more with antivirus): never on the game thread. The result is only noted.
+        System.Threading.Tasks.Task.Run(() =>
         {
-            var psi = new ProcessStartInfo(path)
+            try
             {
-                UseShellExecute = true, // a separate process with nothing inherited from the game
-                Arguments = "--game-pid " + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                WorkingDirectory = Path.GetDirectoryName(path) ?? "",
-            };
-            using var _ = Process.Start(psi);
-            Note("opened the companion app");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Note("could not open the companion app (" + ex.GetType().Name + ")");
-            return false;
-        }
+                var psi = new ProcessStartInfo(path)
+                {
+                    UseShellExecute = true, // a separate process with nothing inherited from the game
+                    Arguments = "--game-pid " + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    WorkingDirectory = Path.GetDirectoryName(path) ?? "",
+                };
+                using var _ = Process.Start(psi);
+                Note("opened the companion app");
+            }
+            catch (Exception ex) { Note("could not open the companion app (" + ex.GetType().Name + ")"); }
+        });
+        return true;
     }
 }

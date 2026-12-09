@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.8.7
+
+Freeze sweep: less work on the game's thread when you change something.
+
+- Changing a setting that does not alter how lines wrap (colours, spam, most toggles) no longer re-measures the whole
+  feed. A resize or a change that does alter wrapping keeps drawing the old layout and re-measures the newest lines
+  first, a few milliseconds per frame, so a full tab never costs one long frame.
+- Renaming or recolouring a tab, or changing its display flags, no longer re-checks both logs against every tab; only
+  tabs whose channels, rules or tell partner changed are re-routed.
+- The settings file is serialised on the game thread but written by a background writer (latest write wins, the
+  unload save stays synchronous); the first save is warmed up at load. Diagnostics show the write time separately.
+- The first companion/pop-out connection no longer pays the one-time JSON set-up on the game thread, and its backlog
+  sorts only the newest lines. Opening a link, the history folder or the companion no longer waits for the shell.
+- Diagnostics: the previous session's diag.txt is kept as diag.prev.txt, so a stall from before a reload can still be read.
+
 ## 0.1.8.6
 
 - /pchat popout wpf now opens the real Prime Chat window as an ordinary Windows window beside the game (opt-in; the

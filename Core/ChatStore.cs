@@ -43,6 +43,7 @@ public sealed class ChatStore
     private sealed class TabState
     {
         public TabState(TabDefinition def) { Def = def; Matcher = new TabMatcher(def); }
+        public TabState(TabDefinition def, TabMatcher matcher) { Def = def; Matcher = matcher; }
         public readonly TabDefinition Def;
         public TabMatcher Matcher; // rebuilt when a tell tab learns its partner's world
         public readonly List<ChatMessage> Feed = new();
@@ -436,17 +437,31 @@ public sealed class ChatStore
             var scratchA = new List<ChatMessage>();
             var scratchB = new List<ChatMessage>();
             var scratchC = new List<ChatMessage>();
+            var changedTabs = new List<TabState>(); // tabs whose routing is new or changed: only these are re-matched
             foreach (var def in newTabs)
             {
                 if (def == null) continue;
                 var clone = def.Clone();
                 if (string.IsNullOrEmpty(clone.Id)) clone.Id = Guid.NewGuid().ToString("N");
                 if (!seen.Add(clone.Id)) continue;
-                var state = NewState(clone);
+                TabState state;
+                old.TryGetValue(clone.Id, out var prev);
+                if (prev != null && prev.Def.SameRouting(clone))
+                {
+                    // Nothing that decides which lines belong here changed (a rename, a colour, a display flag): keep the
+                    // compiled matcher and the feed as they are instead of re-matching both logs (the common edit).
+                    state = new TabState(clone, prev.Matcher) { Version = ++stamp };
+                    state.Epoch = state.Version;
+                    state.Feed.AddRange(prev.Feed);
+                    if (clone.CountUnread) { state.Unread = prev.Unread; state.FirstUnread = prev.FirstUnread; }
+                    list.Add(state);
+                    continue;
+                }
+                state = NewState(clone);
+                changedTabs.Add(state);
                 var matcher = state.Matcher;
 
                 scratchA.Clear(); scratchB.Clear(); scratchC.Clear();
-                old.TryGetValue(clone.Id, out var prev);
                 if (prev != null)
                     foreach (var m in prev.Feed) if (matcher.Matches(m)) scratchA.Add(m);
                 foreach (var m in all) if (matcher.Matches(m)) scratchB.Add(m);
@@ -464,12 +479,12 @@ public sealed class ChatStore
             tabs = list;
 
             // Lines in the "no tab" log that a tab now shows move to the main log (so later spam cannot push them out).
-            if (unrouted.Count > 0 && tabs.Count > 0)
+            if (unrouted.Count > 0 && changedTabs.Count > 0)
             {
                 var moved = new List<ChatMessage>();
                 unrouted.RemoveAll(m =>
                 {
-                    foreach (var t in tabs)
+                    foreach (var t in changedTabs)
                         if (t.Matcher.Matches(m)) { moved.Add(m); return true; }
                     return false;
                 });

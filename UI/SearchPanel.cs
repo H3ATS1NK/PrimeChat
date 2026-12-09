@@ -514,7 +514,7 @@ internal sealed class SearchPanel : IDisposable
         {
             if (!visible) return;
             var width = ImGui.GetContentRegionAvail().X;
-            var key = HashCode.Combine((int)(width / 8f), ui.Host.FontGeneration, ui.SettingsVersion, ui.Style.MentionKey,
+            var key = HashCode.Combine((int)(width / 8f), ui.Host.FontGeneration, ui.Style.FlagsKey, ui.Style.MentionKey,
                                        (int)(fonts.RegularSize * 10), (int)(fonts.BoldSize * 10), (int)(fonts.SmallSize * 10));
             if (key != layoutKey) { layoutKey = key; linesDirty = true; }
             painter.DimEmotes = ui.Host.Settings.DimEmotes;

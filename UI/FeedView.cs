@@ -324,6 +324,10 @@ internal sealed class FeedView
     private long seenVersion = -1;
     private long seenEpoch = -1;
     private bool rowsDirty = true;
+    /// <summary>Time one frame may spend re-measuring old layouts after a width or display change.</summary>
+    private const int RefreshBudgetMs = 4;
+    private int refreshGen = -1;
+    private string? refreshTab;
     private bool linesDirty = true;
     private int rowsSettingsVersion = -1;
     private bool lastTagSetting;
@@ -460,9 +464,11 @@ internal sealed class FeedView
         var widthKey = (int)(width / 8f);
         if (widthKey != layoutWidthKey && lines.Count > 0 && ImGui.IsMouseDown(ImGuiMouseButton.Left)) width = layoutWidth;
         else { layoutWidthKey = widthKey; layoutWidth = width; }
-        var layoutKey = HashCode.Combine(layoutWidthKey, host.FontGeneration, ui.SettingsVersion, ui.Style.MentionKey,
-                                         (int)(fonts.RegularSize * 10), (int)(fonts.BoldSize * 10), (int)(fonts.SmallSize * 10));
-        if (cache.Validate(layoutKey, store.Capacity)) linesDirty = true;
+        // Fonts drop every layout; width, display flags and mentions keep the old ones as stale and re-measure a few per
+        // frame (RebuildLines), so a resize or a toggle never re-measures a whole feed in one frame.
+        var fontKey = HashCode.Combine(host.FontGeneration, (int)(fonts.RegularSize * 10), (int)(fonts.BoldSize * 10), (int)(fonts.SmallSize * 10));
+        var softKey = HashCode.Combine(layoutWidthKey, ui.Style.FlagsKey, ui.Style.MentionKey);
+        if (cache.Validate(fontKey, softKey, store.Capacity)) linesDirty = true;
         // Only this tab's feed matters: a line in another channel changes nothing here. New lines at the end are
         // appended (rows and lines for the new messages only); a full rebuild happens on trim, tab/settings changes,
         // fold clicks and tab visits.
@@ -631,6 +637,24 @@ internal sealed class FeedView
         var style = ui.Style;
         var tag = tab.ShowChannelTag;
         var msgs = View;
+        // each tab refreshes for itself: the cache is shared, so "this tab has been brought up to the current generation" is tracked here
+        var stale = refreshGen != cache.Generation || refreshTab != tab.Id;
+        if (stale)
+        {
+            // newest rows first, within a time budget; the rest is drawn with its old wrapping until a later frame
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            var budget = System.Diagnostics.Stopwatch.Frequency * RefreshBudgetMs / 1000;
+            var done = true;
+            for (var r = rows.Count - 1; r >= 0; r--)
+            {
+                var row = rows[r];
+                if (row.Kind != RowKind.Message || (uint)row.Index >= (uint)msgs.Count) continue;
+                cache.Get(msgs[row.Index], row.ShowHeader, tag, style, fonts, width);
+                if (System.Diagnostics.Stopwatch.GetTimestamp() - start > budget) { done = false; break; }
+            }
+            if (done) { refreshGen = cache.Generation; refreshTab = tab.Id; stale = false; }
+            else linesDirty = true;
+        }
         for (var r = fromRow; r < rows.Count; r++)
         {
             var row = rows[r];
@@ -643,7 +667,7 @@ internal sealed class FeedView
                     var m = msgs[row.Index];
                     if (expanded.Contains(m.Id) && IsExpandedFoldStart(r))
                         lines.Add(new VisualLine { Kind = LineKind.Fold, FoldKey = m.Id, First = row.Index, Expanded = true, Label = "Fold these lines again" });
-                    var L = cache.Get(m, row.ShowHeader, tag, style, fonts, width);
+                    var L = stale ? cache.GetOrStale(m, row.ShowHeader, tag, style, fonts, width) : cache.Get(m, row.ShowHeader, tag, style, fonts, width);
                     for (var l = 0; l < L.LineCount; l++) lines.Add(new VisualLine { Kind = LineKind.Message, Layout = L, Line = l });
                     break;
                 }

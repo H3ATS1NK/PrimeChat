@@ -653,6 +653,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         catch (Exception ex) { BridgeLog.Warn(ex, "update: tell tabs"); }
         prof.Mark(5);
 
+        if (config.WriteFailed) { config.WriteFailed = false; SaveRetries++; RequestSave(); } // the background write failed: try again shortly
         if (saveDueAt != 0 && Environment.TickCount64 >= saveDueAt)
         {
             saveDueAt = 0;
@@ -818,12 +819,14 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     /// <summary>Diag: the config save runs on the game thread; how often and how long (counts and ms only).</summary>
     public int SaveCount, SavesOver30;
     public double SaveSlowestMs;
+    /// <summary>Slowest background file write (the part that no longer runs on the game thread).</summary>
+    public double SaveWriteSlowestMs => config.WriteSlowestMs;
 
     private void SaveNow()
     {
         if (disposed) return;
         var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { config.Save(); }
+        try { config.SaveAsync(); }
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "save config");

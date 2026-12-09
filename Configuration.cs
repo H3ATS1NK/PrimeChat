@@ -25,7 +25,93 @@ public sealed class Configuration : IPluginConfiguration
     [JsonIgnore]
     public bool MigratedThisLoad { get; private set; }
 
-    public void Save() => Svc.PluginInterface.SavePluginConfig(this);
+    public void Save()
+    {
+        lock (stateLock)
+        {
+            pendingJson = null; // this write is newer than anything queued
+            minSeq = ++seq;     // and than a write the background writer has already taken
+        }
+        lock (ioLock) Svc.PluginInterface.SavePluginConfig(this);
+    }
+
+    // ---- saving without stalling the game thread --------------------------------------------------------------
+    // The object is serialised on the game thread (cheap once Newtonsoft knows the types, and nothing edits the settings
+    // mid-serialise because the UI runs on that same thread); only the file write goes to one background writer, latest
+    // write wins. Same format as Dalamud's own save (type names on objects), so its loader still reads the file.
+    private static readonly JsonSerializerSettings SaveSettings = new()
+    {
+        TypeNameHandling = TypeNameHandling.Objects,
+        TypeNameAssemblyFormatHandling = TypeNameAssemblyFormatHandling.Simple,
+        Formatting = Formatting.Indented,
+    };
+
+    private readonly object stateLock = new(); // held for a moment only: the game thread never waits on the file write
+    private readonly object ioLock = new();    // held while the file is written
+    private string? pendingJson;
+    private long pendingSeq, seq, minSeq;
+    private bool writerRunning;
+
+    /// <summary>The last background write failed; the caller saves again.</summary>
+    [JsonIgnore]
+    public volatile bool WriteFailed;
+
+    /// <summary>Slowest background file write in ms (diag).</summary>
+    [JsonIgnore]
+    public double WriteSlowestMs;
+
+    /// <summary>Runs the serialiser once on a throw-away object (warm-up thread), so the first real save is not cold.</summary>
+    public static void WarmSerializer()
+    {
+        try { JsonConvert.SerializeObject(new Configuration(), SaveSettings); } catch (Exception) { }
+    }
+
+    /// <summary>Game thread: serialise now, write in the background. Throws only if serialising fails.</summary>
+    public void SaveAsync()
+    {
+        var json = JsonConvert.SerializeObject(this, SaveSettings);
+        var file = Svc.PluginInterface.ConfigFile.FullName;
+        lock (stateLock)
+        {
+            pendingJson = json;
+            pendingSeq = ++seq;
+            if (writerRunning) return;
+            writerRunning = true;
+        }
+        System.Threading.Tasks.Task.Run(() => WriteLoop(file));
+    }
+
+    private void WriteLoop(string file)
+    {
+        while (true)
+        {
+            string json;
+            long mySeq;
+            lock (stateLock)
+            {
+                if (pendingJson == null) { writerRunning = false; return; }
+                json = pendingJson;
+                mySeq = pendingSeq;
+                pendingJson = null;
+            }
+            lock (ioLock)
+            {
+                bool older;
+                lock (stateLock) older = mySeq < minSeq;
+                if (older) continue; // a synchronous save wrote something newer meanwhile
+                var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                try
+                {
+                    var tmp = file + ".tmp";
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, file, true);
+                }
+                catch (Exception) { WriteFailed = true; }
+                var ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if (ms > WriteSlowestMs) WriteSlowestMs = ms;
+            }
+        }
+    }
 
     /// <summary>
     /// Loads the config. Reads the file itself with ObjectCreationHandling.Replace: with Dalamud's default loader

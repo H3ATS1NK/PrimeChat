@@ -42,7 +42,8 @@ internal sealed class LinkActions
         try
         {
             if (!UrlDetector.IsSafeToOpen(url)) { BridgeLog.Info("refused to open a link that is not http/https"); return; }
-            Util.OpenLink(url!);
+            var safe = url!; // ShellExecute can take 100 ms or more: off the game thread
+            System.Threading.Tasks.Task.Run(() => { try { Util.OpenLink(safe); } catch (Exception ex) { BridgeLog.Warn(ex, "open url"); } });
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "open url"); }
     }
@@ -72,7 +73,7 @@ internal sealed class LinkActions
         try
         {
             Directory.CreateDirectory(folder);
-            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true });
+            System.Threading.Tasks.Task.Run(() => { try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true }); } catch (Exception ex) { BridgeLog.Warn(ex, "open history folder"); } });
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "open history folder"); }
     }

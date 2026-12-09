@@ -46,6 +46,8 @@ internal sealed class MessageLayout
     public bool Mention;
     /// <summary>LayoutCache use counter at the last lookup (least-recently-used pruning).</summary>
     public long Stamp;
+    /// <summary>LayoutCache generation this layout was measured in (an older one is stale but still drawable).</summary>
+    public int Gen;
 }
 
 /// <summary>The three fonts of this frame (pointers are only valid for the current frame).</summary>
@@ -73,6 +75,8 @@ internal struct LayoutStyle
     public MentionMatcher? Mentions;
     /// <summary>Mentions.Key, for the layout cache key.</summary>
     public string MentionKey;
+    /// <summary>The flags that change wrapping, as one number for the layout cache key (a setting that is not here never re-measures the feed).</summary>
+    public readonly int FlagsKey => (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0);
 }
 
 /// <summary>
@@ -332,9 +336,50 @@ internal sealed class LayoutCache
     private readonly List<long> dropScratch = new();
     private readonly LineLayout builder = new();
     private int key = int.MinValue;
+    private int softKey = int.MinValue;
+    private int gen;
     private long uses;
 
     public int Count => map.Count;
+
+    /// <summary>True while some layouts are still from before the last width/flag change (see Validate with a soft key).</summary>
+    public bool Refreshing { get; set; }
+
+    /// <summary>Changes whenever a width/flag/mention/font change makes existing layouts stale (per-view refresh tracking).</summary>
+    public int Generation => gen;
+
+    /// <summary>
+    /// Like Validate(newKey, capacity), but a change of only 'newSoftKey' (width, display flags, mentions) keeps the old
+    /// layouts as stale instead of dropping them: the caller re-measures a few per frame (Refresh) and draws the stale
+    /// ones meanwhile, so no single frame re-measures a whole feed. A change of 'newKey' (fonts) still drops everything,
+    /// because a layout measured with another font would be drawn wrongly.
+    /// </summary>
+    public bool Validate(int newKey, int newSoftKey, int capacity)
+    {
+        if (newKey == key && newSoftKey == softKey)
+        {
+            if (map.Count > Math.Max(1000, capacity * 2)) Prune(Math.Max(500, capacity));
+            return false;
+        }
+        if (newKey != key) { map.Clear(); Refreshing = false; }
+        else Refreshing = true;
+        key = newKey;
+        softKey = newSoftKey;
+        gen++;
+        return true;
+    }
+
+    /// <summary>The cached layout even when stale (no measuring); builds only when there is none at all.</summary>
+    public MessageLayout GetOrStale(ChatMessage m, bool header, bool tag, in LayoutStyle style, in FontSet fonts, float width)
+    {
+        if (m.Id != 0 && map.TryGetValue(m.Id, out var l) && l.Header == header && l.Tag == tag && ReferenceEquals(l.Message, m))
+        {
+            uses++;
+            l.Stamp = uses;
+            return l;
+        }
+        return Get(m, header, tag, style, fonts, width);
+    }
 
     /// <summary>Call once per frame before Get. Returns true when everything was dropped (caller re-builds lines).</summary>
     public bool Validate(int newKey, int capacity)
@@ -363,13 +408,14 @@ internal sealed class LayoutCache
     public MessageLayout Get(ChatMessage m, bool header, bool tag, in LayoutStyle style, in FontSet fonts, float width)
     {
         uses++;
-        if (m.Id != 0 && map.TryGetValue(m.Id, out var l) && l.Header == header && l.Tag == tag && ReferenceEquals(l.Message, m))
+        if (m.Id != 0 && map.TryGetValue(m.Id, out var l) && l.Header == header && l.Tag == tag && l.Gen == gen && ReferenceEquals(l.Message, m))
         {
             l.Stamp = uses;
             return l;
         }
         l = builder.Build(m, header, tag, false, style, fonts, width);
         l.Stamp = uses;
+        l.Gen = gen;
         if (m.Id != 0) map[m.Id] = l;
         return l;
     }

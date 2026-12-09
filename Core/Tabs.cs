@@ -55,6 +55,23 @@ public sealed class TabDefinition
     /// <summary>Which preset created it (for "reset to preset"), or null for custom.</summary>
     public string? PresetKey { get; set; }
 
+    /// <summary>True when both tabs route the same messages (channels, rules, tell partner); names, colours and display flags do not count.</summary>
+    public bool SameRouting(TabDefinition? other)
+    {
+        if (other == null) return false;
+        if (!string.Equals(TellPartner, other.TellPartner, StringComparison.Ordinal)) return false;
+        if (!Channels.SetEquals(other.Channels)) return false;
+        if (Rules.Count != other.Rules.Count) return false;
+        for (var i = 0; i < Rules.Count; i++)
+        {
+            var a = Rules[i]; var b = other.Rules[i];
+            if (a == null || b == null) { if (a != b) return false; continue; }
+            if (a.Enabled != b.Enabled || a.Field != b.Field || a.Mode != b.Mode || a.IsRegex != b.IsRegex
+                || a.CaseSensitive != b.CaseSensitive || !string.Equals(a.Pattern, b.Pattern, StringComparison.Ordinal)) return false;
+        }
+        return true;
+    }
+
     public TabDefinition Clone()
     {
         var t = (TabDefinition)MemberwiseClone();

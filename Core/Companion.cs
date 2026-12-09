@@ -134,6 +134,12 @@ public static class CompanionProtocol
 
     private static readonly JsonSerializerOptions TabJson = new() { IncludeFields = false, MaxDepth = 16 };
 
+    /// <summary>Runs the tab serialiser once on a throw-away tab (warm-up thread), so the first connection is not cold on the game thread.</summary>
+    public static void WarmUp()
+    {
+        try { Tabs(new[] { new TabDefinition { Channels = { ChatChannel.Say }, Rules = { new FilterRule { Pattern = "x" } } } }, null, null); } catch (Exception) { }
+    }
+
     private static byte[] Write(Action<Utf8JsonWriter> body)
     {
         var buffer = new ArrayBufferWriter<byte>(256);

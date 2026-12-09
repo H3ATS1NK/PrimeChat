@@ -38,6 +38,8 @@ internal static class Warmup
         Prepared = Skipped = 0;
         UiReadyMs = DoneMs = -1;
         startTs = Stopwatch.GetTimestamp();
+        System.Threading.Tasks.Task.Run(PrimeChat.Configuration.WarmSerializer); // first-use cost of saving the config, off the game thread
+        System.Threading.Tasks.Task.Run(PrimeChat.Core.CompanionProtocol.WarmUp);
         try
         {
             var t = new Thread(() => Run(asm, ct)) { IsBackground = true, Name = "PrimeChat warm-up" };

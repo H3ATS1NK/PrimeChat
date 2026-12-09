@@ -55,6 +55,8 @@ internal sealed class HideDiag
         catch (Exception ex) { BridgeLog.Warn(ex, "diag file"); }
     }
 
+    private static bool keptPrev;
+
     private static void Save(string dir, string text)
     {
         try
@@ -62,7 +64,10 @@ internal sealed class HideDiag
             Directory.CreateDirectory(dir);
             var tmp = Path.Combine(dir, "diag.tmp");
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            File.Move(tmp, Path.Combine(dir, "diag.txt"), overwrite: true);
+            var cur = Path.Combine(dir, "diag.txt");
+            // the first write of a load keeps the previous session's file (its slow ticks would otherwise be lost on every reload)
+            if (!keptPrev) { keptPrev = true; if (File.Exists(cur)) File.Copy(cur, Path.Combine(dir, "diag.prev.txt"), overwrite: true); }
+            File.Move(tmp, cur, overwrite: true);
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "diag file write"); }
     }
@@ -215,7 +220,7 @@ internal sealed class HideDiag
           .Append(", closes ").Append((pw?.Closes ?? 0).ToString(CultureInfo.InvariantCulture)).Append(", errors ").Append(((pw?.DispatcherErrors ?? 0) + (pw?.OpenFailures ?? 0)).ToString(CultureInfo.InvariantCulture))
           .Append(", game-thread cost per tick slowest ").Append((pw?.HooksMsSlowest ?? 0).ToString("0.0", CultureInfo.InvariantCulture)).AppendLine(" ms");
         sb.Append("config saves: ").Append(h.SaveCount.ToString(CultureInfo.InvariantCulture)).Append(", slowest ").Append(h.SaveSlowestMs.ToString("0.0", CultureInfo.InvariantCulture))
-          .Append(" ms, over 30 ms: ").AppendLine(h.SavesOver30.ToString(CultureInfo.InvariantCulture));
+          .Append(" ms (game thread: serialise only), over 30 ms: ").Append(h.SavesOver30.ToString(CultureInfo.InvariantCulture)).Append(", slowest file write in background ").Append(h.SaveWriteSlowestMs.ToString("0.0", CultureInfo.InvariantCulture)).AppendLine(" ms");
         sb.AppendLine();
         sb.AppendLine("[companion]");
         var comp = h.Companion;
