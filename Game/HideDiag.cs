@@ -79,6 +79,11 @@ internal sealed class HideDiag
         sb.Append("loaded: ").AppendLine(Age(loadedAt, now));
         sb.Append("config version: ").Append(h.ConfigVersion.ToString(CultureInfo.InvariantCulture))
           .Append(", migrated at this load: ").AppendLine(h.MigratedThisLoad ? "yes" : "no");
+        sb.Append("threads: game update on ").Append(h.UpdateThreadId.ToString(CultureInfo.InvariantCulture))
+          .Append(", draw on ").Append(h.DrawThreadId.ToString(CultureInfo.InvariantCulture))
+          .Append(" | draws on the game thread ").Append(h.DrawsOnGameThread.ToString(CultureInfo.InvariantCulture))
+          .Append(", off it ").Append(h.DrawsOffGameThread.ToString(CultureInfo.InvariantCulture))
+          .Append(" | config save retries ").AppendLine(h.SaveRetries.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine();
         sb.AppendLine("[settings]");
         sb.Append("HideNativeChat: ").AppendLine(s.HideNativeChat.ToString());

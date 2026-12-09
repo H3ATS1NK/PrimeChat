@@ -306,7 +306,7 @@ public sealed class ChatStore
             present = new List<ChatMessage>(all.Count + unrouted.Count);
             present.AddRange(all);
             present.AddRange(unrouted);
-            tabSnap = tabs;
+            tabSnap = new List<TabState>(tabs); // a copy: a new tell tab may be added on the game thread while we route below
         }
 
         // 2. Duplicate check and routing, no lock.

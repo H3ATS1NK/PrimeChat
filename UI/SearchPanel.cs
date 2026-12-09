@@ -486,7 +486,7 @@ internal sealed class SearchPanel : IDisposable
 
     private void DrawContextControls()
     {
-        if (PrimeTheme.SmallButton("Back to results##pc_qback") || (ImGui.IsKeyPressed(ImGuiKey.Backspace, false) && !ImGui.GetIO().WantTextInput))
+        if (PrimeTheme.SmallButton("Back to results##pc_qback") || (ImGui.IsKeyPressed(ImGuiKey.Backspace, false) && !ImGui.GetIO().WantTextInput && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)))
         {
             LeaveContext();
             return;

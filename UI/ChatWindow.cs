@@ -846,7 +846,8 @@ internal sealed class ChatWindow : Window
             if (ImGui.IsKeyPressed(ImGuiKey.F, false)) ToggleFilter();
         }
 
-        if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && ui.Search.IsOpen && !ui.Input.Active)
+        // not while another text field has the keyboard (the tell-name box): Esc there only leaves that field
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) && ui.Search.IsOpen && !ui.Input.Active && (!ImGui.GetIO().WantTextInput || ui.Search.Typing))
             ui.Search.Close();
 
         // Enter and '/' only when ImGui holds the keyboard; otherwise the game gets them too (its own chat opens, or the

@@ -166,7 +166,7 @@ public sealed class JsonlHistoryStore : IHistoryStore
                     if (fs == null || fsPath != currentPath)
                     {
                         fs?.Dispose();
-                        fs = new FileStream(currentPath!, FileMode.Append, FileAccess.Write, FileShare.Read);
+                        fs = new FileStream(currentPath!, FileMode.Append, FileAccess.Write, FileShare.Read, bufferSize: 1); // unbuffered: a write fails at Write, nothing is written again on Dispose
                         fsPath = currentPath;
                         var existing = fs.Length;
                         currentSize = existing;
@@ -178,6 +178,7 @@ public sealed class JsonlHistoryStore : IHistoryStore
                         }
                     }
                     fs.Write(bytes, 0, bytes.Length);
+                    fs.Flush(); // on disk (or failing here) before the line counts as written: a full disk must not lose it silently
                     currentSize += bytes.Length;
                     written++;
                     lastWrittenSeq = seq;

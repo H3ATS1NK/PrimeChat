@@ -433,7 +433,8 @@ internal sealed class DesktopForm : Form
         input.KeyUp += (_, e) => { if (e.KeyCode == Keys.Enter) enterDown = false; };
         input.LostFocus += (_, _) => enterDown = false; // Enter released elsewhere: the next press still counts
         Deactivate += (_, _) => enterDown = false;
-        target.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; input.Focus(); } };
+        // enterDown first: this same Enter, still held and repeating, must not send the line once the input has the focus
+        target.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; input.Focus(); enterDown = true; } };
         LocationChanged += (_, _) => ScheduleGeoSave();
         ResizeEnd += (_, _) => ScheduleGeoSave();
         FormClosing += (_, _) => Guard(() =>

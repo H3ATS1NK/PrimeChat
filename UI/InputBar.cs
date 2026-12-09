@@ -251,7 +251,9 @@ internal sealed class InputBar
         {
             // HARD RULE: only the Enter key sends. With gamepad navigation on, ImGui also "confirms" a text field on the
             // pad's A / Y press; that must never send. The text stays in the box as typed.
-            if (ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter)) TrySend();
+            // A fresh press only (repeat: false): Enter held to open the chat or to leave the tell-name box must not send the draft.
+            if (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)) TrySend();
+            else if (ImGui.IsKeyDown(ImGuiKey.Enter) || ImGui.IsKeyDown(ImGuiKey.KeypadEnter)) { /* a held Enter repeating: nothing */ }
             else if (text.Trim().Length > 0) ui.SetStatus("Not sent: press Enter on the keyboard to send. Your text is still in the box.", StatusKind.Info);
         }
     }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.8.2
+
+- Holding Enter can no longer send a line you had left in the box: only a fresh press of Enter sends (in the game
+  window and in the desktop window, also after Enter in the tell-name box).
+- Chat history: a line now counts as saved only once it is really on disk, so a full disk no longer loses lines
+  silently; they stay queued and the settings show the error.
+- Putting older lines back at start no longer fails when a tell from a new person arrives at the same moment.
+- A settings change that could not be saved is tried again instead of waiting for your next change.
+- Esc no longer closes the search while you are in the tell-name box; Backspace leaves a search result's context only
+  when Prime Chat has the keyboard.
+- Diagnostics: which thread draws and which updates (counts only).
+
 ## 0.1.8.1
 
 - Add to Friend List, Add to Blacklist and Invite to party no longer stop working on older lines after the plugin

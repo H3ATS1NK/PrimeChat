@@ -530,9 +530,22 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     // ================= ticks =================
 
+    // diag only (measure first): is the draw on the game's own thread? Several "two threads" questions depend on it.
+    internal int SaveRetries { get; private set; }
+    internal int DrawThreadId { get; private set; }
+    internal int UpdateThreadId { get; private set; }
+    internal int DrawsOnGameThread { get; private set; }
+    internal int DrawsOffGameThread { get; private set; }
+
     /// <summary>Start of each UI draw, before the windows draw (Plugin subscribes it first): font swaps.</summary>
     public void OnDraw()
     {
+        try
+        {
+            DrawThreadId = Environment.CurrentManagedThreadId;
+            if (Svc.Framework.IsInFrameworkUpdateThread) DrawsOnGameThread++; else DrawsOffGameThread++;
+        }
+        catch { /* diag only */ }
         var t0 = UpdateProfile.Stamp();
         try { fonts.OnDraw(); }
         catch (Exception ex) { BridgeLog.Warn(ex, "draw prelude"); }
@@ -542,6 +555,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private void OnUpdate(IFramework fw)
     {
         frame++;
+        UpdateThreadId = Environment.CurrentManagedThreadId;
         prof.Begin();
         try { RefreshIdentity(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: identity"); }
         prof.Mark(0);
@@ -765,7 +779,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     {
         if (disposed) return;
         try { config.Save(); }
-        catch (Exception ex) { BridgeLog.Warn(ex, "save config"); }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "save config");
+            SaveRetries++;
+            if (!disposed) RequestSave(); // e.g. a list was being edited while it was written: try again shortly, never drop the change
+        }
     }
 
     // ================= unload =================
