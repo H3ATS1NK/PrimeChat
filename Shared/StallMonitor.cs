@@ -9,6 +9,7 @@
 // work. Cost per tick when nothing is wrong: one Stopwatch read, one GC pause read, three collection counts, no allocation.
 using System;
 using System.Diagnostics;
+using System.Diagnostics.Tracing;
 using System.Globalization;
 using System.Runtime;
 using System.Text;
@@ -82,6 +83,7 @@ internal sealed class StallMonitor : IDisposable
     private int ringCount, ringNext;
     private readonly object ringLock = new();
     private readonly AssemblyLoadEventHandler loadHandler;
+    private readonly GcEventLog gcLog = new();
 
     // ---- allocation share, per-minute process sample, full blocking pauses per hour (numbers only, diag) ----
     private long ownAllocBytes, ownAllocAtMinute;
@@ -139,6 +141,8 @@ internal sealed class StallMonitor : IDisposable
     /// <summary>Call first thing in every Framework.Update, on the game thread.</summary>
     public void Tick()
     {
+        gcLog.SetGameThread();
+        gcLog.Drain(log);
         var now = Stopwatch.GetTimestamp();
         var pause = GC.GetTotalPauseDuration();
         var g0 = GC.CollectionCount(0);
@@ -316,6 +320,7 @@ internal sealed class StallMonitor : IDisposable
           .Append(", total pause so far ").Append(GC.GetTotalPauseDuration().TotalMilliseconds.ToString("0", c)).AppendLine(" ms");
         foreach (var r in Last()) sb.Append("  ").Append(r.At.ToString("HH:mm:ss.fff", c)).Append(' ').AppendLine(r.Describe());
         DescribeAllocation(sb);
+        gcLog.Describe(sb, Math.Max(1.0 / 60, (Stopwatch.GetTimestamp() - createdTs) / (double)Stopwatch.Frequency / 60.0));
     }
 
     private void DescribeAllocation(StringBuilder sb)
@@ -343,6 +348,231 @@ internal sealed class StallMonitor : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        try { gcLog.Dispose(); } catch (Exception) { } // first: a listener left alive in an unloaded plugin would leak
         try { AppDomain.CurrentDomain.AssemblyLoad -= loadHandler; } catch (Exception) { }
+    }
+}
+
+/// <summary>
+/// Why and how the runtime collected: an in-process EventListener on the runtime's own event source
+/// ("Microsoft-Windows-DotNETRuntime"), GC keyword (0x1) at Informational level only (never Verbose, no other keyword).
+/// GCStart carries Count, Depth (generation), Reason and Type; the pause is measured from the suspension start to the end of
+/// the restart (the stop-the-world time). The handler allocates nothing of its own and builds no strings (the runtime
+/// allocates the event arguments); text is made when the diag is written or a line is logged from the game thread.
+/// Reads only this process' own runtime events: nothing about other plugins' code, names or state.
+/// </summary>
+internal sealed class GcEventLog : IDisposable
+{
+    public const int KeepLast = 50;
+    private const int Depths = 3, Reasons = 16, Types = 4;
+
+    public struct Entry
+    {
+        public DateTime At;
+        public uint Count, Depth, Reason, Type;
+        public long OsThread;
+        public bool OnGameThread, PauseKnown, Logged;
+        public double PauseMs;
+    }
+
+    private readonly object gate = new();
+    private readonly Listener listener;
+    private readonly int[,,] tally = new int[Depths, Reasons, Types];
+    private readonly double[,,] pauseTally = new double[Depths, Reasons, Types];
+    private readonly Entry[] ring = new Entry[KeepLast];
+    private int ringCount, ringNext, curEntry = -1;
+    private long suspendTicks;
+    private int curDepth = -1, curReason, curType;
+    private long gameThreadOs;
+    private long eventsSeen;
+    private volatile bool disposed;
+    private int pendingLog;
+
+    /// <summary>All runtime events received (any id), for the cost line.</summary>
+    public long EventsSeen => Interlocked.Read(ref eventsSeen);
+    public bool Available { get; }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    public GcEventLog()
+    {
+        try
+        {
+            listener = new Listener(this);
+            Available = true;
+        }
+        catch (Exception) { listener = null!; Available = false; }
+    }
+
+    /// <summary>Call from the game thread (first tick): events from this OS thread are marked as the game thread's.</summary>
+    public void SetGameThread()
+    {
+        if (Volatile.Read(ref gameThreadOs) != 0) return;
+        try { Interlocked.Exchange(ref gameThreadOs, GetCurrentThreadId()); } catch (Exception) { }
+    }
+
+    private void OnRuntimeEvent(EventWrittenEventArgs e)
+    {
+        if (disposed) return;
+        Interlocked.Increment(ref eventsSeen);
+        try
+        {
+            switch (e.EventId)
+            {
+                case 9: // GCSuspendEEBegin
+                    Volatile.Write(ref suspendTicks, e.TimeStamp.Ticks);
+                    break;
+                case 1: // GCStart: Count, Depth, Reason, Type
+                {
+                    var p = e.Payload;
+                    if (p == null || p.Count < 4) break;
+                    var count = Convert.ToUInt32(p[0]); var depth = Convert.ToUInt32(p[1]);
+                    var reason = Convert.ToUInt32(p[2]); var type = Convert.ToUInt32(p[3]);
+                    var d = (int)Math.Min(depth, Depths - 1u); var r = (int)Math.Min(reason, Reasons - 1u); var t = (int)Math.Min(type, Types - 1u);
+                    lock (gate)
+                    {
+                        tally[d, r, t]++;
+                        curDepth = d; curReason = r; curType = t; curEntry = -1;
+                        if (depth >= 2)
+                        {
+                            ring[ringNext] = new Entry
+                            {
+                                At = e.TimeStamp.ToLocalTime(), Count = count, Depth = depth, Reason = reason, Type = type,
+                                OsThread = e.OSThreadId, OnGameThread = e.OSThreadId == Volatile.Read(ref gameThreadOs),
+                            };
+                            curEntry = ringNext;
+                            ringNext = (ringNext + 1) % KeepLast;
+                            if (ringCount < KeepLast) ringCount++;
+                        }
+                    }
+                    break;
+                }
+                case 3: // GCRestartEEEnd: the world runs again
+                {
+                    var start = Volatile.Read(ref suspendTicks);
+                    if (start == 0) break;
+                    var ms = (e.TimeStamp.Ticks - start) / (double)TimeSpan.TicksPerMillisecond;
+                    lock (gate)
+                    {
+                        if (curDepth >= 0) pauseTally[curDepth, curReason, curType] += ms;
+                        if (curEntry >= 0)
+                        {
+                            ring[curEntry].PauseMs = ms;
+                            ring[curEntry].PauseKnown = true;
+                            if (ring[curEntry].Type != 1) Interlocked.Increment(ref pendingLog); // blocking: log it from the game thread
+                        }
+                        curDepth = -1; curEntry = -1;
+                    }
+                    break;
+                }
+            }
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Game thread: logs each finished blocking gen 2 collection once (formatting happens here, not in the handler).</summary>
+    public void Drain(Action<string>? log)
+    {
+        if (log == null || Volatile.Read(ref pendingLog) == 0) return;
+        Interlocked.Exchange(ref pendingLog, 0);
+        string[] lines;
+        lock (gate)
+        {
+            var list = new System.Collections.Generic.List<string>();
+            for (var i = 0; i < ringCount; i++)
+            {
+                ref var en = ref ring[(ringNext - 1 - i + KeepLast * 2) % KeepLast];
+                if (en.Logged || !en.PauseKnown || en.Type == 1) continue;
+                en.Logged = true;
+                list.Add("gc event: " + Describe(in en));
+                if (list.Count >= 5) break;
+            }
+            lines = list.ToArray();
+        }
+        foreach (var l in lines) { try { log(l); } catch (Exception) { } }
+    }
+
+    public static string TypeName(uint t) => t switch { 0 => "blocking", 1 => "background", 2 => "blocking during a background GC", _ => "type " + t };
+
+    // GCReason in the runtime's own numbering
+    public static string ReasonName(uint r) => r switch
+    {
+        0 => "allocation, small object heap", 1 => "induced (GC.Collect)", 2 => "low memory", 3 => "empty", 4 => "allocation, large object heap",
+        5 => "out of space, small heap", 6 => "out of space, large heap", 7 => "induced, not forced", 8 => "internal", 9 => "induced, low memory",
+        10 => "induced, compacting", 11 => "low memory (host)", 12 => "memory pressure, full GC", 13 => "low memory (host), blocking", _ => "reason " + r,
+    };
+
+    public static string Describe(in Entry en)
+    {
+        var c = CultureInfo.InvariantCulture;
+        return "gen " + en.Depth + " #" + en.Count + " " + TypeName(en.Type) + ", reason: " + ReasonName(en.Reason)
+            + ", pause " + (en.PauseKnown ? en.PauseMs.ToString("0.0", c) + " ms" : "?") + ", triggered on OS thread " + en.OsThread + (en.OnGameThread ? " (the game thread)" : " (not the game thread)");
+    }
+
+    /// <summary>The tally by generation, reason and type, and the last gen 2 collections (newest first).</summary>
+    public void Describe(StringBuilder sb, double minutesRunning)
+    {
+        var c = CultureInfo.InvariantCulture;
+        sb.Append("gc events (runtime GC keyword, Informational level): ").Append(Available ? "listening" : "NOT available in this runtime")
+          .Append(", events received ").Append(EventsSeen.ToString(c)).Append(" (").Append((EventsSeen / Math.Max(1.0, minutesRunning)).ToString("0", c)).AppendLine(" per minute)");
+        lock (gate)
+        {
+            for (var d = 0; d < Depths; d++)
+                for (var r = 0; r < Reasons; r++)
+                    for (var t = 0; t < Types; t++)
+                        if (tally[d, r, t] > 0)
+                            sb.Append("  gen ").Append(d == 2 ? "2" : d.ToString(c)).Append(' ').Append(TypeName((uint)t)).Append(", ").Append(ReasonName((uint)r)).Append(": ")
+                              .Append(tally[d, r, t].ToString(c)).Append(", pause total ").Append(pauseTally[d, r, t].ToString("0", c)).AppendLine(" ms");
+            sb.AppendLine("last gen 2 collections, newest first:");
+            for (var i = 0; i < ringCount; i++)
+            {
+                var en = ring[(ringNext - 1 - i + KeepLast * 2) % KeepLast];
+                sb.Append("  ").Append(en.At.ToString("HH:mm:ss.fff", c)).Append(' ').AppendLine(Describe(in en));
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        try { listener?.Dispose(); } catch (Exception) { }
+    }
+
+    private sealed class Listener : EventListener
+    {
+        private readonly GcEventLog owner;
+        private System.Collections.Generic.List<EventSource>? early = new();
+        private readonly object earlyGate = new();
+
+        public Listener(GcEventLog owner)
+        {
+            this.owner = owner;
+            System.Collections.Generic.List<EventSource>? pending;
+            lock (earlyGate) { pending = early; early = null; }
+            // sources created before this constructor body ran (the base constructor announces the existing ones)
+            if (pending != null) foreach (var s in pending) Enable(s);
+        }
+
+        private void Enable(EventSource s)
+        {
+            if (s.Name == "Microsoft-Windows-DotNETRuntime")
+                EnableEvents(s, EventLevel.Informational, (EventKeywords)0x1); // GC keyword only, never Verbose
+        }
+
+        protected override void OnEventSourceCreated(EventSource eventSource)
+        {
+            lock (earlyGate)
+            {
+                if (early != null) { early.Add(eventSource); return; }
+            }
+            Enable(eventSource);
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs eventData)
+        {
+            if (eventData.EventSource.Name == "Microsoft-Windows-DotNETRuntime") owner.OnRuntimeEvent(eventData);
+        }
     }
 }

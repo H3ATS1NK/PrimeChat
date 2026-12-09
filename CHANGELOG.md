@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8.12
+
+- Diagnostics only (stall monitor): the runtime's own garbage-collection events (GC keyword, Informational level, this process only) give, for every collection of generation 2: the reason (an induced GC.Collect, a large-object or small-object allocation, low memory ...), blocking or background, the stop-the-world pause, and whether the game thread triggered it; each finished blocking one is logged, the last 50 and a tally by generation, reason and type are in diag.txt. The handler builds no strings; the listener is disposed first on unload.
+
 ## 0.1.8.11
 
 - Diagnostics only (stall monitor): a stall caused by a full collection now shows the size of each memory generation before and after it (large object heap included), fragmentation, pinned objects and memory load; a once-a-minute line (process allocation rate, collections, heap) and Prime Chat's own allocation rate on the game thread; full blocking collections per hour. Nothing forces a collection.

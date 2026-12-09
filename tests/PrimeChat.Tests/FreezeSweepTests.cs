@@ -156,3 +156,40 @@ public class StallMonitorWiringTests
         Assert.Contains("GC.GetTotalPauseDuration", m);
     }
 }
+
+public class GcEventListenerTests
+{
+    private static string Src()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "PrimeChat.csproj"))) dir = Path.GetDirectoryName(dir);
+        return File.ReadAllText(Path.Combine(dir!, "Shared", "StallMonitor.cs"));
+    }
+
+    [Fact]
+    public void TheListener_IsDisposedFirst_InTheMonitorsDispose()
+    {
+        var s = Src();
+        var i = s.IndexOf("public void Dispose()", s.IndexOf("internal sealed class StallMonitor", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.True(i > 0);
+        var body = s.Substring(i, 500);
+        Assert.True(body.IndexOf("gcLog.Dispose()", StringComparison.Ordinal) > 0);
+        Assert.True(body.IndexOf("gcLog.Dispose()", StringComparison.Ordinal) < body.IndexOf("AssemblyLoad -=", StringComparison.Ordinal));
+        // and the log disposes the listener
+        Assert.Contains("listener?.Dispose()", s);
+    }
+
+    [Fact]
+    public void TheListener_EnablesOnlyTheGcKeywordAtInformational_AndTheHandlerBuildsNoStrings()
+    {
+        var s = Src();
+        Assert.Contains("EventLevel.Informational, (EventKeywords)0x1", s);
+        Assert.DoesNotContain("EventLevel.Verbose", s);
+        Assert.DoesNotContain("EventLevel.LogAlways", s);
+        var a = s.IndexOf("private void OnRuntimeEvent", StringComparison.Ordinal);
+        var b = s.IndexOf("public void Drain", StringComparison.Ordinal);
+        var handler = s.Substring(a, b - a);
+        foreach (var banned in new[] { "ToString(", "string.Format", "$\"", "StringBuilder", "\" +" })
+            Assert.DoesNotContain(banned, handler);
+    }
+}
