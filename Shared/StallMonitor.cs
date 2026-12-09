@@ -29,13 +29,15 @@ internal readonly struct StallRecord
     public readonly double LastGcPauseMs;
     public readonly long LastGcIndex;
     public readonly double LastGcHeapMiB, ManagedMiB;
+    /// <summary>For a gen 2 stall: sizes per generation after the last full blocking GC (LOH and POH included), fragmentation, pinned objects, memory load. Empty otherwise.</summary>
+    public readonly string FullGcDetail;
 
     public StallRecord(DateTime at, double gap, double baseline, double own, double gc, int g0, int g1, int g2, int asm,
-                       int lastGen, bool compacted, bool concurrent, double lastPause, long lastIndex, double lastHeap, double managed)
+                       int lastGen, bool compacted, bool concurrent, double lastPause, long lastIndex, double lastHeap, double managed, string fullGcDetail)
     {
         At = at; GapMs = gap; BaselineMs = baseline; OwnMs = own; GcPauseMs = gc; Gen0 = g0; Gen1 = g1; Gen2 = g2; AssembliesLoaded = asm;
         LastGcGeneration = lastGen; LastGcCompacted = compacted; LastGcConcurrent = concurrent; LastGcPauseMs = lastPause;
-        LastGcIndex = lastIndex; LastGcHeapMiB = lastHeap; ManagedMiB = managed;
+        LastGcIndex = lastIndex; LastGcHeapMiB = lastHeap; ManagedMiB = managed; FullGcDetail = fullGcDetail ?? "";
     }
 
     /// <summary>The plugin's own update and draw, minus any GC pause inside them, account for at least half of the gap (checked after MostlyGc).</summary>
@@ -51,7 +53,7 @@ internal readonly struct StallRecord
             + "): own " + OwnMs.ToString("0.0", c) + " ms, GC pause in process inside " + GcPauseMs.ToString("0.0", c)
             + " ms, collections inside gen0/1/2 " + Gen0 + "/" + Gen1 + "/" + Gen2 + ", assemblies loaded in process inside " + AssembliesLoaded
             + "; last GC #" + LastGcIndex + " gen " + LastGcGeneration + (LastGcCompacted ? " compacted" : "") + (LastGcConcurrent ? " concurrent" : " blocking")
-            + " pause " + LastGcPauseMs.ToString("0.0", c) + " ms, heap " + LastGcHeapMiB.ToString("0", c) + " MiB; managed now " + ManagedMiB.ToString("0", c) + " MiB";
+            + " pause " + LastGcPauseMs.ToString("0.0", c) + " ms, heap " + LastGcHeapMiB.ToString("0", c) + " MiB; managed now " + ManagedMiB.ToString("0", c) + " MiB" + (FullGcDetail.Length > 0 ? "; " + FullGcDetail : "");
     }
 }
 
@@ -80,6 +82,19 @@ internal sealed class StallMonitor : IDisposable
     private int ringCount, ringNext;
     private readonly object ringLock = new();
     private readonly AssemblyLoadEventHandler loadHandler;
+
+    // ---- allocation share, per-minute process sample, full blocking pauses per hour (numbers only, diag) ----
+    private long ownAllocBytes, ownAllocAtMinute;
+    private readonly long createdTs = Stopwatch.GetTimestamp();
+    private long nextMinuteTs, lastFullIndex;
+    private long prevAllocated = -1;
+    private int prevMin0, prevMin1, prevMin2;
+    private readonly MinuteSample[] minutes = new MinuteSample[60];
+    private int minuteCount, minuteNext;
+    private readonly System.Collections.Generic.List<HourTally> hours = new();
+
+    private struct MinuteSample { public DateTime At; public double ProcessAllocMiBPerS, OwnAllocKiBPerS, HeapMiB; public int Gen0, Gen1, Gen2; }
+    private sealed class HourTally { public DateTime Start; public int FullBlocking; public double PauseMs; }
     private bool disposed;
 
     /// <summary>Gaps over the threshold AND well over the usual gap, since creation (all of them, also the ones not logged).</summary>
@@ -110,6 +125,16 @@ internal sealed class StallMonitor : IDisposable
     /// <summary>Adds the time since <paramref name="startTs"/> (from <see cref="Stamp"/>) to the plugin's own time of this frame.</summary>
     public void NoteOwn(long startTs) => ownTicks += Stopwatch.GetTimestamp() - startTs;
 
+    /// <summary>Bytes allocated on this thread so far; pass to <see cref="NoteOwnAlloc"/> after your own update or draw work (same thread).</summary>
+    public static long AllocStamp() => GC.GetAllocatedBytesForCurrentThread();
+
+    /// <summary>Adds the bytes this thread allocated since <paramref name="startBytes"/> to the plugin'"'"'s own allocation total.</summary>
+    public void NoteOwnAlloc(long startBytes)
+    {
+        var d = GC.GetAllocatedBytesForCurrentThread() - startBytes;
+        if (d > 0) ownAllocBytes += d;
+    }
+
     /// <summary>Call first thing in every Framework.Update, on the game thread.</summary>
     public void Tick()
     {
@@ -139,6 +164,8 @@ internal sealed class StallMonitor : IDisposable
                 if (runCount >= SettleGaps) { BaselineMs = runSum / runCount; runCount = 0; runSum = 0; }
             }
         }
+        if (prev != 0 && g2 > lastG2) NoteFullBlocking();
+        if (now >= nextMinuteTs) MinuteTick(now);
         lastTickTs = now;
         lastGcPause = pause;
         lastG0 = g0; lastG1 = g1; lastG2 = g2;
@@ -162,7 +189,7 @@ internal sealed class StallMonitor : IDisposable
         catch (Exception) { }
         double managed = 0;
         try { managed = GC.GetTotalMemory(false) / 1048576.0; } catch (Exception) { }
-        var rec = new StallRecord(DateTime.Now, gapMs, baseline, ownMs, gcPause.TotalMilliseconds, g0, g1, g2, asm, gen, compacted, concurrent, lastPause, index, heap, managed);
+        var rec = new StallRecord(DateTime.Now, gapMs, baseline, ownMs, gcPause.TotalMilliseconds, g0, g1, g2, asm, gen, compacted, concurrent, lastPause, index, heap, managed, gen == 2 ? FullGcText() : "");
         Stalls++;
         if (rec.MostlyGc) StallsGc++; else if (rec.MostlyOwn) StallsOwn++; else StallsOutside++;
         if (gapMs > WorstGapMs) WorstGapMs = gapMs;
@@ -177,6 +204,90 @@ internal sealed class StallMonitor : IDisposable
             nextLogTs = now + minLogGapTicks;
             try { log("stall monitor: " + rec.Describe()); } catch (Exception) { }
         }
+    }
+
+    // The runtime does not say WHY a collection ran (no reason in GCMemoryInfo); what it does say is how big each
+    // generation was, how fragmented, how much was pinned and how loaded the machine's memory was. Never forces a GC.
+    private static string FullGcText()
+    {
+        try
+        {
+            var f = GC.GetGCMemoryInfo(GCKind.FullBlocking);
+            if (f.Index == 0) return "";
+            var c = CultureInfo.InvariantCulture;
+            var g = f.GenerationInfo;
+            string Mi(long b) => (b / 1048576.0).ToString("0", c);
+            return "full blocking GC #" + f.Index + " (MiB before->after): " + Gen(g, 0, "gen0") + ", " + Gen(g, 1, "gen1") + ", " + Gen(g, 2, "gen2") + ", " + Gen(g, 3, "LOH") + ", " + Gen(g, 4, "POH")
+                + "; fragmented " + Mi(f.FragmentedBytes) + " MiB, pinned objects " + f.PinnedObjectsCount + ", promoted " + Mi(f.PromotedBytes) + " MiB, committed " + Mi(f.TotalCommittedBytes)
+                + " MiB; memory load " + Mi(f.MemoryLoadBytes) + " of " + Mi(f.TotalAvailableMemoryBytes) + " MiB (high-load line " + Mi(f.HighMemoryLoadThresholdBytes) + ")";
+        }
+        catch (Exception) { return ""; }
+    }
+
+    private static string Gen(ReadOnlySpan<GCGenerationInfo> g, int i, string n)
+    {
+        var c = CultureInfo.InvariantCulture;
+        return i < g.Length ? n + " " + (g[i].SizeBeforeBytes / 1048576.0).ToString("0", c) + "->" + (g[i].SizeAfterBytes / 1048576.0).ToString("0", c) : "";
+    }
+
+    // A gen 2 count went up: if it was a full BLOCKING collection (background ones do not stop the game), tally it for the hour.
+    private void NoteFullBlocking()
+    {
+        try
+        {
+            var f = GC.GetGCMemoryInfo(GCKind.FullBlocking);
+            if (f.Index == 0 || f.Index == lastFullIndex) return;
+            lastFullIndex = f.Index;
+            var p = f.PauseDurations;
+            double ms = 0;
+            for (var i = 0; i < p.Length; i++) ms += p[i].TotalMilliseconds;
+            var now = DateTime.Now;
+            var start = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
+            lock (ringLock)
+            {
+                if (hours.Count == 0 || hours[^1].Start != start)
+                {
+                    hours.Add(new HourTally { Start = start });
+                    if (hours.Count > 24) hours.RemoveAt(0);
+                }
+                var h = hours[^1];
+                h.FullBlocking++;
+                h.PauseMs += ms;
+            }
+        }
+        catch (Exception) { }
+    }
+
+    // Once a minute: the process' allocation rate, collections, heap, and the plugin's own allocation rate (allocates a little, rarely).
+    private void MinuteTick(long now)
+    {
+        nextMinuteTs = now + 60L * Stopwatch.Frequency;
+        try
+        {
+            var allocated = GC.GetTotalAllocatedBytes(false);
+            var g0 = GC.CollectionCount(0); var g1 = GC.CollectionCount(1); var g2 = GC.CollectionCount(2);
+            var own = ownAllocBytes;
+            if (prevAllocated >= 0)
+            {
+                var s = new MinuteSample
+                {
+                    At = DateTime.Now,
+                    ProcessAllocMiBPerS = (allocated - prevAllocated) / 1048576.0 / 60.0,
+                    OwnAllocKiBPerS = (own - ownAllocAtMinute) / 1024.0 / 60.0,
+                    HeapMiB = GC.GetTotalMemory(false) / 1048576.0,
+                    Gen0 = g0 - prevMin0, Gen1 = g1 - prevMin1, Gen2 = g2 - prevMin2,
+                };
+                lock (ringLock)
+                {
+                    minutes[minuteNext] = s;
+                    minuteNext = (minuteNext + 1) % minutes.Length;
+                    if (minuteCount < minutes.Length) minuteCount++;
+                }
+            }
+            prevAllocated = allocated; ownAllocAtMinute = own;
+            prevMin0 = g0; prevMin1 = g1; prevMin2 = g2;
+        }
+        catch (Exception) { }
     }
 
     /// <summary>The last stalls, newest first.</summary>
@@ -200,6 +311,28 @@ internal sealed class StallMonitor : IDisposable
           .Append(GCSettings.IsServerGC ? "server" : "workstation").Append(", latency ").Append(GCSettings.LatencyMode.ToString())
           .Append(", total pause so far ").Append(GC.GetTotalPauseDuration().TotalMilliseconds.ToString("0", c)).AppendLine(" ms");
         foreach (var r in Last()) sb.Append("  ").Append(r.At.ToString("HH:mm:ss.fff", c)).Append(' ').AppendLine(r.Describe());
+        DescribeAllocation(sb);
+    }
+
+    private void DescribeAllocation(StringBuilder sb)
+    {
+        var c = CultureInfo.InvariantCulture;
+        var secs = Math.Max(1, (Stopwatch.GetTimestamp() - createdTs) / (double)Stopwatch.Frequency);
+        sb.Append("own allocation on the game thread (inside own update and draw): ").Append((ownAllocBytes / 1024.0 / secs).ToString("0", c)).Append(" KiB/s over ")
+          .Append((secs / 60).ToString("0", c)).AppendLine(" min");
+        lock (ringLock)
+        {
+            sb.AppendLine("per minute, newest first (process allocation MiB/s, own KiB/s, collections gen0/1/2, managed heap MiB):");
+            for (var i = 0; i < Math.Min(minuteCount, 15); i++)
+            {
+                var m = minutes[(minuteNext - 1 - i + minutes.Length * 2) % minutes.Length];
+                sb.Append("  ").Append(m.At.ToString("HH:mm", c)).Append(' ').Append(m.ProcessAllocMiBPerS.ToString("0.0", c)).Append(" MiB/s, own ").Append(m.OwnAllocKiBPerS.ToString("0", c))
+                  .Append(" KiB/s, GCs ").Append(m.Gen0).Append('/').Append(m.Gen1).Append('/').Append(m.Gen2).Append(", heap ").Append(m.HeapMiB.ToString("0", c)).AppendLine(" MiB");
+            }
+            sb.AppendLine("full blocking collections per hour (count, total pause ms), newest first:");
+            for (var i = hours.Count - 1; i >= 0 && i >= hours.Count - 6; i--)
+                sb.Append("  ").Append(hours[i].Start.ToString("MM-dd HH:00", c)).Append(' ').Append(hours[i].FullBlocking).Append(", ").AppendLine(hours[i].PauseMs.ToString("0", c));
+        }
     }
 
     public void Dispose()

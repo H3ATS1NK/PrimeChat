@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8.11
+
+- Diagnostics only (stall monitor): a stall caused by a full collection now shows the size of each memory generation before and after it (large object heap included), fragmentation, pinned objects and memory load; a once-a-minute line (process allocation rate, collections, heap) and Prime Chat's own allocation rate on the game thread; full blocking collections per hour. Nothing forces a collection.
+
 ## 0.1.8.10
 
 - Stall monitor: a slow frame rate is no longer reported as a stall. A gap counts only when it is over 50 ms and at least twice the usual gap; the others are only counted.

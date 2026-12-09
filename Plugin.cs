@@ -85,10 +85,12 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (!Warmup.DrawMayStart) return; // the game's own chat stays visible meanwhile (PrimeChat counts as not drawn)
         var t0 = PrimeChat.Game.UpdateProfile.Stamp();
+        var allocA0 = PrimeShared.StallMonitor.AllocStamp();
         try { windows.Draw(); }
         catch (Exception ex) { BridgeLog.Warn(ex, "window draw"); }
         Host.Profile.Drawn(1, t0);
         Host.Stalls?.NoteOwn(t0);
+        Host.Stalls?.NoteOwnAlloc(allocA0);
         try { Ui.DrawNoChatRescue(Host.NoChat); }
         catch (Exception ex) { BridgeLog.Warn(ex, "no-chat button"); }
     }

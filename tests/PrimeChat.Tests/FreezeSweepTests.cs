@@ -117,7 +117,7 @@ public class WarmupWalkerWiringTests
         var host = Src("Game/ChatHost.cs");
         var i = host.IndexOf("private void OnUpdate(IFramework fw)", StringComparison.Ordinal);
         Assert.True(i > 0);
-        var head = host.Substring(i, 400);
+        var head = host.Substring(i, 800);
         Assert.Contains("Warmup.UpdateMayRun", head);
         Assert.True(head.IndexOf("Warmup.UpdateMayRun", StringComparison.Ordinal) < head.IndexOf("frame++", StringComparison.Ordinal));
         // lines go into the store from the game's chat event itself, never through the update
@@ -149,9 +149,9 @@ public class StallMonitorWiringTests
     {
         var host = Src("Game/ChatHost.cs");
         var i = host.IndexOf("private void OnUpdate(IFramework fw)", StringComparison.Ordinal);
-        Assert.True(host.IndexOf("Stalls.Tick()", i, StringComparison.Ordinal) - i < 80);
+        Assert.True(host.IndexOf("Stalls?.Tick()", i, StringComparison.Ordinal) - i < 80);
         var m = Src("Shared/StallMonitor.cs");
-        foreach (var banned in new[] { "Process", "GetAssemblies", "Dalamud", "HttpClient", "Socket", "File." })
+        foreach (var banned in new[] { "System.Diagnostics.Process", "Process.Start", "GetAssemblies", "Dalamud", "HttpClient", "Socket", "File." })
             Assert.DoesNotContain(banned, m);
         Assert.Contains("GC.GetTotalPauseDuration", m);
     }

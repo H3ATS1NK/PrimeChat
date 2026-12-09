@@ -578,17 +578,20 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             if (Svc.Framework.IsInFrameworkUpdateThread) DrawsOnGameThread++; else DrawsOffGameThread++;
         }
         catch { /* diag only */ }
+        var drawA0 = PrimeShared.StallMonitor.AllocStamp();
         var t0 = UpdateProfile.Stamp();
         try { fonts.OnDraw(); }
         catch (Exception ex) { BridgeLog.Warn(ex, "draw prelude"); }
         prof.Drawn(0, t0);
         Stalls?.NoteOwn(t0);
+        Stalls?.NoteOwnAlloc(drawA0);
     }
 
     private void OnUpdate(IFramework fw)
     {
         Stalls?.Tick(); // first, before the warm-up hold: the gap between two updates
         var ownT0 = PrimeShared.StallMonitor.Stamp();
+        var ownA0 = PrimeShared.StallMonitor.AllocStamp();
         if (!Warmup.UpdateMayRun) { HeldTicks++; return; } // the update code is still being compiled off this thread (capped at 5 s); chat is captured by its event meanwhile
         frame++;
         wpfSpike?.NoteUpdate(KeepPopoutPlace);
@@ -683,6 +686,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         prof.Mark(9);
         prof.End(frame);
         Stalls?.NoteOwn(ownT0);
+        Stalls?.NoteOwnAlloc(ownA0);
     }
 
     private bool GameHidesUi()
