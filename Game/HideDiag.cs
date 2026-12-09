@@ -211,6 +211,12 @@ internal sealed class HideDiag
           .Append(Warmup.Skipped.ToString(CultureInfo.InvariantCulture)).Append(" skipped; UI ready after ")
           .Append(Warmup.UiReadyMs < 0 ? "-" : Warmup.UiReadyMs.ToString("0", CultureInfo.InvariantCulture) + " ms").Append(", all after ")
           .AppendLine(Warmup.DoneMs < 0 ? "-" : Warmup.DoneMs.ToString("0", CultureInfo.InvariantCulture) + " ms");
+        sb.Append("call-graph walk: update code ready at ").Append(Warmup.UpdateReadyMs < 0 ? "-" : Warmup.UpdateReadyMs.ToString("0", CultureInfo.InvariantCulture) + " ms")
+          .Append(" (").Append(Warmup.UpdateMethods.ToString(CultureInfo.InvariantCulture)).Append(" methods, cap ").Append(Warmup.UpdateCapMs.ToString(CultureInfo.InvariantCulture)).Append(" ms), draw code ready at ")
+          .Append(Warmup.DrawReadyMs < 0 ? "-" : Warmup.DrawReadyMs.ToString("0", CultureInfo.InvariantCulture) + " ms").Append(" (").Append(Warmup.DrawMethods.ToString(CultureInfo.InvariantCulture)).Append(" methods, cap ")
+          .Append(Warmup.DrawCapMs.ToString(CultureInfo.InvariantCulture)).Append(" ms); updates held meanwhile: ").Append(h.HeldTicks.ToString(CultureInfo.InvariantCulture))
+          .Append("; compile failures: ").AppendLine(Warmup.WalkFailed.ToString(CultureInfo.InvariantCulture));
+        if (Warmup.WalkNote.Length > 0) sb.Append("  ").AppendLine(Warmup.WalkNote);
         h.Profile.Describe(sb);
         sb.AppendLine();
         sb.AppendLine("[slow ticks]");

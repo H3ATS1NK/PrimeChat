@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8.8
+
+- Load-time smoothness: the code the first frame update and the first draw really call is now compiled in the
+  background before they run (a call-graph walk; about 1,350 methods for the update and 1,500 for the draw, a fraction of
+  a second offline). The first update waits for it, at most 5 s, and the first draw at most 8 s (the game's own chat
+  stays visible meanwhile). Chat lines that arrive meanwhile are still captured at once; only the window's work is
+  delayed. Diagnostics show when each part was ready and how many updates were held.
+
 ## 0.1.8.7
 
 Freeze sweep: less work on the game's thread when you change something.

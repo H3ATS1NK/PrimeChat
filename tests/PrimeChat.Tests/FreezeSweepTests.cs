@@ -101,3 +101,36 @@ public class FreezeSweepSourceTests
     }
 }
 
+
+public class WarmupWalkerWiringTests
+{
+    private static string Src(string rel)
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "PrimeChat.csproj"))) dir = Path.GetDirectoryName(dir);
+        return File.ReadAllText(Path.Combine(dir!, rel));
+    }
+
+    [Fact]
+    public void FirstUpdate_IsHeldUntilTheUpdateGraphIsCompiled_ButChatCaptureDoesNotDependOnIt()
+    {
+        var host = Src("Game/ChatHost.cs");
+        var i = host.IndexOf("private void OnUpdate(IFramework fw)", StringComparison.Ordinal);
+        Assert.True(i > 0);
+        var head = host.Substring(i, 400);
+        Assert.Contains("Warmup.UpdateMayRun", head);
+        Assert.True(head.IndexOf("Warmup.UpdateMayRun", StringComparison.Ordinal) < head.IndexOf("frame++", StringComparison.Ordinal));
+        // lines go into the store from the game's chat event itself, never through the update
+        Assert.Contains("host.Store.Add(msg)", Src("Game/ChatCapture.cs"));
+    }
+
+    [Fact]
+    public void Warmup_WalksUpdateThenDraw_WithBothCapped_AndOwnStaticConstructorsLeftAlone()
+    {
+        var w = Src("Game/Warmup.cs");
+        Assert.Contains("UpdateCapMs = 5000", w);
+        Assert.Contains("DrawCapMs = 8000", w);
+        Assert.Contains("CompileOwnPreciseStaticConstructors = false", w);
+        Assert.True(w.IndexOf("WarmupWalker.Walk(Opt(upd))", StringComparison.Ordinal) < w.IndexOf("WarmupWalker.Walk(Opt(draw))", StringComparison.Ordinal));
+    }
+}

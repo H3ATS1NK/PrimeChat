@@ -583,6 +583,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     private void OnUpdate(IFramework fw)
     {
+        if (!Warmup.UpdateMayRun) { HeldTicks++; return; } // the update code is still being compiled off this thread (capped at 5 s); chat is captured by its event meanwhile
         frame++;
         wpfSpike?.NoteUpdate(KeepPopoutPlace);
         UpdateThreadId = Environment.CurrentManagedThreadId;
@@ -817,6 +818,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     }
 
     /// <summary>Diag: the config save runs on the game thread; how often and how long (counts and ms only).</summary>
+    public int HeldTicks; // updates skipped while the update code was being compiled (diag)
     public int SaveCount, SavesOver30;
     public double SaveSlowestMs;
     /// <summary>Slowest background file write (the part that no longer runs on the game thread).</summary>
