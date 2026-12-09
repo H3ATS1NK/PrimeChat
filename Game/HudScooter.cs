@@ -37,6 +37,24 @@ internal sealed unsafe class HudScooter : IDisposable
     public int TotalScoots => tracker.TotalScoots;
     public int TotalRestores => tracker.TotalRestores;
 
+    // diag only: which game HUD parts were moved last (the game's own addon names, newest last), and how often a move was written
+    private readonly List<string> movedNames = new(8);
+    public int MovesWritten { get; private set; }
+    public int RestoresWritten { get; private set; }
+    public string MovedNames { get { lock (movedNames) return string.Join(", ", movedNames); } }
+
+    private void NoteMove(in HudMoveCommand c)
+    {
+        if (c.IsRestore) { RestoresWritten++; return; }
+        MovesWritten++;
+        lock (movedNames)
+        {
+            movedNames.Remove(c.Name);
+            if (movedNames.Count >= 8) movedNames.RemoveAt(0);
+            movedNames.Add(c.Name);
+        }
+    }
+
     public void Start()
     {
         if (onDynamic != null) return;
@@ -137,7 +155,7 @@ internal sealed unsafe class HudScooter : IDisposable
             if (IsHudLayoutOpen()) return;
             var snap = ReadSnapshot(a);
             var cmd = tracker.UpdateSingleDynamic(active, lastChatRect, screenW, screenH, snap);
-            if (cmd is { } c) a->SetPosition(c.X, c.Y);
+            if (cmd is { } c) { a->SetPosition(c.X, c.Y); NoteMove(c); }
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "hud scoot (event)"); }
     }
@@ -180,6 +198,7 @@ internal sealed unsafe class HudScooter : IDisposable
             var target = mgr->GetAddonById(cmd.Id);
             if (target == null) continue;
             target->SetPosition(cmd.X, cmd.Y);
+            NoteMove(cmd);
         }
     }
 

@@ -87,8 +87,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private bool mentionsFirst;
     private bool mentionsLast;
     private int mentionsRevision = -1;
-    private int settingsRevision;
-    internal int SettingsRevision => settingsRevision;
+    private int settingsRevision; // bumped on the draw thread (SettingsChanged), read on the framework thread
+    internal int SettingsRevision => System.Threading.Volatile.Read(ref settingsRevision);
     private long saveDueAt; // 0 = nothing pending; saved on the framework thread so the UI never edits mid-serialise
     private readonly List<TabDefinition> createdTabs = new();
 
@@ -219,7 +219,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try
         {
             DrainCreatedTabs();
-            settingsRevision++;
+            System.Threading.Interlocked.Increment(ref settingsRevision);
             var s = Settings;
             if (tabsChanged) Store.SetTabs(s.Tabs);
             Store.SetSpamRules(s.Spam, s.LootKeywords);
@@ -381,7 +381,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             name = (name ?? "").Trim();
             if (!loggedIn || name.Length == 0) { why = 2; return null; }
             if (worldId == 0 && seenAt < worldSince) { why = 1; return null; } // no world id on a line from before this world: unsure who
-            var world = worldId != 0 ? worldId : localWorldId;
+            var world = SenderWorlds.ToMatch(worldId, seenAt, localWorldId, worldSince);
             if (world == 0) { why = 2; return null; }
             uint home = 0;
             try { home = Svc.PlayerState.HomeWorld.RowId; } catch { /* not loaded */ }
@@ -482,8 +482,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     {
         name = (name ?? "").Trim();
         // no world id = "the world you were on when the line came in": only trusted for lines since you got here
-        if (worldId == 0 && seenAt < worldSince) return false;
-        var world = worldId != 0 ? worldId : localWorldId;
+        var world = SenderWorlds.ToMatch(worldId, seenAt, localWorldId, worldSince);
         if (!loggedIn || name.Length == 0 || world == 0 || world > ushort.MaxValue) return false;
         if (capture.WorldName(world).Length == 0) return false; // a world the game does not know: never passed on
         uint home = 0;
@@ -653,6 +652,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     internal NativeChatHider Hider => hider;
     internal HudScooter Scooter => scooter;
+    internal ChatCapture Capture => capture;
     internal InputFocus Focus => focus;
     internal int ConfigVersion => config.Version;
     internal bool MigratedThisLoad => config.MigratedThisLoad;
@@ -740,11 +740,15 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     private void DrainCreatedTabs()
     {
-        createdTabs.Clear();
-        if (!Store.TryTakeCreatedTabs(createdTabs) || createdTabs.Count == 0) return;
-        var s = Settings;
-        foreach (var t in createdTabs)
-            if (!s.Tabs.Exists(x => x.Id == t.Id)) s.Tabs.Add(t);
+        // called from the framework thread (tick, capture) and from the draw thread (SettingsChanged): one at a time
+        lock (createdTabs)
+        {
+            createdTabs.Clear();
+            if (!Store.TryTakeCreatedTabs(createdTabs) || createdTabs.Count == 0) return;
+            var s = Settings;
+            foreach (var t in createdTabs)
+                if (!s.Tabs.Exists(x => x.Id == t.Id)) s.Tabs.Add(t);
+        }
         RequestSave();
     }
 

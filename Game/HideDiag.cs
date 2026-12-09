@@ -138,6 +138,9 @@ internal sealed class HideDiag
           .Append(", scooted now: ").Append(scoot.ActiveCount.ToString(CultureInfo.InvariantCulture))
           .Append(", total scoots: ").Append(scoot.TotalScoots.ToString(CultureInfo.InvariantCulture))
           .Append(", total restores: ").AppendLine(scoot.TotalRestores.ToString(CultureInfo.InvariantCulture));
+        sb.Append("positions written: moved ").Append(scoot.MovesWritten.ToString(CultureInfo.InvariantCulture))
+          .Append(", put back ").Append(scoot.RestoresWritten.ToString(CultureInfo.InvariantCulture))
+          .Append(", last moved (game HUD part names): ").AppendLine(scoot.MovedNames.Length > 0 ? scoot.MovedNames : "-");
         sb.AppendLine();
         sb.AppendLine("[enter redirect]");
         sb.Append("native input active now: ").AppendLine(h.NativeInputActiveNow.ToString());
@@ -158,6 +161,9 @@ internal sealed class HideDiag
           .Append(", greyed (several) ").Append(h.NearbySeveral.ToString(CultureInfo.InvariantCulture)).Append(", greyed (you / no world) ").Append(h.NearbySelfOrNoWorld.ToString(CultureInfo.InvariantCulture))
           .Append(" | last lookup: players scanned ").Append(h.LastScanPlayers.ToString(CultureInfo.InvariantCulture)).Append(", name matches ").Append(h.LastScanNameMatches.ToString(CultureInfo.InvariantCulture))
           .Append(", name+world matches ").Append(h.LastScanNameWorldMatches.ToString(CultureInfo.InvariantCulture)).Append(", found by name only (line without a world) ").AppendLine(h.NearbyByNameOnly.ToString(CultureInfo.InvariantCulture));
+        sb.Append("sender world at arrival (counts): player link with a world ").Append(h.Capture.SendersWithWorld.ToString(CultureInfo.InvariantCulture))
+          .Append(", player link without a world ").Append(h.Capture.SendersLinkNoWorld.ToString(CultureInfo.InvariantCulture))
+          .Append(", name without a player link ").AppendLine(h.Capture.SendersNoLink.ToString(CultureInfo.InvariantCulture));
         sb.Append("game chat box at redirect (counts): had text ").Append(focus.BoxTexts.ToString(CultureInfo.InvariantCulture)).Append(", a /command ").Append(focus.BoxSlashCommands.ToString(CultureInfo.InvariantCulture))
           .Append(", a tell taken ").Append(focus.BoxTells.ToString(CultureInfo.InvariantCulture)).Append(", channel label looked like a tell ").AppendLine(focus.LabelTellish.ToString(CultureInfo.InvariantCulture));
         sb.Append("'/' prefills: ").AppendLine(UI.ChatUi.DiagSlashPrefills.ToString(CultureInfo.InvariantCulture));

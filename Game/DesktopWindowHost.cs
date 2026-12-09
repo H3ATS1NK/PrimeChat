@@ -51,7 +51,15 @@ internal sealed class DesktopWindowHost : IDisposable
     private static readonly ChatChannel[] AllChannels = (ChatChannel[])Enum.GetValues(typeof(ChatChannel));
     private readonly Dictionary<ChatChannel, uint> scratchColours = new();
 
+    private readonly object syncLock = new();
+
+    /// <summary>Called on the framework thread each tick, and on the draw thread when the settings button opens the window.</summary>
     internal void SyncFromHost(ChatHost host)
+    {
+        lock (syncLock) SyncFromHostLocked(host);
+    }
+
+    private void SyncFromHostLocked(ChatHost host)
     {
         var s = host.Settings;
         if (!settingsInitialized)

@@ -100,6 +100,19 @@ history stays on your PC until you delete it (see Privacy below).
 are in `tests/PrimeChat.Tests` (`dotnet test`).
 `Shared/PrimeTheme.cs` is a copy of the look shared by the Prime plugins; change the master copy, not this one.
 
+### Development rule: measure first
+
+For anything that depends on how the game works inside (which function it calls, what a hidden box holds, where a
+value lives), do not write the fix from a guess:
+
+1. Add counters to the diagnostics file (`diag.txt`; counts and states only, never names or chat text).
+2. Try the thing once in game and read the counts.
+3. Only then write the fix, against what was measured.
+
+Why: "Send Tell" from the Friend List took three guessed hooks in 0.1.5.0, and all three counted 0. The counts showed
+where the tell really went, and 0.1.6.0 fixed it in one step. A change that moves or writes anything in the game
+(the HUD scoot, for example) also gets its own counts, so it can be checked afterwards.
+
 ## Commands
 
 | Command | What it does |

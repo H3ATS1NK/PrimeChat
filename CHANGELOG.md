@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.8.1
+
+- Add to Friend List, Add to Blacklist and Invite to party no longer stop working on older lines after the plugin
+  reloads: every line now keeps its sender's world from the moment it arrives (also for people from the world you are
+  on), and the chat history keeps it too. Lines saved before 0.1.8.0 have no world and stay as they were.
+- Fixes from the review of 0.1.8.0: three places where two parts of the plugin could touch the same data at the same
+  moment (new tell tabs, opening the desktop window from the settings, the HUD scoot reading the chat window's place).
+- Diagnostics: the HUD scoot lists which game HUD parts it moved last and how often it wrote a position; new counts
+  show whether each sender came with a world. No names, no chat text.
+
+## 0.1.8.0
+
+- Desktop window: remembers its position, size and Always on top; per-channel colours, spam folding, day dividers and
+  your timestamp settings; Ctrl+Tab, Alt+1..9, Ctrl+R (reply), Up / Down history and Ctrl+Up / Ctrl+Down (channel).
+- New, on by default: game HUD parts that sit under Prime Chat (while the game's own chat is hidden) are moved to the
+  other side of the screen and put back when Prime Chat moves or closes, on logout and on unload. Paused while HUD
+  Layout is open. Switch: Settings > "Scoot HUD elements beneath Prime Chat".
+- Tell tabs tell people with the same name on different worlds apart; a tell tab always sends to its own person.
+- Blacklist is greyed out (with the reason) for a line without a world, instead of failing after the click.
+- Smaller fixes: web addresses next to Japanese brackets, settings values kept in range, B on the controller closes
+  the small menus, the same item can be linked twice in one line (up to 10 links).
+
 ## 0.1.7.2
 
 - Add to Friend List / Blacklist: the "is this player nearby" check now runs on the game's own update (it was greyed

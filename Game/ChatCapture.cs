@@ -23,7 +23,7 @@ internal sealed class ChatCapture : IDisposable
     private readonly ChatHost host;
     private readonly SegmentBuilder builder = new();
     private readonly StringBuilder nameBuf = new();
-    private readonly Dictionary<uint, string> worldNames = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> worldNames = new(); // framework thread and the name menu (draw thread)
     private static readonly byte[] LinkTerminator = SafeTerminator();
     private bool subscribed;
 
@@ -87,6 +87,7 @@ internal sealed class ChatCapture : IDisposable
             else
             {
                 name = CleanName(sender.TextValue);
+                if (name.Length > 0) SendersNoLink++; // a name without a player link (NPCs, some system lines): no world known
             }
         }
 
@@ -208,14 +209,20 @@ internal sealed class ChatCapture : IDisposable
     private (uint Id, string Name) WorldFor(PlayerPayload pp)
     {
         uint wid;
-        try { wid = pp.World.RowId; } catch { return (0, ""); }
+        try { wid = pp.World.RowId; } catch { wid = 0; }
         Remember(pp, wid);
-        if (wid == 0) return (0, "");
-        return (wid, wid == host.LocalWorldId ? "" : WorldName(wid));
+        if (wid != 0) SendersWithWorld++; else SendersLinkNoWorld++;
+        // kept with the line from now on (and in history): see SenderWorlds
+        return SenderWorlds.AtArrival(wid, host.LocalWorldId, WorldName);
     }
 
+    // diag only (counts): what the game gave us about each named sender when the line arrived
+    public int SendersWithWorld { get; private set; }
+    public int SendersLinkNoWorld { get; private set; }
+    public int SendersNoLink { get; private set; }
+
     // 2026-12-06 tell world: name -> home world of players seen in chat, for completing "/t First Last" (memory only)
-    private readonly Dictionary<string, string> knownWorlds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> knownWorlds = new(StringComparer.OrdinalIgnoreCase); // written at capture, read by the input bar (draw thread)
 
     private void Remember(PlayerPayload pp, uint wid)
     {

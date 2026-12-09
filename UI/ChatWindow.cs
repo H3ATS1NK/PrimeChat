@@ -53,8 +53,9 @@ internal sealed class ChatWindow : Window
     private Vector2 lastPos;
     private Vector2 lastSize;
     private long geometryDirtyAt;
-    private HudRect? settledHudRect;
-    private bool settledInGame;
+    // written on the draw thread, read by the framework thread (HUD scoot): a boxed value swapped in one step, never half-written
+    private volatile object? settledHudRect;
+    private volatile bool settledInGame;
 
     public ChatWindow(ChatUi ui) : base("Prime Chat###PrimeChatMain", BaseFlags)
     {
@@ -131,7 +132,7 @@ internal sealed class ChatWindow : Window
     public bool DrawnRecently => Environment.TickCount64 - drawnAt < 250;
 
     internal HudRect? InGameHudRect =>
-        IsOpen && DrawnRecently && settledInGame && settledHudRect is { IsValid: true } r ? r : null;
+        IsOpen && DrawnRecently && settledInGame && settledHudRect is HudRect { IsValid: true } r ? r : null;
 
     public void Uncollapse() => uncollapseFrames = 2;
 
@@ -684,7 +685,8 @@ internal sealed class ChatWindow : Window
         if (settledInGame && !(ImGui.IsMouseDown(ImGuiMouseButton.Left) && (moved || geometryDirtyAt != 0)))
         {
             var rel = pos - ImGui.GetMainViewport().Pos;
-            settledHudRect = new HudRect((int)MathF.Round(rel.X), (int)MathF.Round(rel.Y), (int)MathF.Round(size.X), (int)MathF.Round(size.Y));
+            var hr = new HudRect((int)MathF.Round(rel.X), (int)MathF.Round(rel.Y), (int)MathF.Round(size.X), (int)MathF.Round(size.Y));
+            if (settledHudRect is not HudRect cur || cur != hr) settledHudRect = hr; // boxed only when it changed
         }
         if (geometryDirtyAt == 0 || ImGui.IsMouseDown(ImGuiMouseButton.Left) || now - geometryDirtyAt < 500) return;
         geometryDirtyAt = 0;
