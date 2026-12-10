@@ -743,6 +743,47 @@ internal sealed class SettingsWindow : Window
 
     // ------------------------------------------------------------------ Input & controller
 
+    /// <summary>2026-12-10 auto channel (Core/AutoChannel.cs): the switch and one channel per situation.</summary>
+    private void AutoChannelControls()
+    {
+        var s = S;
+        Header("Channel by place");
+        Check("Pick the input channel by where you are", s.AutoChannel, v => s.AutoChannel = v);
+        Hint("Changes only when you enter or leave a duty or an alliance forms, never while you are typing, and never sends anything. A channel you pick by hand stays until the next change. A tab that does not show a channel keeps its own (a Linkshell tab stays on its Linkshell).");
+        if (!s.AutoChannel) return;
+        ImGui.Indent();
+        AutoChannelCombo("Outside duties", s.AutoChannelOutside, v => s.AutoChannelOutside = v);
+        Hint("With no Free Company, the channel you had before the duty comes back.");
+        AutoChannelCombo("Duty with one party", s.AutoChannelParty, v => s.AutoChannelParty = v);
+        Hint("Dungeons, trials, 8-player raids, and field operations while you are in a party. Alone in a duty (Trust, Duty Support, solo) the channel is left alone.");
+        AutoChannelCombo("Alliance", s.AutoChannelAlliance, v => s.AutoChannelAlliance = v);
+        Hint("Alliance raids and other duties of several parties, once the alliance has formed.");
+        ImGui.Unindent();
+    }
+
+    private void AutoChannelCombo(string label, SendChannel value, Action<SendChannel> set)
+    {
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
+        if (!ImGui.BeginCombo(label, SendChannels.Label(value))) return;
+        try
+        {
+            foreach (var c in SendChannels.All)
+            {
+                if (!AutoChannel.Choosable(c)) continue;
+                if (ImGui.Selectable(SendChannels.Label(c), c == value))
+                {
+                    set(c);
+                    Changed();
+                }
+                if (c == value) ImGui.SetItemDefaultFocus();
+            }
+        }
+        finally
+        {
+            ImGui.EndCombo();
+        }
+    }
+
     private void InputAndController()
     {
         var s = S;
@@ -792,6 +833,8 @@ internal sealed class SettingsWindow : Window
         if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
 
         KeyTable();
+
+        AutoChannelControls();
 
         Header("Controller (optional)");
         var padOn = ui.Host.Pad.PadMode;

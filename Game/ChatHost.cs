@@ -32,6 +32,11 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private readonly HudScooter scooter = new();
     private readonly FontService fonts;
     private readonly ColourService colours = new();
+    private readonly GroupWatch groupWatch = new();
+    private GroupFacts groupFacts;
+
+    /// <summary>2026-12-10 auto channel: where the player is, read once per framework update (game thread).</summary>
+    public GroupFacts GroupFacts => groupFacts;
     private readonly InputFocus focus = new();
     private readonly HistoryWriter history;
     private readonly UpdateProfile prof = new(); // diag: the first minute of OnUpdate, part by part
@@ -631,6 +636,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         UpdateThreadId = Environment.CurrentManagedThreadId;
         prof.Begin();
         try { RefreshIdentity(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: identity"); }
+        try { groupFacts = groupWatch.Read(loggedIn); } catch (Exception ex) { groupFacts = default; BridgeLog.Warn(ex, "update: auto channel"); }
         prof.Mark(0);
         try { sender.Drain(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: send"); }
         prof.Mark(1);

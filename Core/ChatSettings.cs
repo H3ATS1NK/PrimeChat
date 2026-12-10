@@ -103,6 +103,15 @@ public sealed class ChatSettings
     /// <summary>Play a game sound effect (&lt;se.N&gt;, 1-16) when a tell arrives. Off by default.</summary>
     public bool TellSound { get; set; }
     public int TellSoundId { get; set; } = 1;
+    /// <summary>2026-12-10: the input box's default channel follows where you are (see <see cref="Core.AutoChannel"/>).
+    /// It changes only when the situation changes and never sends anything.</summary>
+    public bool AutoChannel { get; set; } = true;
+    /// <summary>Channel outside duties (Free Company; with no Free Company the channel from before the duty comes back).</summary>
+    public SendChannel AutoChannelOutside { get; set; } = SendChannel.FreeCompany;
+    /// <summary>Channel in a duty with one party (dungeons, trials, 8-player raids) or in a field operation with a party.</summary>
+    public SendChannel AutoChannelParty { get; set; } = SendChannel.Party;
+    /// <summary>Channel in an alliance (alliance raids and other duties of several parties).</summary>
+    public SendChannel AutoChannelAlliance { get; set; } = SendChannel.Alliance;
 
     // ---- look ----
     /// <summary>Dim the window whenever the mouse is not over it (new messages do not wake it up).</summary>

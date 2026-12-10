@@ -45,6 +45,9 @@ internal sealed class InputBar
     private string hint = "";
     private SendChannel hintChannel = (SendChannel)255;
     private string hintTarget = "";
+    // 2026-12-10 auto channel (Core/AutoChannel.cs): follows where the player is; each tab's channel from before a duty
+    private readonly AutoChannel auto = new();
+    private readonly Dictionary<string, SendChannel> autoBefore = new();
 
     public InputBar(ChatUi ui)
     {
@@ -95,6 +98,7 @@ internal sealed class InputBar
 
     public void SetChannel(SendChannel c, string? target, bool focus)
     {
+        auto.HandChoice();
         channel = c;
         if (target != null) tellTarget = target;
         RememberChannel();
@@ -149,6 +153,7 @@ internal sealed class InputBar
         var idx = Array.IndexOf(AllChannels, channel);
         idx = (idx + dir + AllChannels.Length) % AllChannels.Length;
         channel = AllChannels[idx];
+        auto.HandChoice();
         RememberChannel();
     }
 
@@ -165,6 +170,8 @@ internal sealed class InputBar
             history = new InputHistory(ui.Host.Settings.InputHistorySize);
             foreach (var l in old) history.Add(l);
         }
+
+        try { StepAutoChannel(); } catch (Exception ex) { ui.ReportError(ex, "auto channel"); }
 
         if (pending.Count > 0) DrawChips();
 
@@ -327,6 +334,7 @@ internal sealed class InputBar
                 if (ImGui.Selectable(SendChannels.Label(c), selected))
                 {
                     channel = c;
+                    auto.HandChoice();
                     RememberChannel();
                     if (c != SendChannel.Tell || tellTarget.Length > 0) { focusRequested = true; moveCursorToEnd = true; }
                 }
@@ -386,6 +394,32 @@ internal sealed class InputBar
                 ImGui.EndPopup();
             }
         }
+    }
+
+    /// <summary>
+    /// Auto channel, once per draw (the game thread; the facts were read in the framework update). A change waits while
+    /// the box holds anything (text, an item link, text about to be put in); it is applied to every tab that shows the
+    /// channel, and the tab on screen gets one quiet line saying why. Nothing is sent.
+    /// </summary>
+    private void StepAutoChannel()
+    {
+        var host = ui.Host;
+        if (!host.IsLoggedIn)
+        {
+            auto.Reset();
+            autoBefore.Clear();
+            return;
+        }
+        var boxBusy = text.Length > 0 || pending.Count > 0 || pendingAppend != null || pendingReplace != null;
+        var change = auto.Update(AutoChannel.Place(host.GroupFacts), Environment.TickCount64, boxBusy, host.Settings);
+        if (change == null) return;
+        var changed = AutoChannel.ApplyToTabs(host.Settings.Tabs, change, autoBefore);
+        if (changed.Count == 0) return;
+        ui.Changed(false, layout: false);
+        var tab = ui.CurrentTab;
+        if (tab == null || !changed.Contains(tab)) return;
+        channel = tab.LastSendChannel;
+        ui.SetStatus(AutoChannel.StatusLine(channel, change.Reason), StatusKind.Info);
     }
 
     private void UpdateHint()

@@ -69,6 +69,9 @@ public interface IChatHost
 
     // ---- identity (local only, never logged or sent anywhere) ----
     bool IsLoggedIn { get; }
+    /// <summary>2026-12-10 auto channel: where the player is (duty kind, party, alliance, Free Company), read on the game
+    /// thread once per framework update. Ready false = cannot tell now.</summary>
+    GroupFacts GroupFacts => default;
     /// <summary>"First Last", "" when logged out.</summary>
     string LocalPlayerName { get; }
     string LocalWorldName { get; }
