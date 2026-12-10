@@ -107,9 +107,10 @@ public class ReleaseGateTests
         Assert.True(define > devGroup && define < devGroupEnd);
         Assert.Equal(1, Count(proj, "PRIMECHAT_DEV"));
         Assert.Equal(0, Count(AllSources(), "#define PRIMECHAT_DEV"));
-        // any spelling C# accepts ("# define", two spaces, a tab), in any .cs file of the plugin, any folder
+        // any spelling C# accepts ("# define", two spaces, a tab, a no-break or other Unicode space), in any .cs file
+        // of the plugin, any folder
         Assert.Empty(FilesDefiningTheDevConstant());
-        // and no Directory.Build.props/.targets, in the repository or above it, turns the dev build on
+        // and no Directory.Build.props/.targets/.rsp (repository or above) or PrimeChat.csproj.user turns the dev build on
         Assert.Empty(BuildFilesTurningOnDev());
         // the host keeps the dev-only members behind the build constant
         // (the release build itself fails if a use of the removed files is left outside #if PRIMECHAT_DEV)
@@ -123,7 +124,7 @@ public class ReleaseGateTests
     }
 
     private static readonly System.Text.RegularExpressions.Regex DevDefine = new(
-        @"^[ \t\f\v]*#[ \t\f\v]*define[ \t\f\v]+PRIMECHAT_DEV\b", System.Text.RegularExpressions.RegexOptions.Multiline);
+        @"^[\p{Zs}\t\f\v]*#[\p{Zs}\t\f\v]*define[\p{Zs}\t\f\v]+PRIMECHAT_DEV\b", System.Text.RegularExpressions.RegexOptions.Multiline);
 
     /// <summary>Every .cs file the plugin build can see (all folders but tests, bin, obj) that defines the dev constant.</summary>
     internal static List<string> FilesDefiningTheDevConstant(string? root = null)
@@ -140,17 +141,19 @@ public class ReleaseGateTests
         return hits;
     }
 
-    /// <summary>Directory.Build.props/.targets in the repository (any folder) or in a folder above it that mention the dev switch.</summary>
+    /// <summary>Files MSBuild reads without being asked that mention the dev switch: Directory.Build.props/.targets/.rsp in
+    /// the repository (any folder) or a folder above it, and PrimeChat.csproj.user.</summary>
     private static List<string> BuildFilesTurningOnDev()
     {
         var root = Root();
         var files = new List<string>();
-        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets" })
+        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets", "Directory.Build.rsp" })
         {
             files.AddRange(Directory.GetFiles(root, name, SearchOption.AllDirectories));
             for (var d = Path.GetDirectoryName(root); d != null; d = Path.GetDirectoryName(d))
                 if (File.Exists(Path.Combine(d, name))) files.Add(Path.Combine(d, name));
         }
+        if (File.Exists(Path.Combine(root, "PrimeChat.csproj.user"))) files.Add(Path.Combine(root, "PrimeChat.csproj.user"));
         return files.Where(f =>
         {
             var t = File.ReadAllText(f);
@@ -161,7 +164,7 @@ public class ReleaseGateTests
     [Fact]
     public void DevDefine_IsSeenInEverySpelling()
     {
-        foreach (var line in new[] { "#define PRIMECHAT_DEV", "#define  PRIMECHAT_DEV", "# define PRIMECHAT_DEV", "#define\tPRIMECHAT_DEV", "  #define PRIMECHAT_DEV // x" })
+        foreach (var line in new[] { "#define PRIMECHAT_DEV", "#define  PRIMECHAT_DEV", "# define PRIMECHAT_DEV", "#define\tPRIMECHAT_DEV", "  #define PRIMECHAT_DEV // x", "#define PRIMECHAT_DEV", "# define PRIMECHAT_DEV" })
             Assert.Matches(DevDefine, "using System;\r\n" + line + "\r\n");
         Assert.DoesNotMatch(DevDefine, "#if PRIMECHAT_DEV\r\n#define PRIMECHAT_DEVX\r\n// #define PRIMECHAT_DEV\r\n");
     }
