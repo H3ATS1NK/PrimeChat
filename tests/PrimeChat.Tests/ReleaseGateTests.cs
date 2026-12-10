@@ -107,6 +107,10 @@ public class ReleaseGateTests
         Assert.True(define > devGroup && define < devGroupEnd);
         Assert.Equal(1, Count(proj, "PRIMECHAT_DEV"));
         Assert.Equal(0, Count(AllSources(), "#define PRIMECHAT_DEV"));
+        // any spelling C# accepts ("# define", two spaces, a tab), in any .cs file of the plugin, any folder
+        Assert.Empty(FilesDefiningTheDevConstant());
+        // and no Directory.Build.props/.targets, in the repository or above it, turns the dev build on
+        Assert.Empty(BuildFilesTurningOnDev());
         // the host keeps the dev-only members behind the build constant
         // (the release build itself fails if a use of the removed files is left outside #if PRIMECHAT_DEV)
         var host = Src("Game/ChatHost.cs");
@@ -116,6 +120,65 @@ public class ReleaseGateTests
         Assert.True(open >= 0 && open < field && field < close);
         Assert.Contains("public bool OpenCompanion() => false;", host);
         Assert.Contains("public void ToggleWpfSpike() { }", host);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex DevDefine = new(
+        @"^[ \t\f\v]*#[ \t\f\v]*define[ \t\f\v]+PRIMECHAT_DEV\b", System.Text.RegularExpressions.RegexOptions.Multiline);
+
+    /// <summary>Every .cs file the plugin build can see (all folders but tests, bin, obj) that defines the dev constant.</summary>
+    internal static List<string> FilesDefiningTheDevConstant(string? root = null)
+    {
+        root ??= Root();
+        var hits = new List<string>();
+        foreach (var f in Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(root, f).Replace('\\', '/');
+            var top = rel.Split('/')[0];
+            if (top is "tests" or "bin" or "obj" || rel.Contains("/bin/") || rel.Contains("/obj/")) continue;
+            if (DevDefine.IsMatch(File.ReadAllText(f))) hits.Add(rel);
+        }
+        return hits;
+    }
+
+    /// <summary>Directory.Build.props/.targets in the repository (any folder) or in a folder above it that mention the dev switch.</summary>
+    private static List<string> BuildFilesTurningOnDev()
+    {
+        var root = Root();
+        var files = new List<string>();
+        foreach (var name in new[] { "Directory.Build.props", "Directory.Build.targets" })
+        {
+            files.AddRange(Directory.GetFiles(root, name, SearchOption.AllDirectories));
+            for (var d = Path.GetDirectoryName(root); d != null; d = Path.GetDirectoryName(d))
+                if (File.Exists(Path.Combine(d, name))) files.Add(Path.Combine(d, name));
+        }
+        return files.Where(f =>
+        {
+            var t = File.ReadAllText(f);
+            return t.Contains("PrimeChatDev", StringComparison.OrdinalIgnoreCase) || t.Contains("PRIMECHAT_DEV", StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+    }
+
+    [Fact]
+    public void DevDefine_IsSeenInEverySpelling()
+    {
+        foreach (var line in new[] { "#define PRIMECHAT_DEV", "#define  PRIMECHAT_DEV", "# define PRIMECHAT_DEV", "#define\tPRIMECHAT_DEV", "  #define PRIMECHAT_DEV // x" })
+            Assert.Matches(DevDefine, "using System;\r\n" + line + "\r\n");
+        Assert.DoesNotMatch(DevDefine, "#if PRIMECHAT_DEV\r\n#define PRIMECHAT_DEVX\r\n// #define PRIMECHAT_DEV\r\n");
+    }
+
+    [Fact]
+    public void ReleaseBuild_HasNoLocalPathsInItsDebugFile()
+    {
+        // ContinuousIntegrationBuild maps the source paths in the embedded debug file to /_/... (see tests/ReleaseCheck)
+        var proj = Src("PrimeChat.csproj");
+        var group = proj.IndexOf("<PropertyGroup Condition=\"'$(Configuration)' == 'Release'\">", StringComparison.Ordinal);
+        Assert.True(group >= 0);
+        var end = proj.IndexOf("</PropertyGroup>", group, StringComparison.Ordinal);
+        var ci = proj.IndexOf("<ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>", StringComparison.Ordinal);
+        Assert.True(ci > group && ci < end);
+        Assert.Equal(1, Count(proj, "<ContinuousIntegrationBuild>"));
+        Assert.DoesNotContain("<DeterministicSourcePaths>false", proj);
+        Assert.DoesNotContain("<PathMap>", proj);
     }
 
     [Fact]

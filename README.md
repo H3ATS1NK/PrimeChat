@@ -212,6 +212,8 @@ and delete the `PrimeChat` folder above and `PrimeChat.json`.
 - Other players' names and messages are never sent anywhere. When something goes wrong, Prime Chat writes the place in
   the plugin and the error to Dalamud's log on your PC; it never puts chat text or player names there itself.
 - It opens no connection to other programs: nothing outside the game can hand Prime Chat a line to send.
+- It starts only two programs, each only when you click: your web browser, for a web address you clicked and
+  confirmed, and Windows File Explorer, for **Open history folder**.
 
 **How it sends.** Prime Chat sends a chat line only when you type it and confirm it with Enter: one press, one line,
 through the game's own chat entry point (the same one the game's chat box uses). The desktop window follows the same

@@ -20,6 +20,11 @@
     <!-- the WPF window: framework types only, no XAML, no Application object -->
     <UseWPF>true</UseWPF>
   </PropertyGroup>
+  <!-- Release (the live build and the zip): the source paths in the DLL's embedded debug file become /_/... instead of the
+       builder's drive and user folder; line numbers in error reports stay. tests/ReleaseCheck reads them back. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
   <ItemGroup Condition="'$(PrimeChatDev)' != 'true'">
     <Compile Remove="Game\CompanionServer.cs;Game\WpfSpike.cs;Desktop\**" />
   </ItemGroup>
