@@ -92,7 +92,7 @@ public class RaidTabsRound3Tests
     // ------------------------------------------------------------------ R1: inside the duty, and the switch
 
     [Fact]
-    public void R1_alone_in_the_raid_after_the_alliance_left_gives_Party()
+    public void R1_alone_in_the_raid_keeps_Alliance_by_the_sheet_and_outside_it_goes()
     {
         long now = 0; var s = new ChatSettings();
         var raid = Raid(); var alliance = TabPresets.Create(TabPresets.Alliance);
@@ -102,6 +102,8 @@ public class RaidTabsRound3Tests
         Be(d, AllianceRaid, ref now, s, tabs);
         Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
         Be(d, RaidAlone, ref now, s, tabs);                                    // everyone left after the last boss
+        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);              // an alliance raid by the sheet: allowed
+        Be(d, OutsideFc, ref now, s, tabs);
         Assert.Equal(SendChannel.Party, raid.LastSendChannel);
         Assert.Equal(SendChannel.Alliance, alliance.LastSendChannel);          // the Alliance tab keeps its one channel
     }
@@ -112,9 +114,9 @@ public class RaidTabsRound3Tests
         long now = 0; var s = new ChatSettings { AutoChannelParty = SendChannel.Say };
         var raid = Raid(); var tabs = new List<TabDefinition> { raid };
         var d = new AutoChannelDriver();
-        Be(d, OutsideFc, ref now, s, tabs);
-        Be(d, AllianceRaid, ref now, s, tabs);
-        Be(d, RaidPartyOnly, ref now, s, tabs);                                // the alliance dissolves, the party stays
+        Be(d, OutsidePremadeAlliance, ref now, s, tabs);
+        raid.LastSendChannel = SendChannel.Alliance; d.HandChoice(raid.Id);    // a working choice in a pre-made alliance
+        Be(d, Dungeon, ref now, s, tabs);                                      // a dungeon: party duty is Say, no alliance
         Assert.Equal(SendChannel.Party, raid.LastSendChannel);                 // Raid shows no Say: Party
     }
 
@@ -141,9 +143,9 @@ public class RaidTabsRound3Tests
         long now = 0; var s = new ChatSettings();
         var raid = Raid(); var tabs = new List<TabDefinition> { raid };
         var d = new AutoChannelDriver();
-        Be(d, OutsideFc, ref now, s, tabs);
-        Be(d, AllianceRaid, ref now, s, tabs);
-        Be(d, RaidAlone, ref now, s, tabs, busy: true);
+        Be(d, OutsidePremadeAlliance, ref now, s, tabs);
+        raid.LastSendChannel = SendChannel.Alliance; d.HandChoice(raid.Id);
+        Be(d, OutsideFc, ref now, s, tabs, busy: true);                        // the alliance breaks up while typing
         Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
         d.Deliver(false, s, tabs, raid);
         Assert.Equal(SendChannel.Party, raid.LastSendChannel);
@@ -176,6 +178,59 @@ public class RaidTabsRound3Tests
         s.AutoChannel = true;
         Be(d, OutsideFc, ref now, s, tabs);
         Assert.Equal(SendChannel.Party, raid.LastSendChannel);
+    }
+
+    // ------------------------------------------------------------------ the flag has no second source: robust to a wrong one
+
+    private static readonly GroupFacts RaidFlagStuckFalse = new(true, DutyKind.Alliance, true, false, true);
+    private static readonly GroupFacts OutsideFlagStuckTrue = new(true, DutyKind.None, false, true, true);
+    private static readonly GroupFacts DungeonFlagStuckTrue = new(true, DutyKind.OneParty, true, true, true);
+
+    [Fact]
+    public void W1_flag_stuck_false_inside_an_alliance_raid_still_sends_Alliance()
+    {
+        long now = 0; var s = new ChatSettings();
+        var raid = Raid(); var alliance = TabPresets.Create(TabPresets.Alliance);
+        var tabs = new List<TabDefinition> { raid, alliance };
+        var d = new AutoChannelDriver();
+        Be(d, OutsideFc, ref now, s, tabs);
+        Be(d, RaidFlagStuckFalse, ref now, s, tabs);
+        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
+        Assert.Equal(SendChannel.Alliance, alliance.LastSendChannel);
+        Be(d, OutsideFc, ref now, s, tabs);
+        Assert.Equal(SendChannel.Party, raid.LastSendChannel);
+    }
+
+    [Fact]
+    public void W1_login_inside_an_alliance_raid_with_the_flag_false_keeps_Alliance()
+    {
+        long now = 0; var s = new ChatSettings();
+        var raid = Raid(SendChannel.Alliance); var tabs = new List<TabDefinition> { raid };
+        Be(new AutoChannelDriver(), RaidFlagStuckFalse, ref now, s, tabs);
+        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
+        Be(new AutoChannelDriver(), RaidAlone, ref now, s, tabs);
+        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
+    }
+
+    [Fact]
+    public void W1_flag_stuck_true_outside_never_makes_Prime_Chat_choose_Alliance()
+    {
+        long now = 0; var s = new ChatSettings();
+        var raid = Raid(); var general = TabPresets.Create(TabPresets.General);
+        var tabs = new List<TabDefinition> { general, raid };
+        var d = new AutoChannelDriver();
+        Be(d, OutsideFlagStuckTrue, ref now, s, tabs);
+        Be(d, DungeonFlagStuckTrue, ref now, s, tabs);
+        Assert.Equal(SendChannel.Party, raid.LastSendChannel);                 // a one-party duty: Party by place
+        Be(d, OutsideFlagStuckTrue, ref now, s, tabs);
+        Assert.Equal(SendChannel.Party, raid.LastSendChannel);
+        Assert.Equal(SendChannel.FreeCompany, general.LastSendChannel);
+        // only a channel the player chose stays: an Alliance picked by hand is kept (the game's own rejection at worst)
+        raid.LastSendChannel = SendChannel.Alliance; d.HandChoice(raid.Id);
+        Be(d, OutsideFlagStuckTrue, ref now, s, tabs);
+        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
+        foreach (var p in new[] { Placement.Outside, Placement.OutsideNoFc, Placement.Party, Placement.Hold })
+            Assert.NotEqual(SendChannel.Alliance, AutoChannel.TargetFor(p, new ChatSettings { AutoChannelOutside = SendChannel.Alliance, AutoChannelParty = SendChannel.Alliance }));
     }
 
     // ------------------------------------------------------------------ R3: no allocation on the draw path

@@ -255,7 +255,7 @@ public class AutoChannelTests
         new object[] { DutyKind.OneParty,  true,  false, true,  Placement.Party },
         new object[] { DutyKind.OneParty,  false, false, true,  Placement.Hold },     // Trust / Duty Support / Explorer / solo
         new object[] { DutyKind.Alliance,  true,  true,  true,  Placement.Alliance },
-        new object[] { DutyKind.Alliance,  true,  false, true,  Placement.Party },    // 8 players unsynced in an alliance raid
+        new object[] { DutyKind.Alliance,  true,  false, true,  Placement.Alliance }, // the sheet says alliance raid: a flag reading false does not win
         new object[] { DutyKind.Alliance,  false, false, true,  Placement.Hold },
         new object[] { DutyKind.Alliance,  false, true,  true,  Placement.Alliance },
         new object[] { DutyKind.Field,     true,  false, true,  Placement.Party },

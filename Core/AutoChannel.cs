@@ -117,9 +117,9 @@ public sealed class AutoChannel
             case DutyKind.Field:
                 return f.InParty ? Placement.Party : Placement.Hold;
             case DutyKind.Alliance:
-                // an alliance raid entered as a single party (unsynced, or before the alliance forms) has no alliance chat
-                if (f.InAlliance) return Placement.Alliance;
-                return f.InParty ? Placement.Party : Placement.Hold;
+                // an alliance raid by the sheet: Alliance with an alliance or a party, even if the game's alliance flag reads
+                // false (the flag has no second source; a wrong Alliance gets at worst the game's own rejection)
+                return f.InAlliance || f.InParty ? Placement.Alliance : Placement.Hold;
             default:
                 return Placement.Hold;
         }
@@ -291,7 +291,6 @@ public sealed class AutoChannel
     public static List<TabDefinition> ApplyToTabs(IEnumerable<TabDefinition> tabs, AutoChannelChange change, IDictionary<string, SendChannel> before,
         bool allianceExists = false)
     {
-        allianceExists |= change.To == Placement.Alliance;
         var changed = new List<TabDefinition>();
         var arrivedOutside = IsOutside(change.To);
         foreach (var t in tabs)
@@ -429,9 +428,11 @@ public sealed class AutoChannelDriver
         decider.Observe(AutoChannel.Place(facts), nowMs, s);
         if (facts.Ready)
         {
-            if (allianceSince == long.MinValue || facts.InAlliance != allianceCandidate)
+            // Alliance is allowed when the game says an alliance exists OR the duty is an alliance raid by the sheet
+            var allow = facts.InAlliance || facts.Duty == DutyKind.Alliance;
+            if (allianceSince == long.MinValue || allow != allianceCandidate)
             {
-                allianceCandidate = facts.InAlliance;
+                allianceCandidate = allow;
                 allianceSince = nowMs;
             }
             if (nowMs - allianceSince >= AutoChannel.StableMs && alliance != allianceCandidate)
