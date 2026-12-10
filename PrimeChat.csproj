@@ -6,14 +6,23 @@
     <Nullable>enable</Nullable>
     <!-- the desktop window (Game/DesktopWindowHost.cs): Dalamud's own runtimeconfig includes Microsoft.WindowsDesktop.App -->
     <UseWindowsForms>true</UseWindowsForms>
-    <!-- the WPF pop-out spike (Game/WpfSpike.cs): framework types only, no XAML, no Application object -->
-    <UseWPF>true</UseWPF>
     <!-- lets the official build containers (Linux) restore the Windows Desktop reference packs for the WinForms window -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <!-- Dev-only parts, compiled only with -p:PrimeChatDev=true: the companion pipe server and its exe launcher
+       (Game\CompanionServer.cs) and the WPF window (Game\WpfSpike.cs, Desktop\). A release build does not contain them:
+       nothing in a shipped DLL can take chat lines from another process or start another program. -->
+  <PropertyGroup Condition="'$(PrimeChatDev)' == 'true'">
+    <DefineConstants>$(DefineConstants);PRIMECHAT_DEV</DefineConstants>
+    <!-- the WPF window: framework types only, no XAML, no Application object -->
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PrimeChatDev)' != 'true'">
+    <Compile Remove="Game\CompanionServer.cs;Game\WpfSpike.cs;Desktop\**" />
+  </ItemGroup>
   <ItemGroup>
     <!-- the offline test project lives under this folder but is a separate project -->
     <Compile Remove="tests\**" />

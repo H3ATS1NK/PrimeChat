@@ -88,6 +88,27 @@ public class ReleaseGateTests
     }
 
     [Fact]
+    public void ReleaseBuild_LeavesOutThePipe_TheLauncher_AndTheWpfWindow()
+    {
+        var proj = Src("PrimeChat.csproj");
+        Assert.Contains("<ItemGroup Condition=\"'$(PrimeChatDev)' != 'true'\">", proj);
+        Assert.Contains("<Compile Remove=\"Game\\CompanionServer.cs;Game\\WpfSpike.cs;Desktop\\**\" />", proj);
+        // WPF is referenced only by the dev build
+        var wpf = proj.IndexOf("<UseWPF>true</UseWPF>", StringComparison.Ordinal);
+        Assert.True(wpf > proj.IndexOf("<PropertyGroup Condition=\"'$(PrimeChatDev)' == 'true'\">", StringComparison.Ordinal));
+        Assert.Equal(1, Count(proj, "<UseWPF>"));
+        // the host keeps the dev-only members behind the build constant
+        // (the release build itself fails if a use of the removed files is left outside #if PRIMECHAT_DEV)
+        var host = Src("Game/ChatHost.cs");
+        var field = host.IndexOf("private readonly CompanionServer companion", StringComparison.Ordinal);
+        var open = host.LastIndexOf("#if PRIMECHAT_DEV", field, StringComparison.Ordinal);
+        var close = host.IndexOf("#endif", open, StringComparison.Ordinal);
+        Assert.True(open >= 0 && open < field && field < close);
+        Assert.Contains("public bool OpenCompanion() => false;", host);
+        Assert.Contains("public void ToggleWpfSpike() { }", host);
+    }
+
+    [Fact]
     public void Diagnostics_OnlyWithTheSwitchFile_AndStallLinesAtDebug()
     {
         var host = Src("Game/ChatHost.cs");

@@ -226,13 +226,16 @@ internal sealed class HideDiag
         sb.AppendLine("[slow ticks]");
         h.Profile.DescribeSlow(sb);
         h.Stalls?.Describe(sb);
+#if PRIMECHAT_DEV
         var pw = h.WpfSpikeIfCreated;
         sb.Append("pop-out (WPF): open now ").Append((pw?.IsOpen ?? false).ToString()).Append(", opens ").Append((pw?.Opens ?? 0).ToString(CultureInfo.InvariantCulture))
           .Append(", closes ").Append((pw?.Closes ?? 0).ToString(CultureInfo.InvariantCulture)).Append(", errors ").Append(((pw?.DispatcherErrors ?? 0) + (pw?.OpenFailures ?? 0)).ToString(CultureInfo.InvariantCulture))
           .Append(", game-thread cost per tick slowest ").Append((pw?.HooksMsSlowest ?? 0).ToString("0.0", CultureInfo.InvariantCulture)).AppendLine(" ms");
+#endif
         sb.Append("config saves: ").Append(h.SaveCount.ToString(CultureInfo.InvariantCulture)).Append(", slowest ").Append(h.SaveSlowestMs.ToString("0.0", CultureInfo.InvariantCulture))
           .Append(" ms (game thread: serialise only), over 30 ms: ").Append(h.SavesOver30.ToString(CultureInfo.InvariantCulture)).Append(", slowest file write in background ").Append(h.SaveWriteSlowestMs.ToString("0.0", CultureInfo.InvariantCulture)).AppendLine(" ms");
         sb.AppendLine();
+#if PRIMECHAT_DEV
         sb.AppendLine("[companion]");
         var comp = h.Companion;
         sb.Append("enabled: ").Append(s.CompanionEnabled.ToString())
@@ -245,6 +248,7 @@ internal sealed class HideDiag
           .Append(", skipped lines: ").AppendLine(comp.SkippedLines.ToString(CultureInfo.InvariantCulture));
         sb.Append("last event: ").Append(comp.LastEvent.Length > 0 ? comp.LastEvent : "-")
           .Append(", ").AppendLine(Age(comp.LastEventAt, now));
+#endif
         sb.AppendLine("[desktop window]");
         var dw = h.DesktopIfCreated;
         sb.Append("open: ").Append((dw?.IsOpen ?? false).ToString()).Append(", opens: ").Append((dw?.Opens ?? 0).ToString(CultureInfo.InvariantCulture))
@@ -253,6 +257,7 @@ internal sealed class HideDiag
           .Append(", refused: ").Append((dw?.SendsRefused ?? 0).ToString(CultureInfo.InvariantCulture))
           .Append(", last error: ").AppendLine(dw != null && dw.LastError.Length > 0 ? dw.LastError : "-");
         sb.AppendLine();
+#if PRIMECHAT_DEV
         var ws = h.WpfSpikeIfCreated;
         sb.AppendLine("[wpf pop-out]");
         sb.Append("opens: ").Append((ws?.Opens ?? 0).ToString(CultureInfo.InvariantCulture)).Append(", closes: ").Append((ws?.Closes ?? 0).ToString(CultureInfo.InvariantCulture))
@@ -265,6 +270,7 @@ internal sealed class HideDiag
           .Append("; game-thread cost: open/close command slowest ").Append((ws?.ToggleMsSlowest ?? 0).ToString("0.0", CultureInfo.InvariantCulture))
           .Append(" ms, per-tick hook slowest ").Append((ws?.HooksMsSlowest ?? 0).ToString("0.0", CultureInfo.InvariantCulture)).AppendLine(" ms");
         sb.Append("update gap: ").AppendLine(ws?.FrameMarks ?? "-");
+#endif
         sb.AppendLine();
         sb.AppendLine("[last error]");
         var err = BridgeLog.LastError;

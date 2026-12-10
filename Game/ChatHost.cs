@@ -8,7 +8,9 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using PrimeChat.Contracts;
 using PrimeChat.Core;
+#if PRIMECHAT_DEV
 using PrimeChat.Desktop;
+#endif
 
 namespace PrimeChat.Game;
 
@@ -40,16 +42,21 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     internal UpdateProfile Profile => prof;
     private readonly ItemLinkOffers offers;
     private readonly HideDiag diag = new();
+#if PRIMECHAT_DEV
+    // Dev builds only (-p:PrimeChatDev=true): the companion pipe server and exe launcher, and the WPF window. A release
+    // build does not contain this code at all (PrimeChat.csproj removes CompanionServer.cs, WpfSpike.cs and Desktop\).
     private readonly CompanionServer companion = new();
     private long companionAppCheckedAt;
     private bool companionAppFound;
 
     internal CompanionServer Companion => companion;
+#endif
     private DesktopWindowHost? desktop;
     /// <summary>The desktop window (an OS window inside the plugin). Framework thread.</summary>
     internal DesktopWindowHost Desktop => desktop ??= new DesktopWindowHost(Store);
     internal DesktopWindowHost? DesktopIfCreated => desktop;
     public bool DesktopWindowOpen => desktop?.IsOpen == true;
+#if PRIMECHAT_DEV
     private WpfSpike? wpfSpike;
     internal WpfSpike? WpfSpikeIfCreated => wpfSpike;
     /// <summary>/pchat popout wpf: the measuring-only WPF window (step 1 of the WPF pop-out). Framework thread.</summary>
@@ -82,6 +89,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         s.PopoutWpfChannel = p.LastChannel;
         RequestSave();
     }
+#else
+    /// <summary>Release build: there is no WPF window (its code is not compiled in).</summary>
+    public void ToggleWpfSpike() { }
+#endif
     public void ToggleDesktopWindow(string? tabId)
     {
         Desktop.SyncFromHost(this);
@@ -90,6 +101,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     // ================= IChatHost: companion window =================
 
+#if PRIMECHAT_DEV
     public bool CompanionConnected => companion.Connected;
 
     public bool CompanionAppFound
@@ -114,6 +126,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try { return companion.OpenApp(); }
         catch (Exception ex) { BridgeLog.Warn(ex, "open companion"); return false; }
     }
+#else
+    // Release build: no companion link and no launcher (their code is not compiled in).
+    public bool CompanionConnected => false;
+    public bool CompanionAppFound => false;
+    public bool OpenCompanion() => false;
+#endif
     private const long SaveDelayMs = 1000;
     /// <summary>After the game shows its UI again (cutscene, group pose, "hide UI" end), keep the native chat hidden this long
     /// while PrimeChat's window comes back, so it does not flash for a frame.</summary>
@@ -214,7 +232,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     internal void OnCaptured(ChatMessage msg)
     {
         try { DrainCreatedTabs(); } catch (Exception ex) { BridgeLog.Warn(ex, "capture: tell tabs"); }
+#if PRIMECHAT_DEV
         try { companion.OnCaptured(msg); } catch (Exception ex) { BridgeLog.Warn(ex, "companion: line"); }
+#endif
         try
         {
             var s = Settings;
@@ -605,7 +625,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         var ownA0 = PrimeShared.StallMonitor.AllocStamp();
         if (!Warmup.UpdateMayRun) { HeldTicks++; return; } // the update code is still being compiled off this thread (capped at 5 s); chat is captured by its event meanwhile
         frame++;
+#if PRIMECHAT_DEV
         wpfSpike?.NoteUpdate(KeepPopoutPlace);
+#endif
         UpdateThreadId = Environment.CurrentManagedThreadId;
         prof.Begin();
         try { RefreshIdentity(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: identity"); }
@@ -690,7 +712,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         }
         prof.Mark(7);
 
+#if PRIMECHAT_DEV
         try { companion.Tick(this); } catch (Exception ex) { BridgeLog.Warn(ex, "update: companion"); }
+#endif
         try { desktop?.Tick(this); } catch (Exception ex) { BridgeLog.Warn(ex, "update: desktop window"); }
         prof.Mark(8);
         diag.Tick(this);
@@ -876,9 +900,13 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         saveDueAt = 0; // Plugin saves once more after Dispose
         try { Stalls?.Dispose(); } catch { }
         try { capture.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose capture"); }
+#if PRIMECHAT_DEV
         try { companion.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose companion"); }
+#endif
         try { desktop?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose desktop window"); }
+#if PRIMECHAT_DEV
         try { wpfSpike?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose wpf spike"); }
+#endif
         try { offers.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose context menu"); }
         try { colours.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose colours"); }
         if (started)
