@@ -156,6 +156,7 @@ internal sealed class HideDiag
         sb.Append("positions written: moved ").Append(scoot.MovesWritten.ToString(CultureInfo.InvariantCulture))
           .Append(", put back ").Append(scoot.RestoresWritten.ToString(CultureInfo.InvariantCulture))
           .Append(", last moved (game HUD part names): ").AppendLine(scoot.MovedNames.Length > 0 ? scoot.MovedNames : "-");
+        sb.Append("seen under the chat window and left alone (game part names, not moved): ").AppendLine(scoot.OverlapNames.Length > 0 ? scoot.OverlapNames : "-");
         sb.AppendLine();
         sb.AppendLine("[enter redirect]");
         sb.Append("native input active now: ").AppendLine(h.NativeInputActiveNow.ToString());

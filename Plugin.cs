@@ -91,6 +91,7 @@ public sealed class Plugin : IDalamudPlugin
         Host.Profile.Drawn(1, t0);
         Host.Stalls?.NoteOwn(t0);
         Host.Stalls?.NoteOwnAlloc(allocA0);
+        if (!Host.IsLoggedIn) return; // title screen / loading: the rescue button is for a logged-in player
         try { Ui.DrawNoChatRescue(Host.NoChat); }
         catch (Exception ex) { BridgeLog.Warn(ex, "no-chat button"); }
     }

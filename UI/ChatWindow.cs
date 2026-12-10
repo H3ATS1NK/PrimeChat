@@ -217,6 +217,9 @@ internal sealed class ChatWindow : Window
         }
     }
 
+    /// <summary>Nothing of ours is drawn on the title screen, character select or while loading in (not logged in).</summary>
+    public override bool DrawConditions() => ui.Host.IsLoggedIn;
+
     public override void PreDraw()
     {
         try

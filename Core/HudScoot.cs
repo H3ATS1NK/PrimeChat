@@ -47,7 +47,7 @@ public static class HudScootPolicy
 
     public static readonly string[] DynamicAddonNames =
     {
-        "_Notification", "HowToNotice", "OperationGuide", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk",
+        "_Notification", "HowToNotice", "OperationGuide", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk", "Tooltip",
     };
 
     private static readonly HashSet<string> DeniedNames = new(StringComparer.OrdinalIgnoreCase)
@@ -62,18 +62,18 @@ public static class HudScootPolicy
         "_ActionBar05", "_ActionBar06", "_ActionBar07", "_ActionBar08", "_ActionBar09",
         "_ActionCross", "_ActionDoubleCrossL", "_ActionDoubleCrossR", "_MainCross",
         "_CastBar", "_TargetInfo", "_TargetInfoMainTarget", "_TargetInfoBuffDebuff", "_TargetInfoCastBar",
-        "ContextMenu", "ContextIconMenu", "Tooltip", "Talk", "BattleTalk", "_BattleTalk",
+        "ContextMenu", "ContextIconMenu", "Talk", "BattleTalk", "_BattleTalk",
         "TalkSubtitle", "CutSceneSelectString", "SelectString", "SelectIconString", "SelectYesno", "SelectOk",
     };
 
     private static readonly HashSet<string> ExtraHudNames = new(StringComparer.Ordinal)
     {
-        "ScenarioTree", "OperationGuide", "HowToNotice", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk",
+        "ScenarioTree", "OperationGuide", "HowToNotice", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk", "Tooltip",
     };
 
     private static readonly HashSet<string> PriorityCornerNames = new(StringComparer.Ordinal)
     {
-        "_Notification", "HowToNotice", "OperationGuide", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk",
+        "_Notification", "HowToNotice", "OperationGuide", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk", "Tooltip",
         "_Money", "_BagWidget", "_MainCommand", "_DTR", "_ScreenInfo_Back", "_ScreenInfo_Front",
     };
 

@@ -282,3 +282,42 @@ public class HudScootTests
         Assert.Equal(0, tracker.ActiveCount);
     }
 }
+
+public class TooltipAndTitleScreenTests
+{
+    private static string Src(string rel)
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir, "PrimeChat.csproj"))) dir = System.IO.Path.GetDirectoryName(dir);
+        return System.IO.File.ReadAllText(System.IO.Path.Combine(dir!, rel));
+    }
+
+    [Fact]
+    public void TextTooltip_IsEligibleAndMirroredAwayFromChat()
+    {
+        var tip = new HudAddonSnapshot(7, "Tooltip", true, false, false, 120, 700, 260, 80);
+        Assert.True(HudScootPolicy.IsEligible(tip, 1920, 1080));
+        var chat = new HudRect(20, 600, 520, 300);
+        Assert.True(HudScootPolicy.ShouldScoot(tip, new HudRect(120, 700, 260, 80), chat));
+        var t = HudScootPolicy.ComputeTarget(new HudRect(120, 700, 260, 80), chat, 1920, 1080, Array.Empty<HudRect>());
+        Assert.NotNull(t);
+        Assert.True(t!.Value.X >= chat.Right + HudScootPolicy.Gap); // on the other side, fully on screen
+        Assert.InRange((int)t.Value.Y, 8, 1080 - 8 - 80);
+    }
+
+    [Fact]
+    public void TextTooltip_NotOverlapping_IsLeftAlone()
+    {
+        var tip = new HudAddonSnapshot(7, "Tooltip", true, false, false, 1200, 300, 260, 80);
+        Assert.False(HudScootPolicy.ShouldScoot(tip, new HudRect(1200, 300, 260, 80), new HudRect(20, 600, 520, 300)));
+    }
+
+    [Fact]
+    public void ChatWindow_IsNotDrawnWhileLoggedOut_AndSettingsStaysReachable()
+    {
+        Assert.Contains("DrawConditions() => ui.Host.IsLoggedIn", Src("UI/ChatWindow.cs"));
+        var plugin = Src("Plugin.cs");
+        Assert.Contains("if (!Host.IsLoggedIn) return;", plugin);
+        Assert.DoesNotContain("DrawConditions", Src("UI/SettingsWindow.cs"));
+    }
+}

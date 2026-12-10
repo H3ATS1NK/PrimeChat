@@ -43,6 +43,27 @@ internal sealed unsafe class HudScooter : IDisposable
     public int RestoresWritten { get; private set; }
     public string MovedNames { get { lock (movedNames) return string.Join(", ", movedNames); } }
 
+    // diag only: visible game parts that overlap the chat window and are not ours to move (a framed window the player opened,
+    // or a part the policy leaves alone). Names only, at most 12, so a covered tooltip we do not handle yet shows up by name.
+    private readonly List<string> overlapNames = new(12);
+    public string OverlapNames { get { lock (overlapNames) return string.Join(", ", overlapNames); } }
+
+    private void NoteOverlaps()
+    {
+        for (var i = 0; i < snapshot.Count; i++)
+        {
+            var a = snapshot[i];
+            if (!a.Visible || a.Width <= 0 || a.Height <= 0 || tracker.IsTracked(a.Id)) continue;
+            if (new HudRect(a.X, a.Y, a.Width, a.Height).OverlapArea(lastChatRect) <= 0) continue;
+            if (HudScootPolicy.IsEligible(a, screenW, screenH) && a.Name != "ChatLog") continue; // eligible parts are handled by the tracker
+            lock (overlapNames)
+            {
+                if (overlapNames.Contains(a.Name) || overlapNames.Count >= 12) continue;
+                overlapNames.Add(a.Name);
+            }
+        }
+    }
+
     private void NoteMove(in HudMoveCommand c)
     {
         if (c.IsRestore) { RestoresWritten++; return; }
@@ -102,6 +123,7 @@ internal sealed unsafe class HudScooter : IDisposable
             snapshot.Add(ReadSnapshot(a));
         }
 
+        if (active) NoteOverlaps();
         tracker.Update(active, lastChatRect, screenW, screenH, snapshot, commands);
         ApplyCommands(mgr);
     }
