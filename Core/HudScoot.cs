@@ -77,6 +77,8 @@ public static class HudScootPolicy
         "_Money", "_BagWidget", "_MainCommand", "_DTR", "_ScreenInfo_Back", "_ScreenInfo_Front",
     };
 
+    public static bool IsDenied(string name) => DeniedNames.Contains(name);
+
     public static bool IsEligible(in HudAddonSnapshot a, int screenW, int screenH)
     {
         if (string.IsNullOrEmpty(a.Name) || a.IsFramedWindow || DeniedNames.Contains(a.Name)) return false;

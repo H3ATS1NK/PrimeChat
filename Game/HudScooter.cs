@@ -55,7 +55,7 @@ internal sealed unsafe class HudScooter : IDisposable
             var a = snapshot[i];
             if (!a.Visible || a.Width <= 0 || a.Height <= 0 || tracker.IsTracked(a.Id)) continue;
             if (new HudRect(a.X, a.Y, a.Width, a.Height).OverlapArea(lastChatRect) <= 0) continue;
-            if (HudScootPolicy.IsEligible(a, screenW, screenH) && a.Name != "ChatLog") continue; // eligible parts are handled by the tracker
+            if (a.IsFramedWindow || HudScootPolicy.IsDenied(a.Name) || HudScootPolicy.IsEligible(a, screenW, screenH)) continue; // handled, or not a candidate
             lock (overlapNames)
             {
                 if (overlapNames.Contains(a.Name) || overlapNames.Count >= 12) continue;
@@ -123,7 +123,7 @@ internal sealed unsafe class HudScooter : IDisposable
             snapshot.Add(ReadSnapshot(a));
         }
 
-        if (active) NoteOverlaps();
+        if (active) NoteOverlaps(); else if (overlapNames.Count > 0) lock (overlapNames) overlapNames.Clear();
         tracker.Update(active, lastChatRect, screenW, screenH, snapshot, commands);
         ApplyCommands(mgr);
     }
@@ -174,6 +174,7 @@ internal sealed unsafe class HudScooter : IDisposable
         {
             var a = (AtkUnitBase*)args.Addon.Address;
             if (a == null || a->Id == 0) return;
+            if (!a->IsVisible && !tracker.IsTracked(a->Id)) return; // cheap early out before the name lookups
             if (IsHudLayoutOpen()) return;
             var snap = ReadSnapshot(a);
             var cmd = tracker.UpdateSingleDynamic(active, lastChatRect, screenW, screenH, snap);
