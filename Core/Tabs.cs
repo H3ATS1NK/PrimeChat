@@ -228,13 +228,14 @@ public static class SenderRules
 /// <summary>One-click presets. Keys are stable strings stored in TabDefinition.PresetKey.</summary>
 public static class TabPresets
 {
-    public const string General = "general", Party = "party", FreeCompany = "fc", Linkshells = "ls",
-        Tells = "tells", SystemLoot = "system", Combat = "combat";
+    public const string General = "general", Party = "party", Alliance = "alliance", Raid = "raid", FreeCompany = "fc",
+        Linkshells = "ls", Tells = "tells", SystemLoot = "system", Combat = "combat";
 
     /// <summary>(key, display name) in the order shown on the "Add tab" buttons.</summary>
     public static IReadOnlyList<(string Key, string Name)> All { get; } = new[]
     {
-        (General, "General"), (Party, "Party"), (FreeCompany, "Free Company"), (Linkshells, "Linkshells / CWLS"),
+        (General, "General"), (Party, "Party"), (Alliance, "Alliance"), (Raid, "Raid"), (FreeCompany, "Free Company"),
+        (Linkshells, "Linkshells / CWLS"),
         (Tells, "Tells"), (SystemLoot, "System / Loot"), (Combat, "Combat"),
     };
 
@@ -268,7 +269,16 @@ public static class TabPresets
                 });
                 s.UnionWith(LsAndCwls);
                 break;
+            // Party and Alliance are kept apart; Raid shows both in one time line. Dice (/random, /dice) are rolled for the
+            // group, so they stay in Party and Raid; they are not alliance chat, so the Alliance tab stays alliance chat only.
+            // Ready checks, countdowns and loot rolls are system lines: they stay in General and System / Loot.
             case Party:
+                s.UnionWith(new[] { ChatChannel.Party, ChatChannel.CrossParty, ChatChannel.RandomNumber });
+                break;
+            case Alliance:
+                s.Add(ChatChannel.Alliance);
+                break;
+            case Raid:
                 s.UnionWith(new[] { ChatChannel.Party, ChatChannel.CrossParty, ChatChannel.Alliance, ChatChannel.RandomNumber });
                 break;
             case FreeCompany:
@@ -307,6 +317,11 @@ public static class TabPresets
         switch (key)
         {
             case Party: t.LastSendChannel = SendChannel.Party; break;
+            case Alliance:
+                t.LastSendChannel = SendChannel.Alliance;
+                t.ShowChannelTag = false; // one channel: a tag on every line says nothing
+                break;
+            case Raid: t.LastSendChannel = SendChannel.Party; break; // [P] / [A] tags stay on: they tell the two apart
             case FreeCompany: t.LastSendChannel = SendChannel.FreeCompany; break;
             case Linkshells: t.LastSendChannel = SendChannel.Ls1; break;
             case Tells: t.LastSendChannel = SendChannel.Tell; break;
@@ -322,6 +337,13 @@ public static class TabPresets
         }
         return t;
     }
+
+    /// <summary>
+    /// A saved Party tab from before Party and Alliance were split: it still shows alliance lines. It is left as it is
+    /// (a saved choice never changes by itself); Settings shows one line under it saying how to split it.
+    /// </summary>
+    public static bool IsOldCombinedParty(TabDefinition? t) =>
+        t != null && t.PresetKey == Party && t.TellPartner == null && t.Channels != null && t.Channels.Contains(ChatChannel.Alliance);
 
     /// <summary>Display name of a preset key, null if unknown.</summary>
     public static string? NameOf(string? key)

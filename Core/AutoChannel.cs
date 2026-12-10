@@ -269,7 +269,8 @@ public sealed class AutoChannel
     /// Applies a change to the tabs. A tab follows only when it shows the target channel (an LS-only tab keeps its LS:
     /// you never type into a channel you cannot read in that tab); per-person tell tabs never follow. At the first change
     /// inside a duty each following tab's channel from before is remembered in <paramref name="before"/>; coming back
-    /// outside forgets it, and a restore (Target null: no Free Company) puts it back.
+    /// outside puts it back in every tab that does not show the outside channel (and in all of them for a restore, Target
+    /// null: no Free Company), then forgets it.
     /// Returns the tabs that changed.
     /// </summary>
     public static List<TabDefinition> ApplyToTabs(IEnumerable<TabDefinition> tabs, AutoChannelChange change, IDictionary<string, SendChannel> before)
@@ -280,16 +281,18 @@ public sealed class AutoChannel
         {
             if (t == null || t.TellPartner != null) continue;
             SendChannel want;
-            if (change.Target is { } target)
+            if (change.Target is { } target && Shows(t, target))
             {
-                if (!Shows(t, target)) continue;
                 want = target;
                 if (!arrivedOutside && !before.ContainsKey(t.Id)) before[t.Id] = t.LastSendChannel;
             }
-            else
+            else if (change.Target is null || arrivedOutside)
             {
+                // a restore, or back outside in a tab that cannot show the outside channel (a Raid or Party tab while
+                // the outside choice is Free Company): the channel from before the duty, never a duty channel left behind
                 if (!before.TryGetValue(t.Id, out want)) continue;
             }
+            else continue;
             if (t.LastSendChannel == want) continue;
             t.LastSendChannel = want;
             changed.Add(t);

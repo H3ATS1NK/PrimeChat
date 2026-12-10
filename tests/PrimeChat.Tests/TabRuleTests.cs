@@ -184,7 +184,9 @@ public class TabRuleTests
 
         Assert.Equal("2,3,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,28,29,30,32,36,37,56,57,58,60,62,68,69,71,74,80,101,102,103,104,105,106,107",
             Snap(TabPresets.General));
-        Assert.Equal("14,15,32,74", Snap(TabPresets.Party));
+        Assert.Equal("14,32,74", Snap(TabPresets.Party));
+        Assert.Equal("15", Snap(TabPresets.Alliance));
+        Assert.Equal("14,15,32,74", Snap(TabPresets.Raid));
         Assert.Equal("24,69,70", Snap(TabPresets.FreeCompany));
         Assert.Equal("16,17,18,19,20,21,22,23,37,101,102,103,104,105,106,107", Snap(TabPresets.Linkshells));
         Assert.Equal("12,13,80", Snap(TabPresets.Tells));

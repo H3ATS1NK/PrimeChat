@@ -320,7 +320,7 @@ public class AutoChannelTests
         var general = new TabDefinition { Channels = TabPresets.ChannelsOf(TabPresets.General), LastSendChannel = SendChannel.FreeCompany };
         var ls = new TabDefinition { Channels = TabPresets.ChannelsOf(TabPresets.Linkshells), LastSendChannel = SendChannel.Ls1 };
         var fc = new TabDefinition { Channels = TabPresets.ChannelsOf(TabPresets.FreeCompany), LastSendChannel = SendChannel.FreeCompany };
-        var party = new TabDefinition { Channels = TabPresets.ChannelsOf(TabPresets.Party), LastSendChannel = SendChannel.Party };
+        var party = new TabDefinition { Channels = TabPresets.ChannelsOf(TabPresets.Raid), LastSendChannel = SendChannel.Party };
         var tell = new TabDefinition { Channels = new HashSet<ChatChannel>(Channels.All), TellPartner = "A B", LastSendChannel = SendChannel.Tell };
         var tabs = new[] { general, ls, fc, party, tell };
         var before = new Dictionary<string, SendChannel>();
@@ -330,8 +330,8 @@ public class AutoChannelTests
         Assert.Equal(SendChannel.FreeCompany, fc.LastSendChannel);
         Assert.Equal(SendChannel.Tell, tell.LastSendChannel);
         changed = AutoChannel.ApplyToTabs(tabs, new AutoChannelChange(Placement.Alliance, Placement.Outside, SendChannel.FreeCompany, "x"), before);
-        Assert.Equal(new[] { general }, changed); // the Party tab does not show FC lines: it stays on Alliance -> its own choice
-        Assert.Equal(SendChannel.Alliance, party.LastSendChannel);
+        Assert.Equal(new[] { general, party }, changed); // the Raid tab does not show FC lines: its channel from before the duty
+        Assert.Equal(SendChannel.Party, party.LastSendChannel);
     }
 
     [Fact]
