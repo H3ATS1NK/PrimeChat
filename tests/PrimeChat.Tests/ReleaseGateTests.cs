@@ -60,7 +60,9 @@ public class ReleaseGateTests
         foreach (var dir in new[] { "Core", "Game", "UI", "Desktop", "Contracts", "Shared" })
             foreach (var f in Directory.GetFiles(Path.Combine(root, dir), "*.cs", SearchOption.AllDirectories))
                 sb.Append(File.ReadAllText(f)).Append('\n');
-        sb.Append(File.ReadAllText(Path.Combine(root, "Plugin.cs")));
+        // the root files too (Plugin.cs, Configuration.cs, Services.cs), so a #define there is seen
+        foreach (var f in Directory.GetFiles(root, "*.cs", SearchOption.TopDirectoryOnly))
+            sb.Append(File.ReadAllText(f)).Append('\n');
         return sb.ToString();
     }
 
