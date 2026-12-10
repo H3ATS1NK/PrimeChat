@@ -35,6 +35,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private readonly UpdateProfile prof = new(); // diag: the first minute of OnUpdate, part by part
     /// <summary>Gaps between framework updates over 50 ms, told apart as own code, GC pause or outside (Shared/StallMonitor.cs).</summary>
     internal PrimeShared.StallMonitor? Stalls; // created in Start (its AssemblyLoad subscription must not outlive a failed constructor)
+    /// <summary>Developer diagnostics are on for this load (the diag.on file existed at Start). Off for players.</summary>
+    internal bool DiagnosticsOn { get; private set; }
     internal UpdateProfile Profile => prof;
     private readonly ItemLinkOffers offers;
     private readonly HideDiag diag = new();
@@ -51,7 +53,11 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private WpfSpike? wpfSpike;
     internal WpfSpike? WpfSpikeIfCreated => wpfSpike;
     /// <summary>/pchat popout wpf: the measuring-only WPF window (step 1 of the WPF pop-out). Framework thread.</summary>
-    public void ToggleWpfSpike() => (wpfSpike ??= new WpfSpike()).Toggle(PopoutPlaceFromSettings());
+    public void ToggleWpfSpike()
+    {
+        if (!ReleaseGates.WpfWindow || !ReleaseGates.CompanionLink) return; // not in a release build
+        (wpfSpike ??= new WpfSpike()).Toggle(PopoutPlaceFromSettings());
+    }
     /// <summary>True while the WPF pop-out is open or opening: the local link (CompanionServer) stays up for it.</summary>
     internal bool PopoutWantsLink => wpfSpike?.WantsLink == true;
 
@@ -90,6 +96,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     {
         get
         {
+            if (!ReleaseGates.CompanionLink) return false; // release build: no companion
             // a small file read: at most every 2 s (the settings page asks every frame)
             var now = Environment.TickCount64;
             if (now - companionAppCheckedAt > 2000)
@@ -103,6 +110,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     public bool OpenCompanion()
     {
+        if (!ReleaseGates.CompanionLink) return false; // release build: never starts another program
         try { return companion.OpenApp(); }
         catch (Exception ex) { BridgeLog.Warn(ex, "open companion"); return false; }
     }
@@ -156,7 +164,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     {
         if (started) return;
         started = true;
-        Stalls = new PrimeShared.StallMonitor(msg => { try { Svc.Log.Information("PrimeChat: " + msg); } catch { } });
+        try { DiagnosticsOn = System.IO.File.Exists(System.IO.Path.Combine(Svc.PluginInterface.ConfigDirectory.FullName, ReleaseGates.DiagnosticsSwitchFile)); }
+        catch { DiagnosticsOn = false; }
+        // developer diagnostics only (diag.on): the stall monitor, its GC listener and its log lines (Debug level)
+        if (DiagnosticsOn) Stalls = new PrimeShared.StallMonitor(msg => { try { Svc.Log.Debug("PrimeChat: " + msg); } catch { } });
         Ui = ui;
         RefreshIdentity();
         Svc.Framework.Update += OnUpdate;

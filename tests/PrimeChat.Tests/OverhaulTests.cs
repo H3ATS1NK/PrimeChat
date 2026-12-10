@@ -33,7 +33,7 @@ public class MigrationTests
         var v = 2;
         Assert.True(ConfigMigration.Apply(ref v, s));
         Assert.True(s.WindowOpen);
-        Assert.Equal(3, v);
+        Assert.Equal(ConfigMigration.CurrentVersion, v);
         s.WindowOpen = false; // the player closes it afterwards: that sticks
         Assert.False(ConfigMigration.Apply(ref v, s));
         Assert.False(s.WindowOpen);

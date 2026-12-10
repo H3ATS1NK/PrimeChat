@@ -42,7 +42,10 @@ instructions with troubleshooting, see the
 - **Clickable links**
   - Items: hover for name, icon, item level and more. Click to link the item in your next line.
   - Map flags: open the game map at the flag.
-  - Players: right-click to send a tell, open their tell tab, invite to party, add nearby players to your Friend List or Blacklist, copy the name, or show only / hide this player in the tab.
+  - Players: right-click to send a tell, open their tell tab, copy the name, or show only / hide this player in the tab.
+    The same menu has **Invite to party**, **Add to Friend List** and **Add to Blacklist**: each runs the game's own
+    action, and only when you click it. Add to Friend List and Add to Blacklist work when the player is nearby: Prime
+    Chat targets them for a moment, runs the game's command, then puts your previous target back.
   - Web addresses: open in your browser after a confirm that shows the real address.
   - Any message can be copied.
 - **Sending**
@@ -50,7 +53,9 @@ instructions with troubleshooting, see the
     `/fc`, `/l1`, `/cwl1` and so on.
   - It has a channel picker, a tell target, input history (Up / Down), and remembers the last channel used in each tab.
 - **The game's chat window is hidden while Prime Chat is open** (on by default; you can turn it off in the settings).
-  - By default, HUD elements, corner prompts and fixed tooltips that appear beneath Prime Chat are automatically scooted to the other side of the screen, and put back when Prime Chat moves, closes, or HUD Layout opens.
+  - Optional, off by default: **Scoot HUD elements beneath Prime Chat** (Settings > Input & controller, under Native chat) moves the game's
+    HUD parts, corner prompts and tooltips that sit under Prime Chat to the other side of the screen, and puts them
+    back when Prime Chat moves or closes, when HUD Layout opens, on logout and on unload.
   - It comes back when Prime Chat is closed, collapsed, disabled or unloaded, and after logout.
   - In group pose the game keeps its chat (for emote commands). When Dalamud hides plugin windows there (its
     default), the game's chat comes back until you leave group pose.
@@ -100,29 +105,16 @@ history stays on your PC until you delete it (see Privacy below).
 are in `tests/PrimeChat.Tests` (`dotnet test`).
 `Shared/PrimeTheme.cs` is a copy of the look shared by the Prime plugins; change the master copy, not this one.
 
-### Development rule: measure first
-
-For anything that depends on how the game works inside (which function it calls, what a hidden box holds, where a
-value lives), do not write the fix from a guess:
-
-1. Add counters to the diagnostics file (`diag.txt`; counts and states only, never names or chat text).
-2. Try the thing once in game and read the counts.
-3. Only then write the fix, against what was measured.
-
-Why: "Send Tell" from the Friend List took three guessed hooks in 0.1.5.0, and all three counted 0. The counts showed
-where the tell really went, and 0.1.6.0 fixed it in one step. A change that moves or writes anything in the game
-(the HUD scoot, for example) also gets its own counts, so it can be checked afterwards.
-
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/pchat` | Open / close the chat window |
-| `/pchat settings` | Settings window |
+| `/pchat` | Open / close the chat window (any word it does not know does the same) |
+| `/pchat settings` (or `/pchat config`) | Settings window |
 | `/pchat focus` | Put the cursor in the input box |
 | `/pchat reply` (or `/pchat r`) | A tell to whoever sent you the last tell, in the input box (nothing is sent until you press Enter) |
 | `/pchat pad` | Controller mode on / off (good for a cross-hotbar macro) |
-| `/pchat popout` | The desktop window: open / close |
+| `/pchat popout` (or `/pchat window`) | The desktop window: open / close |
 
 The window remembers whether it was open and opens again at the next start.
 
@@ -130,7 +122,7 @@ The window remembers whether it was open and opens again at the next start.
 
 | Key | What it does |
 |---|---|
-| Enter (in the input) | Send. This is the only way Prime Chat ever sends anything. |
+| Enter (in the input) | Send. This is the only way Prime Chat sends a chat line (see "How it sends" below). |
 | Enter or `/` (window focused) | Put the cursor in the input (`/` starts a command) |
 | Esc | Leave the input (the text is kept), close search or a menu. Never closes the window. |
 | Up / Down (in the input) | Lines you sent before |
@@ -166,21 +158,10 @@ after that Prime Chat remembers where you put it. A line under the chat confirms
 borderless windowed mode so the game does not minimise when you click the other window. `dalamudConfig.json` is never
 changed by Prime Chat.
 
-**Companion window (chat outside the game).** The companion app is a separate program that is not distributed;
-the **desktop window** above does the same job from inside the plugin. For those who have it: Prime Chat Companion, an ordinary desktop window you keep beside the game. It shows the same tabs,
-channel colours and unread counts, can search the saved history, and sends only lines you type there and confirm
-with Enter (they go through the same checks and limits as the chat box in the game). To use it:
-1. Settings > Window: turn on **Companion window (chat outside the game)**. It is off by default.
-2. Start `PrimeChat.Companion.exe` once yourself. After that, **Open the companion** in the same place starts it for
-   you, and it closes when the game closes.
-
-Keys in the companion: Enter sends, Tab / Shift+Tab changes the channel, Ctrl+F searches, Ctrl+R replies to the last
-tell, Ctrl+Tab or Alt+1..9 switch tabs, Up/Down bring back lines you typed. "On top" keeps it above the game. It talks to
-the game only on this PC, through a private Windows connection for your user (no network).
-
-**diag.txt.** Prime Chat writes `diag.txt` in its config folder about 2 s after it loads, every 20 s and when it
-unloads. It holds only states, counts, ages and the names of the game's chat windows: no chat text, no player names and
-no error messages. It shows whether hiding the game's chat and the Enter redirect work.
+**Diagnostics (for troubleshooting only).** Off for everyone by default. If a developer asks you to, create an empty
+file named `diag.on` in `%APPDATA%\XIVLauncher\pluginConfigs\PrimeChat\` and restart the game. Prime Chat then
+writes `diag.txt` and `diag.prev.txt` there (plugin version, local time, states, counts, timings, memory figures,
+screen and window sizes, and the names of game windows and HUD parts; no chat text and no player names) and logs short timing lines at Debug level. Delete `diag.on` to turn it off again.
 
 **Controller (optional).** Turn controller mode on with the gamepad button in the title bar, `/pchat pad`, or the
 settings. It needs "plugin gamepad input" turned on in Dalamud's settings. While it is on:
@@ -208,24 +189,32 @@ never sends a line.
 
 - `history\`: your chat history, one file per day (the channels you chose in **Settings > History**; size-capped and
   deleted after the number of days you set).
-- `PrimeChat.json` (one folder up, next to the other plugins' settings): your settings and tabs.
-- `diag.txt`: a short status report for troubleshooting (counts and on/off states; no messages and no names).
+- `PrimeChat.json` (one folder up, next to the other plugins' settings): your settings and tabs. Some of these hold
+  other players' names: a tell tab keeps the name and world of the person it is for, each tab remembers the last
+  person you sent a tell to from there, and "Show only / Hide this player" saves that name as a tab rule.
+- `diag.txt` and `diag.prev.txt`: only if you turned diagnostics on (see above). Versions before 0.2.0 always wrote
+  `diag.txt`; an old one can be deleted.
 
-**How to delete it.** **Settings > History > Delete all history...** removes the saved history.
-**Open history folder** shows the files. You can also close the game and delete the `PrimeChat` folder above.
+Tells are saved to the history like other chat unless you tick **Don't save tells** in **Settings > History**.
+
+**How to delete it.** **Settings > History > Delete all history...** removes the saved history. It does not touch
+your tabs: the names in them (above) stay in `PrimeChat.json` until you close those tabs or remove those rules. **Open history folder** shows the files. You can also close the game
+and delete the `PrimeChat` folder above and `PrimeChat.json`.
 
 **What it never does.**
 
 - No telemetry, no translation services and no web calls. The only exception is a web address you clicked and then
   confirmed: your browser opens it.
-- Other players' names and messages are never sent anywhere and are never written to the plugin log.
-- The optional companion app talks to the game only through a private connection on this PC that only your Windows
-  user can open (network access is refused). It reads the saved history; it never changes it.
+- Other players' names and messages are never sent anywhere. When something goes wrong, Prime Chat writes the place in
+  the plugin and the error to Dalamud's log on your PC; it never puts chat text or player names there itself.
+- It opens no connection to other programs: nothing outside the game can hand Prime Chat a line to send.
 
-**How it sends.** Prime Chat sends only the line you typed yourself and confirmed with Enter, one press, one line. It
-hands that line to the game's own chat entry point, the same one the game's chat box uses when you press Enter. There
-is no automation, no auto-reply, no macros and no timed messages, and it never posts anything about plugins. The
-desktop window and the companion app follow the same rule.
+**How it sends.** Prime Chat sends a chat line only when you type it and confirm it with Enter: one press, one line,
+through the game's own chat entry point (the same one the game's chat box uses). The desktop window follows the same
+rule. Three items in the player menu, **Invite to party**, **Add to Friend List** and **Add to Blacklist**, run the
+game's own action, and only when you click them; for the last two Prime Chat targets that player for a moment and
+then puts your previous target back. Nothing else is sent. There is no automation, no auto-reply, no macros and no
+timed messages, and it never posts anything about plugins.
 
 ## Disclaimer
 
@@ -234,19 +223,6 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
 
 ## Known limits
 
-- **Needs an in-game check**
-  - Item links you send (token converted to a real item link).
-  - Hiding the native chat: no flash after cutscenes and zone changes; the game's chat comes back in group pose;
-    `diag.txt` shows the counts and the reason for each restore.
-  - Pop out (its own OS window, and whether Dalamud keeps the window class), pop in to the same spot (also with the
-    game windowed or on a second monitor, and with a Dalamud UI scale other than 100%), and turning multi-monitor
-    windows off while popped out.
-  - The Enter and `/` redirect, and "Send Tell" / "Reply" taken over from the game's menus.
-  - The mention and tell sounds.
-  - Controller mode, including L2 (next tab with unread lines).
-  - The game colour byte order.
-
-  The code is written for all of these, but they cannot be tested offline.
 - **Not supported**
   - Other plugins' clickable chat links are shown as plain text.
   - Party Finder links are text only.

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.0.0
+
+Everything new since 0.1.2, the last public version:
+
+- **Send Tell from the game's menus.** "Send Tell" from the Friend List, party list, target menu or nameplates now
+  starts a tell in Prime Chat's input box. Nothing is sent until you type your line and press Enter.
+- **Player menu.** Right-click a name in chat for **Invite to party**, **Add to Friend List** and **Add to
+  Blacklist**. Each runs the game's own action, and only when you click it. Add to Friend List and Add to Blacklist
+  work when the player is nearby: Prime Chat targets them for a moment, runs the game's command, then puts your
+  previous target back.
+- **Tells reach the right person.** Every line remembers the sender's home world, so replies and tell tabs never go to
+  someone with the same name on another world, also after a restart.
+- **Safer Enter.** Holding Enter no longer sends a line twice, and a line the game never got says "Not sent".
+- **Smoother.** No long pause when you resize the window, change settings or switch tabs; settings save in the
+  background; start-up work is done before the window first draws.
+- **Title screen.** The chat window no longer shows on the title screen or at character select.
+- **Desktop window** (`/pchat popout`). Remembers its place, size and Always on top; uses your colours, timestamps,
+  spam folding and day dividers; Ctrl+Tab, Alt+1..9, Ctrl+R, Up / Down history and Ctrl+Up / Ctrl+Down work there.
+- **New option, off by default: Scoot HUD elements beneath Prime Chat** (Settings > Input & controller, under Native chat). It moves game
+  HUD parts and tooltips that sit under the chat window to the other side of the screen, and puts them back.
+- **History.** A line counts as saved only once it is on disk; a full disk shows an error instead of losing lines.
+- **Smaller fixes.** Web addresses next to Japanese brackets, the same item linked twice in one line, B closes the
+  small menus on a controller, Esc in the tell-name box.
+- **Privacy.** The README now says that tell tabs keep the names of the people they are for in `PrimeChat.json`.
+  Troubleshooting files are only written if you turn them on (see the README).
+
+Changes for this release on top of 0.1.8.13: the HUD scoot is off (turned off once for existing settings; you can
+switch it back on); the test window, the companion link and the developer diagnostics are not part of the release
+build; the description says plainly what Prime Chat sends.
 
 ## 0.1.8.13
 

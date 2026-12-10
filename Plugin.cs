@@ -13,7 +13,8 @@ namespace PrimeChat;
 
 /// <summary>
 /// PrimeChat: a local-only replacement for the game's chat window.
-/// Hard rules (docs/dev/DESIGN.md §2): sends only what the player typed and confirmed with Enter; no automation, no
+/// Hard rules (docs/dev/DESIGN.md §2): sends a chat line only when the player typed it and confirmed it with Enter (the
+/// player menu's Invite / Add to Friend List / Add to Blacklist act only on the player's click); no automation, no
 /// auto-replies, no macros; never posts about plugins; chat never leaves the PC; nothing throws into the
 /// game's update, the draw or the chat handler; every game UI change is restored on unload.
 /// </summary>
@@ -70,7 +71,7 @@ public sealed class Plugin : IDalamudPlugin
             Host.Start(Ui);
             Svc.Commands.AddHandler(Command, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Toggle Prime Chat. /pchat settings (settings window) · /pchat focus (cursor in the input) · /pchat reply (tell to whoever sent you the last tell; nothing is sent) · /pchat pad (controller mode on/off; Start leaves it) · /pchat popout (desktop window) · /pchat popout wpf (WPF test window, measuring only)",
+                HelpMessage = "Open or close Prime Chat. /pchat settings (or config): the settings window · /pchat focus: put the cursor in the input box · /pchat reply (or r): start a tell to whoever last sent you one (nothing is sent) · /pchat pad: controller mode on or off (Start leaves it) · /pchat popout (or window): the desktop window",
             });
         }
         catch
@@ -118,7 +119,6 @@ public sealed class Plugin : IDalamudPlugin
                 case "reply": case "r": Ui.ReplyToLastTell(); break;
                 case "pad": Ui.TogglePadMode(); break;
                 case "popout": case "window": Ui.ToggleDesktopWindow(); break;
-                case "popout wpf": case "window wpf": Ui.Host.ToggleWpfSpike(); break;
                 default: Ui.Toggle(); break;
             }
         }

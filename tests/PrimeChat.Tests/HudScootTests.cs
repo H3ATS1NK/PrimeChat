@@ -36,17 +36,22 @@ public class HudScootTests
     }
 
     [Fact]
-    public void Setting_DefaultsTrue_AndRoundTripsFalse()
+    public void Setting_DefaultsOff_MigratesOffOnce_AndRoundTripsOn()
     {
-        Assert.True(new ChatSettings().ScootHudUnderChat);
+        Assert.False(new ChatSettings().ScootHudUnderChat);
 
-        var oldConfig = JsonConvert.DeserializeObject<ChatSettings>("{}")!;
+        var oldConfig = JsonConvert.DeserializeObject<ChatSettings>("{\"ScootHudUnderChat\":true}")!;
         Assert.True(oldConfig.ScootHudUnderChat);
+        var v = 3;
+        Assert.True(ConfigMigration.Apply(ref v, oldConfig)); // 0.1.8 test builds had it on: off once
+        Assert.False(oldConfig.ScootHudUnderChat);
 
-        var disabled = new ChatSettings { ScootHudUnderChat = false };
-        var json = JsonConvert.SerializeObject(disabled);
+        var enabled = new ChatSettings { ScootHudUnderChat = true }; // the player switched it back on: kept
+        var json = JsonConvert.SerializeObject(enabled);
         var back = JsonConvert.DeserializeObject<ChatSettings>(json)!;
-        Assert.False(back.ScootHudUnderChat);
+        v = ConfigMigration.CurrentVersion;
+        Assert.False(ConfigMigration.Apply(ref v, back));
+        Assert.True(back.ScootHudUnderChat);
     }
 
     [Fact]

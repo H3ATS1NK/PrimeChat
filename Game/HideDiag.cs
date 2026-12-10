@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 namespace PrimeChat.Game;
 
 /// <summary>
+/// Developer diagnostics, only when diag.on exists at load (ReleaseGates.DiagnosticsSwitchFile; off for players).
 /// Writes %APPDATA%\XIVLauncher\pluginConfigs\PrimeChat\diag.txt about 2 s after load, every 20 s, and once on
 /// unload. Only states, counts, ages and addon names: never chat text, player names or exception messages.
 /// The text is built on the framework thread; the file is written on a background task (diag.tmp, then a move).
@@ -28,6 +29,7 @@ internal sealed class HideDiag
     /// <summary>Framework tick: writes when due. Never throws.</summary>
     public void Tick(ChatHost host)
     {
+        if (!host.DiagnosticsOn) return; // developer diagnostics only (ReleaseGates.DiagnosticsSwitchFile)
         var now = Environment.TickCount64;
         // a tick over 30 ms writes the diag soon (at most every 5 s), so the next stall explains itself
         var slow = host.Profile.SlowTicks;
@@ -40,6 +42,7 @@ internal sealed class HideDiag
     /// <summary>Builds the text now (framework thread) and writes it in the background (synchronously when final).</summary>
     public void Write(ChatHost host, bool final)
     {
+        if (!host.DiagnosticsOn) return;
         try
         {
             var text = Build(host, final);

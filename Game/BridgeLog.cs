@@ -39,6 +39,17 @@ internal static class BridgeLog
         catch { }
     }
 
+    /// <summary>Developer detail (Dalamud log at Debug level, hidden from players by default).</summary>
+    public static void Debug(string where)
+    {
+        try
+        {
+            if (!Allowed(where)) return;
+            Svc.Log.Debug("PrimeChat: " + where);
+        }
+        catch { }
+    }
+
     private static bool Allowed(string where)
     {
         var now = Environment.TickCount64;

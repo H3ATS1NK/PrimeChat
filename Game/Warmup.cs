@@ -111,7 +111,7 @@ internal static class Warmup
             drawReady = true;
             WarmupWalker.Walk(Opt(settingsWin)); // the settings page: not needed for the first frame
             WalkFailed = first.Failed + d.Failed;
-            try { PrimeChat.Game.BridgeLog.Info("warm-up walk: update graph ready at " + UpdateReadyMs.ToString("0") + " ms (" + first.Order.Count + " methods), draw graph at " + DrawReadyMs.ToString("0") + " ms (" + d.Order.Count + " methods)"); } catch (Exception) { }
+            try { PrimeChat.Game.BridgeLog.Debug("warm-up walk: update graph ready at " + UpdateReadyMs.ToString("0") + " ms (" + first.Order.Count + " methods), draw graph at " + DrawReadyMs.ToString("0") + " ms (" + d.Order.Count + " methods)"); } catch (Exception) { }
             WalkNote = "update " + first.Order.Count + " methods in " + first.Elapsed.TotalMilliseconds.ToString("0") + " ms (" + first.DescribeForeign() + "; " + first.Problems()
                        + "); draw " + d.Order.Count + " methods in " + d.Elapsed.TotalMilliseconds.ToString("0") + " ms";
         }

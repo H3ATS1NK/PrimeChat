@@ -10,8 +10,10 @@ using PrimeShared;
 namespace PrimeChat.UI;
 
 /// <summary>
-/// The input box. HARD RULE: <see cref="TrySend"/> is one of the two callers of IChatHost.Send (the other is
-/// CompanionServer.HandleSend, for a line typed in the companion window and confirmed with Enter there), and it
+/// The input box. HARD RULE: <see cref="TrySend"/> calls IChatHost.Send (the other callers: the desktop window, for a line
+/// typed there and confirmed with Enter; the player menu's Add to Friend List / Blacklist click, through ChatHost's
+/// internal Send overload; and CompanionServer,
+/// which a release build never starts, see ReleaseGates), and it
 /// runs only when the player pressed Enter in this box. The text is validated by OutgoingBuilder (which refuses, never
 /// alters) and handed over as is; nothing is ever sent automatically, repeated or composed by PrimeChat.
 /// </summary>
@@ -418,7 +420,7 @@ internal sealed class InputBar
             return;
         }
 
-        var result = ui.Host.Send(line); // one of two callers of IChatHost.Send (the other: CompanionServer, DESIGN §10)
+        var result = ui.Host.Send(line); // the input box's only call of IChatHost.Send
         if (result.Ok)
         {
             history.Add(typed.Trim());

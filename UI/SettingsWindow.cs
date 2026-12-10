@@ -206,7 +206,7 @@ internal sealed class SettingsWindow : Window
             Check("Scoot HUD elements beneath Prime Chat to the other side##win", s.ScootHudUnderChat, v => s.ScootHudUnderChat = v);
         PopOutControls();
         DesktopWindowControls();
-        CompanionControls();
+        if (ReleaseGates.CompanionLink) CompanionControls(); // not in a release build: the companion app is not distributed
 
         Header("Tabs and memory");
         Check("Open a tab for each person who sends you a tell", s.AutoTellTabs, v => { s.AutoTellTabs = v; ui.Host.Store.AutoTellTabs = v; });
@@ -750,7 +750,7 @@ internal sealed class SettingsWindow : Window
             ImGui.Indent();
             Check("The game's chat key (Enter, /) opens Prime Chat's input instead", s.RedirectGameChatKey, v => s.RedirectGameChatKey = v);
             Check("Scoot HUD elements beneath Prime Chat to the other side of the screen", s.ScootHudUnderChat, v => s.ScootHudUnderChat = v);
-            Hint("On by default. Moves HUD widgets, corner prompts and fixed tooltips out from under Prime Chat, and puts them back when Prime Chat moves or closes (paused during HUD Layout).");
+            Hint("Off by default. Moves the game's HUD widgets, corner prompts and tooltips out from under Prime Chat, and puts them back when Prime Chat moves or closes (paused during HUD Layout).");
             ImGui.Unindent();
             Check("\"Link in chat (Prime Chat)\" in the inventory right-click menu", s.InventoryLinkMenu, v => s.InventoryLinkMenu = v);
             ImGui.TextColored(Theme.Muted, ui.Host.NativeChatHidden ? "The game's chat window is hidden right now." : "The game's chat window is visible right now.");
@@ -1001,7 +1001,9 @@ internal sealed class SettingsWindow : Window
         ImGui.TextUnformatted("Prime Chat - a readable, searchable chat window.");
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
-        ImGui.BulletText("It only sends what you typed and confirmed with Enter. No automation, no auto-replies, no macros.");
+        ImGui.BulletText("It sends a chat line only when you type it and confirm it with Enter. No automation, no auto-replies, no macros.");
+        ImGui.BulletText("Invite to party, Add to Friend List and Add to Blacklist (player menu) run the game's own action only when you click them. "
+                         + "For the last two it targets that player for a moment, then puts your target back. Nothing else is sent.");
         ImGui.BulletText("It never posts anything about plugins in chat.");
         ImGui.BulletText("Your chat history stays on this PC (plugin config folder). No telemetry, no translation, no uploads.");
         ImGui.BulletText("The only web action is opening a link you clicked and then confirmed.");

@@ -362,7 +362,7 @@ public class CompanionServerMessageTests
 
 public class CompanionInputTests
 {
-    private static string? Known(string name) => name == "Remy Quill" ? "Lamia" : null;
+    private static string? Known(string name) => name == "Remy Quill" ? "Ragnarok" : null;
     private static CompanionClientMessage Send(string text, SendChannel ch = SendChannel.Say, string? to = null) =>
         new(CompanionClientKind.Send, SendId: 1, Channel: ch, Target: to, Text: text);
     private static string Text(OutgoingLine l) => string.Concat(l.Parts.Select(p => p.Text));
@@ -396,9 +396,9 @@ public class CompanionInputTests
     [Fact]
     public void TellChannel_TargetGetsItsWorld()
     {
-        var v = CompanionInput.Prepare(Send("Omg", SendChannel.Tell, "Remy Quill"), true, 0, 0, Known, "Lich");
+        var v = CompanionInput.Prepare(Send("hello", SendChannel.Tell, "Remy Quill"), true, 0, 0, Known, "Lich");
         Assert.True(v.Ok);
-        Assert.Equal("/t Remy Quill@Lamia Omg", Text(v.Line!));
+        Assert.Equal("/t Remy Quill@Ragnarok hello", Text(v.Line!));
         var own = CompanionInput.Prepare(Send("hi", SendChannel.Tell, "Ann Lee"), true, 0, 0, Known, "Lich");
         Assert.Equal("/t Ann Lee@Lich hi", Text(own.Line!));
     }
@@ -407,7 +407,7 @@ public class CompanionInputTests
     public void TypedTellCommand_GetsItsWorld()
     {
         var v = CompanionInput.Prepare(Send("/tell Remy Quill thanks"), true, 0, 0, Known, "Lich");
-        Assert.Equal("/tell Remy Quill@Lamia thanks", Text(v.Line!));
+        Assert.Equal("/tell Remy Quill@Ragnarok thanks", Text(v.Line!));
     }
 
     [Fact]
@@ -425,8 +425,8 @@ public class CompanionInputTests
 
     [Theory]
     [InlineData("hello", SendChannel.Party, null)]
-    [InlineData("/t Remy Quill Omg", SendChannel.Say, null)]
-    [InlineData("Omg", SendChannel.Tell, "Remy Quill")]
+    [InlineData("/t Remy Quill hello", SendChannel.Say, null)]
+    [InlineData("hello", SendChannel.Tell, "Remy Quill")]
     [InlineData("/em waves", SendChannel.FreeCompany, null)]
     [InlineData("  spaced  ", SendChannel.Ls3, null)]
     public void SameLineAsTheInGameInput(string typed, SendChannel ch, string? to)

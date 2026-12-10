@@ -297,10 +297,10 @@ public class InputHistoryTests
 // 2026-12-06 tell world: the game refuses "/t First Last text" without @World, even to someone on your own world.
 public class TellWorldTests
 {
-    private static string? Known(string name) => name == "Remy Quill" ? "Lamia" : name == "Zoe Far" ? "Phoenix" : null;
+    private static string? Known(string name) => name == "Remy Quill" ? "Ragnarok" : name == "Zoe Far" ? "Phoenix" : null;
 
     [Theory]
-    [InlineData("Remy Quill", "Remy Quill@Lamia")]        // seen in chat: their home world
+    [InlineData("Remy Quill", "Remy Quill@Ragnarok")]        // seen in chat: their home world
     [InlineData("Zoe Far", "Zoe Far@Phoenix")]            // seen on another world
     [InlineData("Ann Lee", "Ann Lee@Lich")]               // never seen: your current world
     [InlineData(" Ann Lee ", "Ann Lee@Lich")]
@@ -319,10 +319,10 @@ public class TellWorldTests
     }
 
     [Theory]
-    [InlineData("/t Remy Quill Omg", "/t Remy Quill@Lamia Omg")]
-    [InlineData("/tell Remy Quill Thank u so much", "/tell Remy Quill@Lamia Thank u so much")]
+    [InlineData("/t Remy Quill hello", "/t Remy Quill@Ragnarok hello")]
+    [InlineData("/tell Remy Quill thanks a lot", "/tell Remy Quill@Ragnarok thanks a lot")]
     [InlineData("/T Ann Lee hi  there", "/T Ann Lee@Lich hi  there")]   // spacing of the message kept as typed
-    [InlineData("/t Remy Quill@Lamia Omg", "/t Remy Quill@Lamia Omg")]
+    [InlineData("/t Remy Quill@Ragnarok hello", "/t Remy Quill@Ragnarok hello")]
     [InlineData("/t <t> hi", "/t <t> hi")]
     [InlineData("/r hi", "/r hi")]
     [InlineData("/tp Ann Lee", "/tp Ann Lee")]                          // other commands untouched
@@ -334,10 +334,10 @@ public class TellWorldTests
     [Fact]
     public void CompletedTellBuildsTheLineTheGameAccepts()
     {
-        var line = OutgoingBuilder.Build(TellTarget.CompleteCommand("/t Remy Quill Omg", Known, "Lich"), SendChannel.Say, null, null);
+        var line = OutgoingBuilder.Build(TellTarget.CompleteCommand("/t Remy Quill hello", Known, "Lich"), SendChannel.Say, null, null);
         Assert.True(line.Ok);
-        Assert.Equal("/t Remy Quill@Lamia Omg", string.Concat(line.Parts.Select(p => p.Text)));
-        var viaChannel = OutgoingBuilder.Build("Omg", SendChannel.Tell, TellTarget.WithWorld("Remy Quill", Known, "Lich"), null);
-        Assert.Equal("/t Remy Quill@Lamia Omg", string.Concat(viaChannel.Parts.Select(p => p.Text)));
+        Assert.Equal("/t Remy Quill@Ragnarok hello", string.Concat(line.Parts.Select(p => p.Text)));
+        var viaChannel = OutgoingBuilder.Build("hello", SendChannel.Tell, TellTarget.WithWorld("Remy Quill", Known, "Lich"), null);
+        Assert.Equal("/t Remy Quill@Ragnarok hello", string.Concat(viaChannel.Parts.Select(p => p.Text)));
     }
 }

@@ -63,7 +63,7 @@ internal sealed class CompanionServer : IDisposable
     public void Tick(ChatHost host)
     {
         if (disposed) return;
-        var want = host.Settings.CompanionEnabled || host.PopoutWantsLink;
+        var want = ReleaseGates.CompanionLink && (host.Settings.CompanionEnabled || host.PopoutWantsLink); // release build: never
         if (want && cts == null) Start();
         else if (!want && cts != null) Stop("turned off in the settings", waitForLoop: false);
 
@@ -187,6 +187,7 @@ internal sealed class CompanionServer : IDisposable
 
     private void Start()
     {
+        if (!ReleaseGates.CompanionLink) return; // release build: the pipe is never opened
         lock (gate)
         {
             if (cts != null || disposed) return;

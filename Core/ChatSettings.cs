@@ -71,8 +71,9 @@ public sealed class ChatSettings
     public bool HideNativeChat { get; set; } = true;
     /// <summary>When the native chat is hidden, the game's "open chat" (Enter, '/', controller chat key) focuses PrimeChat's input instead.</summary>
     public bool RedirectGameChatKey { get; set; } = true;
-    /// <summary>When native chat is hidden and PrimeChat sits over HUD widgets/notices, scoot them to the other side of the screen.</summary>
-    public bool ScootHudUnderChat { get; set; } = true;
+    /// <summary>When native chat is hidden and PrimeChat sits over HUD widgets/notices, scoot them to the other side of the screen.
+    /// Off by default since 0.2.0 (config version 4 turns it off once for older configs; turning it on afterwards sticks).</summary>
+    public bool ScootHudUnderChat { get; set; }
     /// <summary>2026-12-06: the inventory right-click entry "Link in chat (Prime Chat)". Off by default: picked by accident (controller), it
     /// appended an item link to whatever the player was typing, and Enter sent it.</summary>
     public bool InventoryLinkMenu { get; set; }
@@ -223,7 +224,7 @@ public sealed class ChatSettings
 public static class ConfigMigration
 {
     /// <summary>The config version this build writes.</summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>Applies every step newer than version and raises version to CurrentVersion. True when anything ran.</summary>
     public static bool Apply(ref int version, ChatSettings? s)
@@ -240,6 +241,12 @@ public static class ConfigMigration
             // as the player's choice, so the chat stayed gone after every reload. Open it once; closes now only count when
             // the player chose them (CloseGate).
             s.WindowOpen = true;
+        }
+        if (version < 4)
+        {
+            // v4 (0.2.0, first release with it): moving the game's own HUD parts (and tooltips) is opt-in. It was on by default
+            // in the 0.1.8 test builds; turn it off once, the player can switch it back on.
+            s.ScootHudUnderChat = false;
         }
         version = CurrentVersion;
         return true;
