@@ -288,8 +288,10 @@ public sealed class AutoChannel
     /// null: no Free Company), then forgets it.
     /// Returns the tabs that changed.
     /// </summary>
-    public static List<TabDefinition> ApplyToTabs(IEnumerable<TabDefinition> tabs, AutoChannelChange change, IDictionary<string, SendChannel> before)
+    public static List<TabDefinition> ApplyToTabs(IEnumerable<TabDefinition> tabs, AutoChannelChange change, IDictionary<string, SendChannel> before,
+        bool allianceExists = false)
     {
+        allianceExists |= change.To == Placement.Alliance;
         var changed = new List<TabDefinition>();
         var arrivedOutside = IsOutside(change.To);
         foreach (var t in tabs)
@@ -309,7 +311,7 @@ public sealed class AutoChannel
                 // with no channel from before (loaded, logged in or reconnected inside the duty) the tab's own channel,
                 // and never Alliance where there is no alliance
                 if (!before.TryGetValue(t.Id, out want)) want = t.LastSendChannel;
-                want = NoAllianceFallback(t, want, change.To);
+                want = NoAllianceFallback(t, want, allianceExists);
             }
             else continue;
             if (t.LastSendChannel == want) continue;
@@ -323,30 +325,31 @@ public sealed class AutoChannel
     }
 
     /// <summary>
-    /// Outside an alliance a tab that shows party lines is never left on Alliance: it gets Party instead (the Raid and
-    /// Party tabs' own channel). A tab that shows no party lines (the Alliance tab) keeps what it has.
+    /// Alliance is allowed exactly when the game says an alliance exists (its alliance flag, the one /a needs; the place
+    /// table only chooses the default). Without one, a tab that shows party lines is never left on Alliance: it gets the
+    /// nearest channel it has, Party (the Raid and Party tabs' own channel). A tab that shows no party lines (the Alliance
+    /// tab) keeps what it has.
     /// </summary>
-    public static SendChannel NoAllianceFallback(TabDefinition t, SendChannel want, Placement place) =>
-        want == SendChannel.Alliance && place != Placement.Alliance && Shows(t, SendChannel.Party) ? SendChannel.Party : want;
+    public static SendChannel NoAllianceFallback(TabDefinition t, SendChannel want, bool allianceExists) =>
+        want == SendChannel.Alliance && !allianceExists && Shows(t, SendChannel.Party) ? SendChannel.Party : want;
 
     /// <summary>
-    /// The starting point (plugin load, login, a reconnect): nothing is remembered from before, so each tab is checked
-    /// against where the player is now. Only a channel that cannot be right here is changed (Alliance outside an
-    /// alliance, in a tab that shows party lines). Returns the tabs that changed.
+    /// The state check (a starting point after a plugin load, login or reconnect; every new place or alliance state; the
+    /// switch turned back on): each tab is checked against where the player is now. Only a channel that cannot be right
+    /// here is changed (Alliance where the game says there is no alliance, in a tab that shows party lines). Adds the
+    /// tabs that changed to <paramref name="changed"/> (no allocation).
     /// </summary>
-    public static List<TabDefinition> SettleTabs(IEnumerable<TabDefinition> tabs, Placement place)
+    public static void SettleTabs(IEnumerable<TabDefinition> tabs, Placement place, bool allianceExists, List<TabDefinition> changed)
     {
-        var changed = new List<TabDefinition>();
-        if (place == Placement.Unknown) return changed;
+        if (place == Placement.Unknown) return;
         foreach (var t in tabs)
         {
             if (t == null || t.TellPartner != null) continue;
-            var want = NoAllianceFallback(t, t.LastSendChannel, place);
+            var want = NoAllianceFallback(t, t.LastSendChannel, allianceExists);
             if (want == t.LastSendChannel) continue;
             t.LastSendChannel = want;
-            changed.Add(t);
+            if (!changed.Contains(t)) changed.Add(t);
         }
-        return changed;
     }
 
     /// <summary>The tab shows lines of this send channel (Party also counts cross-world party).</summary>
@@ -376,12 +379,21 @@ public sealed class AutoChannelDriver
     private readonly AutoChannel decider = new();
     private readonly Dictionary<string, SendChannel> before = new();
     private ulong character; // the logged-in character the situation belongs to (0 = none)
-    private bool started;    // the first settled situation for this character has been seen
-    private bool startDue;   // ... and its check (SettleTabs) waits for the box
+    // the game's alliance flag, held StableMs like the place (null until it has held once since login)
+    private bool allianceCandidate;
+    private long allianceSince = long.MinValue;
+    private bool? alliance;
+    // the tabs must be checked against the state (set at login or load, on every new place or alliance state, while the
+    // switch is off; cleared only when the check has run)
+    private bool checkDue = true;
+    private Placement lastPlace = Placement.Unknown;
+    private readonly List<TabDefinition> changedTabs = new(); // reused: the draw path allocates nothing
 
     public AutoChannel Decider => decider;
     /// <summary>Each tab's channel from before the current duty (for the no-Free-Company return).</summary>
     public IReadOnlyDictionary<string, SendChannel> Before => before;
+    /// <summary>The game's alliance flag as held (null: not yet known since login).</summary>
+    public bool? AllianceNow => alliance;
 
     /// <summary>The player picked a channel by hand in this tab (the tab on screen).</summary>
     public void HandChoice(string? tabId) => decider.HandChoice(tabId);
@@ -408,12 +420,28 @@ public sealed class AutoChannelDriver
             character = who;
             decider.Reset();
             before.Clear();
-            started = false;
-            startDue = false;
+            alliance = null;
+            allianceSince = long.MinValue;
+            lastPlace = Placement.Unknown;
+            checkDue = true;
         }
         if (who == 0) return;
         decider.Observe(AutoChannel.Place(facts), nowMs, s);
-        if (!started && decider.Current != Placement.Unknown) { started = true; startDue = true; }
+        if (facts.Ready)
+        {
+            if (allianceSince == long.MinValue || facts.InAlliance != allianceCandidate)
+            {
+                allianceCandidate = facts.InAlliance;
+                allianceSince = nowMs;
+            }
+            if (nowMs - allianceSince >= AutoChannel.StableMs && alliance != allianceCandidate)
+            {
+                alliance = allianceCandidate;
+                checkDue = true;
+            }
+        }
+        if (decider.Current != lastPlace) { lastPlace = decider.Current; checkDue = true; }
+        if (!s.AutoChannel) checkDue = true; // switched back on later: check again
         // outside with nothing waiting: no channel from before a duty can still be owed to anyone
         if (AutoChannel.IsOutside(decider.Current) && !decider.HasPending) before.Clear();
     }
@@ -422,24 +450,24 @@ public sealed class AutoChannelDriver
     public AutoChannelStep Deliver(bool boxBusy, ChatSettings s, IEnumerable<TabDefinition> tabs, TabDefinition? current)
     {
         if (character == 0) return default;
-        var changed = new List<TabDefinition>();
+        var changed = changedTabs;
+        changed.Clear();
         string? reason = null;
-        if (startDue && !boxBusy)
-        {
-            // the starting point: no change, only a channel that cannot be right where the player is now
-            startDue = false;
-            if (s.AutoChannel)
-            {
-                changed.AddRange(AutoChannel.SettleTabs(tabs, decider.Current));
-                if (changed.Count > 0) reason = "there is no alliance here";
-            }
-        }
         var change = decider.Deliver(boxBusy, s);
         if (change != null)
         {
-            foreach (var t in AutoChannel.ApplyToTabs(tabs, change, before))
-                if (!changed.Contains(t)) changed.Add(t);
+            changed.AddRange(AutoChannel.ApplyToTabs(tabs, change, before, alliance == true));
             reason = change.Reason;
+        }
+        // the state check: after a change is applied, and whenever the place or the alliance flag differs from what the
+        // tabs were last checked for (starting point, alliance formed or gone, switch turned back on)
+        var place = decider.Current;
+        if (checkDue && !boxBusy && s.AutoChannel && place != Placement.Unknown && alliance is { } a && !decider.HasPending)
+        {
+            checkDue = false;
+            var n = changed.Count;
+            AutoChannel.SettleTabs(tabs, place, a, changed);
+            if (changed.Count > n && reason == null) reason = "there is no alliance here";
         }
         if (changed.Count == 0) return default;
         if (current == null || !changed.Contains(current)) return new AutoChannelStep(true, null, null);
