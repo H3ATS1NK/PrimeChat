@@ -206,7 +206,9 @@ internal sealed class SettingsWindow : Window
             Check("Scoot HUD elements beneath Prime Chat to the other side##win", s.ScootHudUnderChat, v => s.ScootHudUnderChat = v);
         PopOutControls();
         DesktopWindowControls();
+#if PRIMECHAT_DEV
         if (ReleaseGates.CompanionLink) CompanionControls(); // not in a release build: the companion app is not distributed
+#endif
 
         Header("Tabs and memory");
         Check("Open a tab for each person who sends you a tell", s.AutoTellTabs, v => { s.AutoTellTabs = v; ui.Host.Store.AutoTellTabs = v; });
@@ -329,6 +331,7 @@ internal sealed class SettingsWindow : Window
              + "remembers its position, size and Always-on-top state, and sends only lines you type there and confirm with Enter.");
     }
 
+#if PRIMECHAT_DEV
     /// <summary>The companion app: a separate desktop window for chat, next to the game (works with one monitor).</summary>
     private void CompanionControls()
     {
@@ -355,6 +358,7 @@ internal sealed class SettingsWindow : Window
             Hint("Start Prime Chat Companion yourself once (PrimeChat.Companion.exe). After that, this button can open it for you.");
         ImGui.Unindent();
     }
+#endif
 
     // ------------------------------------------------------------------ Colours
 

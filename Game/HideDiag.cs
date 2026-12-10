@@ -256,8 +256,8 @@ internal sealed class HideDiag
           .Append(", sends ok: ").Append((dw?.SendsOk ?? 0).ToString(CultureInfo.InvariantCulture))
           .Append(", refused: ").Append((dw?.SendsRefused ?? 0).ToString(CultureInfo.InvariantCulture))
           .Append(", last error: ").AppendLine(dw != null && dw.LastError.Length > 0 ? dw.LastError : "-");
-        sb.AppendLine();
 #if PRIMECHAT_DEV
+        sb.AppendLine();
         var ws = h.WpfSpikeIfCreated;
         sb.AppendLine("[wpf pop-out]");
         sb.Append("opens: ").Append((ws?.Opens ?? 0).ToString(CultureInfo.InvariantCulture)).Append(", closes: ").Append((ws?.Closes ?? 0).ToString(CultureInfo.InvariantCulture))

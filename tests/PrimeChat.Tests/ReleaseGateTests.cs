@@ -94,9 +94,17 @@ public class ReleaseGateTests
         Assert.Contains("<ItemGroup Condition=\"'$(PrimeChatDev)' != 'true'\">", proj);
         Assert.Contains("<Compile Remove=\"Game\\CompanionServer.cs;Game\\WpfSpike.cs;Desktop\\**\" />", proj);
         // WPF is referenced only by the dev build
+        var devGroup = proj.IndexOf("<PropertyGroup Condition=\"'$(PrimeChatDev)' == 'true'\">", StringComparison.Ordinal);
+        Assert.True(devGroup >= 0);
+        var devGroupEnd = proj.IndexOf("</PropertyGroup>", devGroup, StringComparison.Ordinal);
         var wpf = proj.IndexOf("<UseWPF>true</UseWPF>", StringComparison.Ordinal);
-        Assert.True(wpf > proj.IndexOf("<PropertyGroup Condition=\"'$(PrimeChatDev)' == 'true'\">", StringComparison.Ordinal));
+        Assert.True(wpf > devGroup && wpf < devGroupEnd);
         Assert.Equal(1, Count(proj, "<UseWPF>"));
+        // the constant is defined only there, and no source file defines it itself
+        var define = proj.IndexOf("PRIMECHAT_DEV", StringComparison.Ordinal);
+        Assert.True(define > devGroup && define < devGroupEnd);
+        Assert.Equal(1, Count(proj, "PRIMECHAT_DEV"));
+        Assert.Equal(0, Count(AllSources(), "#define PRIMECHAT_DEV"));
         // the host keeps the dev-only members behind the build constant
         // (the release build itself fails if a use of the removed files is left outside #if PRIMECHAT_DEV)
         var host = Src("Game/ChatHost.cs");
