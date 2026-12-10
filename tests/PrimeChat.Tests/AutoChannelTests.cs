@@ -181,6 +181,18 @@ public class AutoChannelTests
     }
 
     [Fact]
+    public void Rule4_switching_off_drops_a_change_that_was_waiting_for_the_box()
+    {
+        long now = 0;
+        var a = Started(Placement.Outside, ref now);
+        Assert.Null(Hold(a, Placement.Party, ref now, text: true)); // waiting while the player types
+        Assert.NotNull(a.Pending);
+        var off = new ChatSettings { AutoChannel = false };
+        Assert.Null(a.Update(Placement.Party, now, false, off)); // switched off, box now empty: nothing
+        Assert.Null(a.Update(Placement.Party, now + 1, false, On())); // and switching on again does not replay it
+    }
+
+    [Fact]
     public void Rule4_each_situation_uses_its_own_chosen_channel()
     {
         var s = new ChatSettings { AutoChannelOutside = SendChannel.Ls2, AutoChannelParty = SendChannel.Say, AutoChannelAlliance = SendChannel.Party };
