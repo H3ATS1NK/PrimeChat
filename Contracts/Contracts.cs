@@ -72,6 +72,8 @@ public interface IChatHost
     /// <summary>2026-12-10 auto channel: where the player is (duty kind, party, alliance, Free Company), read on the game
     /// thread once per framework update. Ready false = cannot tell now.</summary>
     GroupFacts GroupFacts => default;
+    /// <summary>2026-12-10 auto channel: the state the host follows every framework tick; the input box delivers from it.</summary>
+    AutoChannelDriver AutoChannel { get; }
     /// <summary>"First Last", "" when logged out.</summary>
     string LocalPlayerName { get; }
     string LocalWorldName { get; }

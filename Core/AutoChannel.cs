@@ -72,6 +72,7 @@ public sealed class AutoChannel
     private Placement baseline = Placement.Unknown;
     private Placement candidate = Placement.Unknown;
     private long candidateSince;
+    private Placement lastSeen = Placement.Unknown;
     private Placement? owedFrom; // a change is owed since this situation (decided when delivered, never replayed)
 
     /// <summary>The situation that counts now (Unknown until the first one held for <see cref="StableMs"/>).</summary>
@@ -204,6 +205,14 @@ public sealed class AutoChannel
     /// </summary>
     public AutoChannelChange? Update(Placement now, long nowMs, bool boxHasText, ChatSettings s)
     {
+        Observe(now, nowMs, s);
+        return Deliver(boxHasText, s);
+    }
+
+    /// <summary>Follows the situation (the plugin's framework tick, whether or not the window is drawn).</summary>
+    public void Observe(Placement now, long nowMs, ChatSettings s)
+    {
+        lastSeen = now;
         if (now != Placement.Unknown)
         {
             if (now != candidate)
@@ -220,10 +229,16 @@ public sealed class AutoChannel
                 if (from != Placement.Unknown && s.AutoChannel) owedFrom ??= from;
             }
         }
+        if (!s.AutoChannel) owedFrom = null;
+    }
+
+    /// <summary>Hands over an owed change when the box is free and the situation settled (the input box's draw).</summary>
+    public AutoChannelChange? Deliver(bool boxHasText, ChatSettings s)
+    {
         if (!s.AutoChannel) { owedFrom = null; return null; }
         if (owedFrom == null || boxHasText) return null;
         // deliver only in a settled situation: not on a loading screen, not while a new situation is still being held
-        if (now == Placement.Unknown || candidate != baseline) return null;
+        if (lastSeen == Placement.Unknown || candidate != baseline) return null;
         var due = owedFrom == baseline ? null : Make(owedFrom.Value, baseline, s); // back where it started: nothing owed
         owedFrom = null;
         return due;
@@ -311,6 +326,7 @@ public sealed class AutoChannelDriver
 {
     private readonly AutoChannel decider = new();
     private readonly Dictionary<string, SendChannel> before = new();
+    private ulong character; // the logged-in character the situation belongs to (0 = none)
 
     public AutoChannel Decider => decider;
     /// <summary>Each tab's channel from before the current duty (for the no-Free-Company return).</summary>
@@ -327,21 +343,42 @@ public sealed class AutoChannelDriver
     public static bool BoxBusy(int textLength, int itemLinks, bool textQueued, bool focused, bool focusComing) =>
         textLength > 0 || itemLinks > 0 || textQueued || focused || focusComing;
 
-    /// <summary>One draw. Logged out: everything is forgotten (the next login is a starting point).</summary>
-    public AutoChannelStep Step(bool loggedIn, GroupFacts facts, long nowMs, bool boxBusy, ChatSettings s,
-        IEnumerable<TabDefinition> tabs, TabDefinition? current)
+    /// <summary>
+    /// The plugin's framework tick (every frame, logged in or not, window drawn or not): follows the situation. Logged
+    /// out, or a different character (a switch without a logout frame seen): everything is forgotten, so the first
+    /// situation after a login is a starting point. A login applies nothing; each tab keeps the channel it had (the
+    /// player's last choice) until the first real change.
+    /// </summary>
+    public void Observe(bool loggedIn, ulong characterId, GroupFacts facts, long nowMs, ChatSettings s)
     {
-        if (!loggedIn)
+        var who = loggedIn ? characterId : 0UL;
+        if (who != character)
         {
+            character = who;
             decider.Reset();
             before.Clear();
-            return default;
         }
-        var change = decider.Update(AutoChannel.Place(facts), nowMs, boxBusy, s);
+        if (who == 0) return;
+        decider.Observe(AutoChannel.Place(facts), nowMs, s);
+    }
+
+    /// <summary>The input box's draw: applies an owed change when the box is free. Nothing while logged out.</summary>
+    public AutoChannelStep Deliver(bool boxBusy, ChatSettings s, IEnumerable<TabDefinition> tabs, TabDefinition? current)
+    {
+        if (character == 0) return default;
+        var change = decider.Deliver(boxBusy, s);
         if (change == null) return default;
         var changed = AutoChannel.ApplyToTabs(tabs, change, before);
         if (changed.Count == 0) return default;
         if (current == null || !changed.Contains(current)) return new AutoChannelStep(true, null, null);
         return new AutoChannelStep(true, current.LastSendChannel, AutoChannel.StatusLine(current.LastSendChannel, change.Reason));
+    }
+
+    /// <summary>Observe then Deliver in one call, for one character (tests).</summary>
+    public AutoChannelStep Step(bool loggedIn, GroupFacts facts, long nowMs, bool boxBusy, ChatSettings s,
+        IEnumerable<TabDefinition> tabs, TabDefinition? current)
+    {
+        Observe(loggedIn, 1, facts, nowMs, s);
+        return Deliver(boxBusy, s, tabs, current);
     }
 }

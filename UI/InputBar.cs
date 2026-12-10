@@ -46,7 +46,7 @@ internal sealed class InputBar
     private SendChannel hintChannel = (SendChannel)255;
     private string hintTarget = "";
     // 2026-12-10 auto channel (Core/AutoChannel.cs): follows where the player is; each tab's channel from before a duty
-    private readonly AutoChannelDriver auto = new();
+    private AutoChannelDriver auto => ui.Host.AutoChannel; // followed in ChatHost's framework tick
 
     public InputBar(ChatUi ui)
     {
@@ -406,8 +406,7 @@ internal sealed class InputBar
         var host = ui.Host;
         var boxBusy = AutoChannelDriver.BoxBusy(text.Length, pending.Count, pendingAppend != null || pendingReplace != null,
             active, focusRequested || slashFrames > 0 || gameKeyFrames > 0);
-        var step = auto.Step(host.IsLoggedIn, host.GroupFacts, Environment.TickCount64, boxBusy, host.Settings,
-            host.Settings.Tabs, ui.CurrentTab);
+        var step = auto.Deliver(boxBusy, host.Settings, host.Settings.Tabs, ui.CurrentTab);
         if (step.TabsChanged) ui.Changed(false, layout: false);
         if (step.CurrentChannel is not { } c) return;
         channel = c;

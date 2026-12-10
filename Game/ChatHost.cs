@@ -37,6 +37,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     /// <summary>2026-12-10 auto channel: where the player is, read once per framework update (game thread).</summary>
     public GroupFacts GroupFacts => groupFacts;
+    private readonly AutoChannelDriver autoChannel = new();
+    /// <summary>The auto channel's state, followed in the framework tick; the input box delivers from it.</summary>
+    public AutoChannelDriver AutoChannel => autoChannel;
     private readonly InputFocus focus = new();
     private readonly HistoryWriter history;
     private readonly UpdateProfile prof = new(); // diag: the first minute of OnUpdate, part by part
@@ -636,7 +639,14 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         UpdateThreadId = Environment.CurrentManagedThreadId;
         prof.Begin();
         try { RefreshIdentity(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: identity"); }
-        try { groupFacts = groupWatch.Read(loggedIn); } catch (Exception ex) { groupFacts = default; BridgeLog.Warn(ex, "update: auto channel"); }
+        try
+        {
+            groupFacts = groupWatch.Read(loggedIn);
+            // the situation is followed here, every tick, so a logout or a character switch is seen even while the
+            // window is not drawn (it is not drawn while logged out); the input box only delivers
+            autoChannel.Observe(loggedIn, loggedIn ? Svc.PlayerState.ContentId : 0UL, groupFacts, Environment.TickCount64, Settings);
+        }
+        catch (Exception ex) { groupFacts = default; BridgeLog.Warn(ex, "update: auto channel"); }
         prof.Mark(0);
         try { sender.Drain(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: send"); }
         prof.Mark(1);
