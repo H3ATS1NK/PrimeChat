@@ -46,8 +46,7 @@ internal sealed class InputBar
     private SendChannel hintChannel = (SendChannel)255;
     private string hintTarget = "";
     // 2026-12-10 auto channel (Core/AutoChannel.cs): follows where the player is; each tab's channel from before a duty
-    private readonly AutoChannel auto = new();
-    private readonly Dictionary<string, SendChannel> autoBefore = new();
+    private readonly AutoChannelDriver auto = new();
 
     public InputBar(ChatUi ui)
     {
@@ -398,28 +397,21 @@ internal sealed class InputBar
 
     /// <summary>
     /// Auto channel, once per draw (the game thread; the facts were read in the framework update). A change waits while
-    /// the box holds anything (text, an item link, text about to be put in); it is applied to every tab that shows the
-    /// channel, and the tab on screen gets one quiet line saying why. Nothing is sent.
+    /// the box holds anything or has the keyboard (AutoChannelDriver.BoxBusy); it is applied to every tab that shows the
+    /// channel, and the tab on screen gets one quiet line saying why. Nothing is sent. The logic is AutoChannelDriver
+    /// (Core, tested); this only passes the box's state in and copies the result out.
     /// </summary>
     private void StepAutoChannel()
     {
         var host = ui.Host;
-        if (!host.IsLoggedIn)
-        {
-            auto.Reset();
-            autoBefore.Clear();
-            return;
-        }
-        var boxBusy = text.Length > 0 || pending.Count > 0 || pendingAppend != null || pendingReplace != null;
-        var change = auto.Update(AutoChannel.Place(host.GroupFacts), Environment.TickCount64, boxBusy, host.Settings);
-        if (change == null) return;
-        var changed = AutoChannel.ApplyToTabs(host.Settings.Tabs, change, autoBefore);
-        if (changed.Count == 0) return;
-        ui.Changed(false, layout: false);
-        var tab = ui.CurrentTab;
-        if (tab == null || !changed.Contains(tab)) return;
-        channel = tab.LastSendChannel;
-        ui.SetStatus(AutoChannel.StatusLine(channel, change.Reason), StatusKind.Info);
+        var boxBusy = AutoChannelDriver.BoxBusy(text.Length, pending.Count, pendingAppend != null || pendingReplace != null,
+            active, focusRequested || slashFrames > 0 || gameKeyFrames > 0);
+        var step = auto.Step(host.IsLoggedIn, host.GroupFacts, Environment.TickCount64, boxBusy, host.Settings,
+            host.Settings.Tabs, ui.CurrentTab);
+        if (step.TabsChanged) ui.Changed(false, layout: false);
+        if (step.CurrentChannel is not { } c) return;
+        channel = c;
+        ui.SetStatus(step.Line ?? "", StatusKind.Info);
     }
 
     private void UpdateHint()

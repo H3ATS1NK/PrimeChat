@@ -753,7 +753,7 @@ internal sealed class SettingsWindow : Window
         if (!s.AutoChannel) return;
         ImGui.Indent();
         AutoChannelCombo("Outside duties", s.AutoChannelOutside, v => s.AutoChannelOutside = v);
-        Hint("With no Free Company, the channel you had before the duty comes back.");
+        Hint("With no Free Company, the channel you had before the duty comes back. Leaving a duty together with friends also returns to this channel: pick Party by hand for the next line.");
         AutoChannelCombo("Duty with one party", s.AutoChannelParty, v => s.AutoChannelParty = v);
         Hint("Dungeons, trials, 8-player raids, and field operations while you are in a party. Alone in a duty (Trust, Duty Support, solo) the channel is left alone.");
         AutoChannelCombo("Alliance", s.AutoChannelAlliance, v => s.AutoChannelAlliance = v);

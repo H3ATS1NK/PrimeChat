@@ -114,7 +114,7 @@ public class AutoChannelTests
         long now = 0;
         var a = Started(Placement.Outside, ref now);
         Assert.Null(Hold(a, Placement.Party, ref now, text: true));
-        Assert.NotNull(a.Pending);
+        Assert.True(a.HasPending);
         var r = a.Update(Placement.Party, now, false, On());
         Assert.Equal(SendChannel.Party, r?.Target);
         Assert.Null(a.Update(Placement.Party, now + 1, false, On()));
@@ -129,7 +129,7 @@ public class AutoChannelTests
         var a = Started(Placement.Outside, ref now);
         Hold(a, Placement.Party, ref now, text: true);
         a.HandChoice();
-        Assert.Null(a.Pending);
+        Assert.False(a.HasPending);
         Assert.Null(Hold(a, Placement.Party, ref now));
     }
 
@@ -186,7 +186,7 @@ public class AutoChannelTests
         long now = 0;
         var a = Started(Placement.Outside, ref now);
         Assert.Null(Hold(a, Placement.Party, ref now, text: true)); // waiting while the player types
-        Assert.NotNull(a.Pending);
+        Assert.True(a.HasPending);
         var off = new ChatSettings { AutoChannel = false };
         Assert.Null(a.Update(Placement.Party, now, false, off)); // switched off, box now empty: nothing
         Assert.Null(a.Update(Placement.Party, now + 1, false, On())); // and switching on again does not replay it

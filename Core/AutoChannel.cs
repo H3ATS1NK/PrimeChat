@@ -16,7 +16,8 @@ public enum DutyKind : byte
     /// <summary>One party of 2 to 8: dungeons, trials, normal/savage/ultimate raids, guildhests, deep dungeons, treasure
     /// dungeons, variant/criterion dungeons, seasonal duties.</summary>
     OneParty,
-    /// <summary>2 to 6 parties of up to 8: alliance raids, Delubrum Reginae, the Forked Tower, chaotic alliance raids.</summary>
+    /// <summary>2 to 6 parties of up to 8: alliance raids, Delubrum Reginae (and Savage), chaotic alliance raids. (The
+    /// Forked Tower's own duty row is 6 parties, but it runs inside an Occult Crescent territory, a field operation.)</summary>
     Alliance,
     /// <summary>Field operations with many parties (Eureka, Bozja, Zadnor, Occult Crescent, the Diadem).</summary>
     Field,
@@ -71,12 +72,12 @@ public sealed class AutoChannel
     private Placement baseline = Placement.Unknown;
     private Placement candidate = Placement.Unknown;
     private long candidateSince;
-    private AutoChannelChange? pending;
+    private Placement? owedFrom; // a change is owed since this situation (decided when delivered, never replayed)
 
     /// <summary>The situation that counts now (Unknown until the first one held for <see cref="StableMs"/>).</summary>
     public Placement Current => baseline;
-    /// <summary>A change waiting for the box to be empty.</summary>
-    public AutoChannelChange? Pending => pending;
+    /// <summary>A change is owed and waits (for an empty box, or for the situation to settle).</summary>
+    public bool HasPending => owedFrom != null;
 
     /// <summary>Classifies a duty from its sheet facts. cfcId 0 = no duty. contentType: ContentFinderCondition.ContentType;
     /// membersPerParty and partyCount: its ContentMemberType row.</summary>
@@ -97,7 +98,7 @@ public sealed class AutoChannel
         return DutyKind.Field;
     }
 
-    /// <summary>ContentType row ids (ContentType sheet; checked against the ffxiv-datamining export).</summary>
+    /// <summary>ContentType row ids (the game's ContentType sheet).</summary>
     public const uint ContentTypePvP = 6, ContentTypeDisciplesOfTheLand = 16, ContentTypeGoldSaucer = 19, ContentTypeMaskedCarnivale = 27;
 
     /// <summary>The placement for one frame's facts.</summary>
@@ -118,6 +119,45 @@ public sealed class AutoChannel
             default:
                 return Placement.Hold;
         }
+    }
+
+    /// <summary>
+    /// The facts from the raw reads of one frame (GroupWatch reads them on the game thread and passes them here as they
+    /// are). Not ready while logged out, before the character is loaded, on a loading screen or without the local
+    /// player. A party needs 2 or more members (a party list of one is just you). The game's PvP flag wins over the duty.
+    /// </summary>
+    public static GroupFacts Facts(bool loggedIn, bool playerLoaded, bool betweenAreas, bool hasLocalPlayer,
+        DutyKind duty, bool isPvP, int partyLength, bool isAlliance, bool freeCompanyTag)
+    {
+        if (!loggedIn || !playerLoaded || betweenAreas || !hasLocalPlayer) return default;
+        return new GroupFacts(true, isPvP ? DutyKind.PvP : duty, partyLength >= 2, isAlliance, freeCompanyTag);
+    }
+
+    /// <summary>
+    /// Which duty the player is in. The game's live duty id (GameMain.CurrentContentFinderConditionId) counts when that
+    /// duty row names the territory the player stands in (so a stale id after leaving can never make a city a duty).
+    /// Otherwise the territory's own duty link, and when the territory has none (Heaven-on-High: TerritoryType 770-775
+    /// and 782-785 link to no duty although ContentFinderCondition 540-549 name them), the duty rows that name this
+    /// territory (<paramref name="namedByDuty"/>: their kinds agreed, else Other). None only when nothing names it.
+    /// </summary>
+    public static DutyKind ResolveKind(uint territory, uint liveCfc, uint liveCfcTerritory, DutyKind liveKind,
+        DutyKind territoryLinkKind, DutyKind? namedByDuty)
+    {
+        if (liveCfc != 0 && liveCfcTerritory == territory) return liveKind;
+        if (territoryLinkKind != DutyKind.None) return territoryLinkKind;
+        return namedByDuty ?? DutyKind.None;
+    }
+
+    /// <summary>The kind of a territory named by several duty rows: one kind when they all agree, else Other (leave alone).</summary>
+    public static DutyKind? Agree(IEnumerable<DutyKind> kinds)
+    {
+        DutyKind? k = null;
+        foreach (var x in kinds)
+        {
+            if (k == null) k = x;
+            else if (k != x) return DutyKind.Other;
+        }
+        return k;
     }
 
     /// <summary>The channel a placement asks for with these settings; null = leave the channel alone
@@ -151,11 +191,11 @@ public sealed class AutoChannel
     {
         baseline = Placement.Unknown;
         candidate = Placement.Unknown;
-        pending = null;
+        owedFrom = null;
     }
 
     /// <summary>The player picked a channel by hand (picker, Ctrl+Up/Down, a tell): a change still waiting is dropped.</summary>
-    public void HandChoice() => pending = null;
+    public void HandChoice() => owedFrom = null;
 
     /// <summary>
     /// One frame. Returns the change to make now, or null. <paramref name="boxHasText"/>: the input box holds text
@@ -175,18 +215,17 @@ public sealed class AutoChannel
             {
                 var from = baseline;
                 baseline = candidate;
-                if (from != Placement.Unknown && s.AutoChannel)
-                {
-                    var made = Make(from, baseline, s);
-                    // a change to Hold (solo, PvP ...) asks for nothing, but still replaces an older waiting change
-                    pending = made;
-                }
+                // a change is owed since the situation the box was last set for (the earliest one still owed). Only that
+                // fact is stored: what to do is worked out when it is delivered, from the situation and settings then.
+                if (from != Placement.Unknown && s.AutoChannel) owedFrom ??= from;
             }
         }
-        if (!s.AutoChannel) { pending = null; return null; }
-        if (pending == null || boxHasText) return null;
-        var due = pending;
-        pending = null;
+        if (!s.AutoChannel) { owedFrom = null; return null; }
+        if (owedFrom == null || boxHasText) return null;
+        // deliver only in a settled situation: not on a loading screen, not while a new situation is still being held
+        if (now == Placement.Unknown || candidate != baseline) return null;
+        var due = owedFrom == baseline ? null : Make(owedFrom.Value, baseline, s); // back where it started: nothing owed
+        owedFrom = null;
         return due;
     }
 
@@ -221,6 +260,7 @@ public sealed class AutoChannel
     public static List<TabDefinition> ApplyToTabs(IEnumerable<TabDefinition> tabs, AutoChannelChange change, IDictionary<string, SendChannel> before)
     {
         var changed = new List<TabDefinition>();
+        var arrivedOutside = IsOutside(change.To);
         foreach (var t in tabs)
         {
             if (t == null || t.TellPartner != null) continue;
@@ -229,17 +269,19 @@ public sealed class AutoChannel
             {
                 if (!Shows(t, target)) continue;
                 want = target;
-                if (!IsOutside(change.To) && !before.ContainsKey(t.Id)) before[t.Id] = t.LastSendChannel;
+                if (!arrivedOutside && !before.ContainsKey(t.Id)) before[t.Id] = t.LastSendChannel;
             }
             else
             {
                 if (!before.TryGetValue(t.Id, out want)) continue;
             }
-            if (IsOutside(change.To)) before.Remove(t.Id);
             if (t.LastSendChannel == want) continue;
             t.LastSendChannel = want;
             changed.Add(t);
         }
+        // back outside: every remembered channel is used up or stale (tabs that did not follow, deleted tabs too), so
+        // nothing stored here can be applied in some later, unrelated situation
+        if (arrivedOutside) before.Clear();
         return changed;
     }
 
@@ -255,4 +297,51 @@ public sealed class AutoChannel
     /// <summary>The quiet line in the window.</summary>
     public static string StatusLine(SendChannel channel, string reason) =>
         "Channel: " + SendChannels.Label(channel) + " (" + reason + "). Auto channel can be changed or turned off in Settings.";
+}
+
+/// <summary>What one draw of the input box should do: TabsChanged = save the config; CurrentChannel set = the tab on
+/// screen changed (put it in the box and show Line).</summary>
+public readonly record struct AutoChannelStep(bool TabsChanged, SendChannel? CurrentChannel, string? Line);
+
+/// <summary>
+/// The input box's side of the auto channel, kept here (pure) so it is tested without the game: InputBar calls
+/// <see cref="BoxBusy"/> and <see cref="Step"/> once per draw and only copies the result into its fields and the status line.
+/// </summary>
+public sealed class AutoChannelDriver
+{
+    private readonly AutoChannel decider = new();
+    private readonly Dictionary<string, SendChannel> before = new();
+
+    public AutoChannel Decider => decider;
+    /// <summary>Each tab's channel from before the current duty (for the no-Free-Company return).</summary>
+    public IReadOnlyDictionary<string, SendChannel> Before => before;
+
+    /// <summary>The player picked a channel by hand.</summary>
+    public void HandChoice() => decider.HandChoice();
+
+    /// <summary>
+    /// The box counts as busy (a change waits) while it holds text, an item link, or text about to be put in, while
+    /// it has the keyboard (the player is about to type, IME composition included), and while focus is on its way
+    /// (the game's chat key or '/' was just redirected to it).
+    /// </summary>
+    public static bool BoxBusy(int textLength, int itemLinks, bool textQueued, bool focused, bool focusComing) =>
+        textLength > 0 || itemLinks > 0 || textQueued || focused || focusComing;
+
+    /// <summary>One draw. Logged out: everything is forgotten (the next login is a starting point).</summary>
+    public AutoChannelStep Step(bool loggedIn, GroupFacts facts, long nowMs, bool boxBusy, ChatSettings s,
+        IEnumerable<TabDefinition> tabs, TabDefinition? current)
+    {
+        if (!loggedIn)
+        {
+            decider.Reset();
+            before.Clear();
+            return default;
+        }
+        var change = decider.Update(AutoChannel.Place(facts), nowMs, boxBusy, s);
+        if (change == null) return default;
+        var changed = AutoChannel.ApplyToTabs(tabs, change, before);
+        if (changed.Count == 0) return default;
+        if (current == null || !changed.Contains(current)) return new AutoChannelStep(true, null, null);
+        return new AutoChannelStep(true, current.LastSendChannel, AutoChannel.StatusLine(current.LastSendChannel, change.Reason));
+    }
 }
