@@ -257,11 +257,11 @@ public class AutoChannelRound2Tests
     public void C7_every_hand_pick_in_the_input_bar_tells_the_driver()
     {
         var src = Src("UI/InputBar.cs");
-        Assert.Contains("auto.HandChoice()", Body(src, "public void SetChannel(SendChannel c, string? target, bool focus)"));
-        Assert.Contains("auto.HandChoice()", Body(src, "public void CycleChannel(int dir)"));
+        Assert.Contains("auto.HandChoice(ui.CurrentTab?.Id)", Body(src, "public void SetChannel(SendChannel c, string? target, bool focus)"));
+        Assert.Contains("auto.HandChoice(ui.CurrentTab?.Id)", Body(src, "public void CycleChannel(int dir)"));
         var picker = Body(src, "private void DrawChannelPicker()");
         var select = picker.Substring(picker.IndexOf("if (ImGui.Selectable(SendChannels.Label(c), selected))", StringComparison.Ordinal));
-        Assert.Contains("auto.HandChoice()", Body(select, "if (ImGui.Selectable(SendChannels.Label(c), selected))"));
+        Assert.Contains("auto.HandChoice(ui.CurrentTab?.Id)", Body(select, "if (ImGui.Selectable(SendChannels.Label(c), selected))"));
         // every place that assigns the box's channel is a hand pick, a tab load, or the driver's result
         var assigns = Regex.Matches(src, @"\bchannel = [^=]").Count;
         Assert.Equal(7, assigns); // field start value, SetChannel, LoadTab x2, CycleChannel, picker, StepAutoChannel

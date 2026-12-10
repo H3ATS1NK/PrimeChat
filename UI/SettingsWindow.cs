@@ -523,8 +523,8 @@ internal sealed class SettingsWindow : Window
         Check("Channel tags", tab.ShowChannelTag, v => tab.ShowChannelTag = v, true);
 
         if (TabPresets.IsOldCombinedParty(tab))
-            Hint("This Party tab also shows alliance chat (it was made before Party and Alliance were split). "
-                + "Reset its channels below for party only, and add an Alliance or Raid tab for the rest.");
+            Hint("This Party tab also shows alliance chat. For party chat only, reset its channels below; "
+                + "an Alliance or Raid tab shows the alliance lines.");
         if (tab.PresetKey != null && tab.TellPartner == null)
         {
             if (PrimeTheme.SmallButton("Reset channels to the preset"))

@@ -46,7 +46,7 @@ internal sealed class WarmupWalkOptions
     public int MethodBudget = int.MaxValue;
 
     /// <summary>A reason to leave a method alone (not compiled, not followed), or null to walk it.</summary>
-    public Func<MethodBase, string?>? Skip;
+    public Func<MethodBase, string?>? Skip = null; // explicit: a plugin that sets no Skip (Prime Chat) gets no CS0649
 
     /// <summary>False: a dry run: lists what would be compiled (Order) and skipped (SkippedCounts), compiles nothing.</summary>
     public bool Compile = true;

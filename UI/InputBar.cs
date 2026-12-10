@@ -97,7 +97,7 @@ internal sealed class InputBar
 
     public void SetChannel(SendChannel c, string? target, bool focus)
     {
-        auto.HandChoice();
+        auto.HandChoice(ui.CurrentTab?.Id);
         channel = c;
         if (target != null) tellTarget = target;
         RememberChannel();
@@ -152,7 +152,7 @@ internal sealed class InputBar
         var idx = Array.IndexOf(AllChannels, channel);
         idx = (idx + dir + AllChannels.Length) % AllChannels.Length;
         channel = AllChannels[idx];
-        auto.HandChoice();
+        auto.HandChoice(ui.CurrentTab?.Id);
         RememberChannel();
     }
 
@@ -333,7 +333,7 @@ internal sealed class InputBar
                 if (ImGui.Selectable(SendChannels.Label(c), selected))
                 {
                     channel = c;
-                    auto.HandChoice();
+                    auto.HandChoice(ui.CurrentTab?.Id);
                     RememberChannel();
                     if (c != SendChannel.Tell || tellTarget.Length > 0) { focusRequested = true; moveCursorToEnd = true; }
                 }

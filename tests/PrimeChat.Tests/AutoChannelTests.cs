@@ -123,14 +123,16 @@ public class AutoChannelTests
     // ------------------------------------------------------------------ rule 2: a hand choice stays
 
     [Fact]
-    public void Rule2_hand_pick_while_a_change_waits_drops_it()
+    public void Rule2_hand_pick_while_a_change_waits_keeps_that_tab_only()
     {
         long now = 0;
         var a = Started(Placement.Outside, ref now);
         Hold(a, Placement.Party, ref now, text: true);
-        a.HandChoice();
-        Assert.False(a.HasPending);
-        Assert.Null(Hold(a, Placement.Party, ref now));
+        a.HandChoice("picked");
+        Assert.True(a.HasPending); // the change still comes for the other tabs
+        var r = Hold(a, Placement.Party, ref now);
+        Assert.Equal(SendChannel.Party, r?.Target);
+        Assert.Equal(new[] { "picked" }, r!.Keep);
     }
 
     [Fact]

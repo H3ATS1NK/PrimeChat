@@ -50,8 +50,10 @@ public enum Placement : byte
 /// <summary>The game facts one frame reads (game thread only), turned into a <see cref="Placement"/> by <see cref="AutoChannel.Place"/>.</summary>
 public readonly record struct GroupFacts(bool Ready, DutyKind Duty, bool InParty, bool InAlliance, bool HasFreeCompany);
 
-/// <summary>A change the input box should make now.</summary>
-public sealed record AutoChannelChange(Placement From, Placement To, SendChannel? Target, string Reason);
+/// <summary>A change the input box should make now. <paramref name="Keep"/>: tabs where the player picked a channel by
+/// hand after this change began (they keep that pick; every other tab still gets the change).</summary>
+public sealed record AutoChannelChange(Placement From, Placement To, SendChannel? Target, string Reason,
+    IReadOnlySet<string>? Keep = null);
 
 /// <summary>
 /// Decides when the input box's default channel follows the player's situation. Design rules (brief 21):
@@ -74,6 +76,7 @@ public sealed class AutoChannel
     private long candidateSince;
     private Placement lastSeen = Placement.Unknown;
     private Placement? owedFrom; // a change is owed since this situation (decided when delivered, never replayed)
+    private readonly HashSet<string> kept = new(); // tabs picked by hand while a change was forming or waiting
 
     /// <summary>The situation that counts now (Unknown until the first one held for <see cref="StableMs"/>).</summary>
     public Placement Current => baseline;
@@ -193,10 +196,18 @@ public sealed class AutoChannel
         baseline = Placement.Unknown;
         candidate = Placement.Unknown;
         owedFrom = null;
+        kept.Clear();
     }
 
-    /// <summary>The player picked a channel by hand (picker, Ctrl+Up/Down, a tell): a change still waiting is dropped.</summary>
-    public void HandChoice() => owedFrom = null;
+    /// <summary>
+    /// The player picked a channel by hand in tab <paramref name="tabId"/> (picker, Ctrl+Up/Down, a tell). When a change
+    /// is forming (the new situation is not yet held long enough) or waiting (for the box), that tab keeps the pick; the
+    /// change still reaches every other tab. With nothing forming or waiting the pick simply stays until the next change.
+    /// </summary>
+    public void HandChoice(string? tabId = null)
+    {
+        if (tabId != null && (owedFrom != null || candidate != baseline)) kept.Add(tabId);
+    }
 
     /// <summary>
     /// One frame. Returns the change to make now, or null. <paramref name="boxHasText"/>: the input box holds text
@@ -230,6 +241,8 @@ public sealed class AutoChannel
             }
         }
         if (!s.AutoChannel) owedFrom = null;
+        // nothing forming or waiting: a hand pick from before belongs to no change
+        if (owedFrom == null && candidate == baseline) kept.Clear();
     }
 
     /// <summary>Hands over an owed change when the box is free and the situation settled (the input box's draw).</summary>
@@ -240,7 +253,9 @@ public sealed class AutoChannel
         // deliver only in a settled situation: not on a loading screen, not while a new situation is still being held
         if (lastSeen == Placement.Unknown || candidate != baseline) return null;
         var due = owedFrom == baseline ? null : Make(owedFrom.Value, baseline, s); // back where it started: nothing owed
+        if (due != null && kept.Count > 0) due = due with { Keep = new HashSet<string>(kept) };
         owedFrom = null;
+        kept.Clear();
         return due;
     }
 
@@ -280,6 +295,7 @@ public sealed class AutoChannel
         foreach (var t in tabs)
         {
             if (t == null || t.TellPartner != null) continue;
+            if (change.Keep != null && change.Keep.Contains(t.Id)) continue;
             SendChannel want;
             if (change.Target is { } target && Shows(t, target))
             {
@@ -290,7 +306,10 @@ public sealed class AutoChannel
             {
                 // a restore, or back outside in a tab that cannot show the outside channel (a Raid or Party tab while
                 // the outside choice is Free Company): the channel from before the duty, never a duty channel left behind
-                if (!before.TryGetValue(t.Id, out want)) continue;
+                // with no channel from before (loaded, logged in or reconnected inside the duty) the tab's own channel,
+                // and never Alliance where there is no alliance
+                if (!before.TryGetValue(t.Id, out want)) want = t.LastSendChannel;
+                want = NoAllianceFallback(t, want, change.To);
             }
             else continue;
             if (t.LastSendChannel == want) continue;
@@ -300,6 +319,33 @@ public sealed class AutoChannel
         // back outside: every remembered channel is used up or stale (tabs that did not follow, deleted tabs too), so
         // nothing stored here can be applied in some later, unrelated situation
         if (arrivedOutside) before.Clear();
+        return changed;
+    }
+
+    /// <summary>
+    /// Outside an alliance a tab that shows party lines is never left on Alliance: it gets Party instead (the Raid and
+    /// Party tabs' own channel). A tab that shows no party lines (the Alliance tab) keeps what it has.
+    /// </summary>
+    public static SendChannel NoAllianceFallback(TabDefinition t, SendChannel want, Placement place) =>
+        want == SendChannel.Alliance && place != Placement.Alliance && Shows(t, SendChannel.Party) ? SendChannel.Party : want;
+
+    /// <summary>
+    /// The starting point (plugin load, login, a reconnect): nothing is remembered from before, so each tab is checked
+    /// against where the player is now. Only a channel that cannot be right here is changed (Alliance outside an
+    /// alliance, in a tab that shows party lines). Returns the tabs that changed.
+    /// </summary>
+    public static List<TabDefinition> SettleTabs(IEnumerable<TabDefinition> tabs, Placement place)
+    {
+        var changed = new List<TabDefinition>();
+        if (place == Placement.Unknown) return changed;
+        foreach (var t in tabs)
+        {
+            if (t == null || t.TellPartner != null) continue;
+            var want = NoAllianceFallback(t, t.LastSendChannel, place);
+            if (want == t.LastSendChannel) continue;
+            t.LastSendChannel = want;
+            changed.Add(t);
+        }
         return changed;
     }
 
@@ -330,13 +376,15 @@ public sealed class AutoChannelDriver
     private readonly AutoChannel decider = new();
     private readonly Dictionary<string, SendChannel> before = new();
     private ulong character; // the logged-in character the situation belongs to (0 = none)
+    private bool started;    // the first settled situation for this character has been seen
+    private bool startDue;   // ... and its check (SettleTabs) waits for the box
 
     public AutoChannel Decider => decider;
     /// <summary>Each tab's channel from before the current duty (for the no-Free-Company return).</summary>
     public IReadOnlyDictionary<string, SendChannel> Before => before;
 
-    /// <summary>The player picked a channel by hand.</summary>
-    public void HandChoice() => decider.HandChoice();
+    /// <summary>The player picked a channel by hand in this tab (the tab on screen).</summary>
+    public void HandChoice(string? tabId) => decider.HandChoice(tabId);
 
     /// <summary>
     /// The box counts as busy (a change waits) while it holds text, an item link, or text about to be put in, while
@@ -360,21 +408,42 @@ public sealed class AutoChannelDriver
             character = who;
             decider.Reset();
             before.Clear();
+            started = false;
+            startDue = false;
         }
         if (who == 0) return;
         decider.Observe(AutoChannel.Place(facts), nowMs, s);
+        if (!started && decider.Current != Placement.Unknown) { started = true; startDue = true; }
+        // outside with nothing waiting: no channel from before a duty can still be owed to anyone
+        if (AutoChannel.IsOutside(decider.Current) && !decider.HasPending) before.Clear();
     }
 
     /// <summary>The input box's draw: applies an owed change when the box is free. Nothing while logged out.</summary>
     public AutoChannelStep Deliver(bool boxBusy, ChatSettings s, IEnumerable<TabDefinition> tabs, TabDefinition? current)
     {
         if (character == 0) return default;
+        var changed = new List<TabDefinition>();
+        string? reason = null;
+        if (startDue && !boxBusy)
+        {
+            // the starting point: no change, only a channel that cannot be right where the player is now
+            startDue = false;
+            if (s.AutoChannel)
+            {
+                changed.AddRange(AutoChannel.SettleTabs(tabs, decider.Current));
+                if (changed.Count > 0) reason = "there is no alliance here";
+            }
+        }
         var change = decider.Deliver(boxBusy, s);
-        if (change == null) return default;
-        var changed = AutoChannel.ApplyToTabs(tabs, change, before);
+        if (change != null)
+        {
+            foreach (var t in AutoChannel.ApplyToTabs(tabs, change, before))
+                if (!changed.Contains(t)) changed.Add(t);
+            reason = change.Reason;
+        }
         if (changed.Count == 0) return default;
         if (current == null || !changed.Contains(current)) return new AutoChannelStep(true, null, null);
-        return new AutoChannelStep(true, current.LastSendChannel, AutoChannel.StatusLine(current.LastSendChannel, change.Reason));
+        return new AutoChannelStep(true, current.LastSendChannel, AutoChannel.StatusLine(current.LastSendChannel, reason ?? ""));
     }
 
     /// <summary>Observe then Deliver in one call, for one character (tests).</summary>
