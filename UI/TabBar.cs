@@ -146,7 +146,7 @@ internal sealed class TabBar
                     var focused = ImGui.IsItemFocused();
                     var rightClicked = ImGui.IsItemClicked(ImGuiMouseButton.Right);
                     // a click (or a controller press) on a tab is the player's pick; ImGui selects it by itself
-                    if (closeId != tab.Id && (ImGui.IsItemActivated() || ImGui.IsItemClicked(ImGuiMouseButton.Left))) landing.Clicked(tab.Id);
+                    if (closeId != tab.Id && ImGui.IsItemActivated()) landing.Clicked(tab.Id); // only a press ImGui acted on
                     if (selected)
                     {
                         shown = tab;

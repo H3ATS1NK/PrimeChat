@@ -226,7 +226,8 @@ public class TabLandingTests
         Assert.Contains("landing.Pick(t.Id);", TestSource.Body(bar, "private void AddPreset(string key)"));
         var draw = TestSource.Body(bar, "public void Draw()");
         Assert.Contains("var flags = landing.Pending == tab.Id ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;", draw);
-        Assert.Contains("if (closeId != tab.Id && (ImGui.IsItemActivated() || ImGui.IsItemClicked(ImGuiMouseButton.Left))) landing.Clicked(tab.Id);", draw);
+        Assert.Contains("if (closeId != tab.Id && ImGui.IsItemActivated()) landing.Clicked(tab.Id);", draw);
+        Assert.DoesNotContain("IsItemClicked(ImGuiMouseButton.Left)", draw); // a flick ImGui never acted on is no pick
         Assert.Contains("var current = landing.Frame(shown?.Id, tabs);", draw);
         Assert.Contains("var at = ChatUi.IndexOfTab(tabs, current);", draw);
         Assert.Contains("Current = at < 0 ? null : tabs[at];", draw);
@@ -266,5 +267,27 @@ public class TabLandingTests
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 10_000; i++) { l.Frame("gen", row); l.TakePick("gen"); }
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+    [Fact]
+    public void A_pick_of_a_tab_not_in_the_row_never_counts_when_that_tab_comes_back_later()
+    {
+        var (row, ann, bo) = Row();
+        var w = new Window();
+        w.Frame("gen", row);
+        w.Pick(ann.Id, row);
+        w.Draft = "line for Ann";
+        var hidden = new List<TabDefinition>();
+        TellTabs.Hide(row, hidden, bo.Id); // Bo is hidden ...
+        w.Landing.Pick(bo.Id); // ... when a pick of Bo's tab arrives
+        w.Frame(ann.Id, row); // dropped: Bo is not in the row
+        Assert.Null(w.Landing.Pending);
+        TellTabs.Show(row, hidden, bo.Id); // Bo's tab comes back at a tell, left of Ann's
+        w.Frame(ann.Id, row);
+        TellTabs.Hide(row, hidden, ann.Id); // and Ann's tab closes: the landing is Bo
+        w.Frame("party", row);
+        w.Frame(bo.Id, row);
+        Assert.Equal(bo.Id, w.Landing.Current);
+        Assert.Equal(ann.Id, w.AimTab); // the stale pick did not count
+        Assert.True(w.Keep.Kept);
     }
 }

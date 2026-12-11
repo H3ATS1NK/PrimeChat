@@ -55,7 +55,12 @@ public sealed class TabLanding
             Remember(row);
             return null;
         }
-        if (Pending != null && (Pending == imguiShown || IndexOf(row, Pending) < 0)) Pending = null;
+        if (Pending != null && IndexOf(row, Pending) < 0)
+        {
+            if (picked == Pending) picked = null; // a pick of a tab that is not in the row never counts later
+            Pending = null;
+        }
+        else if (Pending != null && Pending == imguiShown) Pending = null;
         if (Current != null && IndexOf(row, Current) < 0)
         {
             // the tab on screen left the row: land on the nearest tab to its left that is still there (else to its right)
