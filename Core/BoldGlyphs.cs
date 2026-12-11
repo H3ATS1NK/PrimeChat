@@ -30,15 +30,15 @@ public static class BoldGlyphs
     }
 
     /// <summary>
-    /// True when every character of text can be drawn with the bold font: has(c) for each character that is not white
-    /// space. A surrogate pair (an emoji) never counts as covered. has: the real font's lookup in the chat window,
+    /// True when every character of text can be drawn with the bold font: has(c) for each character that is not the
+    /// ASCII space. A surrogate pair (an emoji) never counts as covered. has: the real font's lookup in the chat window,
     /// <see cref="InRanges"/> where no font is at hand.
     /// </summary>
     public static bool Covers(ReadOnlySpan<char> text, Func<char, bool> has)
     {
         foreach (var c in text)
         {
-            if (char.IsWhiteSpace(c)) continue;
+            if (c == ' ') continue; // the layout's word break, in every font; any other space (U+3000 ...) is asked of the font
             if (char.IsSurrogate(c) || !has(c)) return false;
         }
         return true;

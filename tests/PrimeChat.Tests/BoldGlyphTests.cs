@@ -16,6 +16,9 @@ public class BoldGlyphTests
     [InlineData("ok ★", false)]
     [InlineData("hi 😀", false)]
     [InlineData("ＡＢＣ", false)]
+    [InlineData("waves\u3000hello", false)] // the ideographic space a Japanese IME types: not in the bold font
+    [InlineData("gg\u1680wp", false)]
+    [InlineData("10\u00A0000 gil", true)] // a no-break space is in the bold font
     public void TheDefaultBoldFontCoversLatinGreekCyrillicOnly(string text, bool covered) =>
         Assert.Equal(covered, BoldGlyphs.Covers(text, BoldGlyphs.InRanges));
 
@@ -23,7 +26,8 @@ public class BoldGlyphTests
     public void GameSymbolsAndSpacesNeverForceTheRegularFont()
     {
         Assert.True(BoldGlyphs.Covers("Ann Fenwick ", BoldGlyphs.InRanges)); // the cross-world mark is merged into every font
-        Assert.True(BoldGlyphs.Covers("   ", _ => false));
+        Assert.True(BoldGlyphs.Covers("   ", _ => false)); // the ASCII space: the layout's word break, in every font
+        Assert.False(BoldGlyphs.Covers("\u3000", _ => false)); // every other space is asked of the font
         Assert.False(BoldGlyphs.Covers("a", _ => false));
     }
 
