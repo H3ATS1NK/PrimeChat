@@ -35,7 +35,7 @@ internal sealed class TabBar
     private string pinPad = "";
     private float pinIconW;
     private readonly Dictionary<int, string> badgeText = new();
-    private string? pendingSelect;
+    private readonly TabLanding landing = new(); // the tab on screen and the player's picks (Core)
     private string? ctxTabId;
     private bool openCtx;
     private bool openAdd;
@@ -50,7 +50,11 @@ internal sealed class TabBar
     /// <summary>The tab shown last frame (may be null when there are no tabs).</summary>
     public TabDefinition? Current { get; private set; }
 
-    public void Select(string tabId) => pendingSelect = tabId;
+    /// <summary>The tab on screen and the player's recorded picks: only a pick re-aims a kept input line.</summary>
+    internal TabLanding Landing => landing;
+
+    /// <summary>The player asked for this tab (a menu, Open tell tab, a tell started from a menu).</summary>
+    public void Select(string tabId) => landing.Pick(tabId);
 
     public void Step(int dir)
     {
@@ -58,13 +62,13 @@ internal sealed class TabBar
         if (tabs.Count == 0) return;
         var idx = ChatUi.IndexOfTab(tabs, Current?.Id);
         idx = ((idx < 0 ? 0 : idx) + dir + tabs.Count) % tabs.Count;
-        pendingSelect = tabs[idx].Id;
+        landing.Pick(tabs[idx].Id);
     }
 
     public void SelectIndex(int index)
     {
         var tabs = ui.Host.Settings.Tabs;
-        if (index >= 0 && index < tabs.Count) pendingSelect = tabs[index].Id;
+        if (index >= 0 && index < tabs.Count) landing.Pick(tabs[index].Id);
     }
 
     /// <summary>Selects the next tab (after the current one) with unread lines. False when there is none.</summary>
@@ -76,7 +80,7 @@ internal sealed class TabBar
             ui.SetStatus("No other tab has unread lines.", StatusKind.Info);
             return false;
         }
-        pendingSelect = id;
+        landing.Pick(id);
         return true;
     }
 
@@ -89,6 +93,7 @@ internal sealed class TabBar
         if (tabs.Count == 0)
         {
             Current = null;
+            landing.Frame(null, tabs);
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(Theme.Muted, "No tabs yet. Add one:");
             PresetButtons("##empty", AddPreset, sameLineFirst: true);
@@ -120,7 +125,7 @@ internal sealed class TabBar
                     }
                     var l = Labels(tab, unread);
                     var label = layout.Short ? l.ShortLabel : l.FullLabel;
-                    var flags = pendingSelect == tab.Id ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+                    var flags = landing.Pending == tab.Id ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
                     var tellUnread = tab.TellPartner != null && unread > 0;
                     if (tellUnread) ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.Accent);
                     bool selected;
@@ -140,6 +145,8 @@ internal sealed class TabBar
                     var hovered = ImGui.IsItemHovered();
                     var focused = ImGui.IsItemFocused();
                     var rightClicked = ImGui.IsItemClicked(ImGuiMouseButton.Right);
+                    // a click (or a controller press) on a tab is the player's pick; ImGui selects it by itself
+                    if (closeId != tab.Id && (ImGui.IsItemActivated() || ImGui.IsItemClicked(ImGuiMouseButton.Left))) landing.Clicked(tab.Id);
                     if (selected)
                     {
                         shown = tab;
@@ -163,10 +170,9 @@ internal sealed class TabBar
                 ImGui.EndTabBar();
             }
         }
-        if (pendingSelect != null && shown?.Id == pendingSelect) pendingSelect = null;
-        if (pendingSelect != null && ChatUi.IndexOfTab(tabs, pendingSelect) < 0) pendingSelect = null;
-        Current = shown ?? Current;
-        if (Current != null && ChatUi.IndexOfTab(tabs, Current.Id) < 0) Current = tabs.Count > 0 ? tabs[0] : null;
+        // the tab bar, not ImGui, chooses where to land when the tab on screen leaves the row (Core.TabLanding)
+        var current = landing.Frame(shown?.Id, tabs);
+        Current = current == null ? null : tabs.Find(t => t.Id == current);
 
         if (closeId != null) ui.CloseTellTab(closeId);
         DrawContextMenu();
@@ -269,7 +275,7 @@ internal sealed class TabBar
         var gap = style.ItemInnerSpacing.X;
         var avail = ImGui.GetContentRegionAvail().X - TrailingWidth(settings, gap) - style.FramePadding.X;
         var menuW = ImGui.CalcTextSize(MoreLabelWidest).X + style.FramePadding.X * 2 + 1f;
-        var active = ChatUi.IndexOfTab(tabs, pendingSelect ?? Current?.Id);
+        var active = ChatUi.IndexOfTab(tabs, landing.Pending ?? Current?.Id);
         if (active < 0) active = ChatUi.IndexOfTab(tabs, Current?.Id); // a pending tab removed this frame
         if (active < 0) active = 0;
         return TabStrip.Layout(fullW, shortW, gap, avail, menuW, active);
@@ -336,7 +342,7 @@ internal sealed class TabBar
                 bool picked;
                 try { picked = ImGui.Selectable(text); }
                 finally { if (unread > 0) ImGui.PopStyleColor(); }
-                if (picked) { pendingSelect = t.Id; ImGui.CloseCurrentPopup(); }
+                if (picked) { landing.Pick(t.Id); ImGui.CloseCurrentPopup(); }
             }
         }
         finally
@@ -566,7 +572,7 @@ internal sealed class TabBar
                 var t = new TabDefinition { Name = "New tab" };
                 ui.Host.Settings.Tabs.Add(t);
                 ui.Changed(true);
-                pendingSelect = t.Id;
+                landing.Pick(t.Id);
                 ui.OpenSettingsAtTab(t.Id);
             }
             ImGui.Separator();
@@ -592,7 +598,7 @@ internal sealed class TabBar
         var t = TabPresets.Create(key);
         ui.Host.Settings.Tabs.Add(t);
         ui.Changed(true);
-        pendingSelect = t.Id;
+        landing.Pick(t.Id);
     }
 
     private void Move(int idx, int dir)
@@ -614,16 +620,12 @@ internal sealed class TabBar
         ui.Changed(true);
     }
 
-    /// <summary>A tab left the row (removed, or a tell tab hidden): forget its label and show its left neighbour if it
-    /// was on screen.</summary>
+    /// <summary>A tab left the row (removed, or a tell tab hidden): forget its label. If it was on screen, the next frame
+    /// lands on its nearest neighbour to the left (Core.TabLanding, from the row as it was drawn; idx is not needed).</summary>
     public void Removed(string id, int idx)
     {
-        var tabs = ui.Host.Settings.Tabs;
+        _ = idx;
         labels.Remove(id);
-        if (Current?.Id == id)
-        {
-            Current = null;
-            if (tabs.Count > 0) pendingSelect = tabs[Math.Clamp(idx - 1, 0, tabs.Count - 1)].Id;
-        }
+        if (Current?.Id == id) Current = null;
     }
 }

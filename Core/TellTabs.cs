@@ -236,22 +236,17 @@ public static class TellTabs
 }
 
 /// <summary>
-/// Where a typed line goes when the tab on screen changes. The player's own pick of a tab (a click, L1 / R1, Alt+1..9,
-/// a menu) moves the input box to that tab's channel and person. When the tab on screen left the row instead (its ×,
-/// its menu's Close, Ctrl+W, R2, "Close all tell tabs", hidden at logout) and the box holds a typed line, the line keeps
-/// its channel and person, so it can never go to another person or to Say.
+/// Where a typed line goes when the tab on screen changes. Only the player's own pick of a tab (a click, L1 / R1,
+/// Alt+1..9, Ctrl+Tab, the "»" menu, a menu's Open or Select), as recorded where it happens (Core.TabLanding,
+/// TakePick), moves a box that holds a typed line to that tab's channel and person. Every other change (the tab on
+/// screen closed, hidden at logout, Close all, removed, and each step ImGui takes to land after that) keeps the line's
+/// channel and person, so it can never go to another person or to Say or Party. An empty box always follows the tab.
 /// </summary>
 public static class InputAim
 {
-    /// <summary>True when the input box takes the new tab's channel and person. previousTabId: the tab on screen before;
-    /// tabsNow: the row now; draft: the text in the box.</summary>
-    public static bool FollowsTab(string? previousTabId, IReadOnlyList<TabDefinition?>? tabsNow, string? draft)
-    {
-        if (string.IsNullOrWhiteSpace(draft) || previousTabId == null || tabsNow == null) return true;
-        foreach (var t in tabsNow)
-            if (t != null && t.Id == previousTabId && TellTabs.IsShown(t)) return true; // still there: the player picked
-        return false;
-    }
+    /// <summary>True when the input box takes the new tab's channel and person: the player picked the tab, or the box is
+    /// empty. picked: TabLanding.TakePick for the new tab (or true for a window's first tab).</summary>
+    public static bool FollowsTab(bool picked, string? draft) => picked || string.IsNullOrWhiteSpace(draft);
 
     /// <summary>The one aim rule for every automatic change of the box's channel or person (the tab on screen changed, its
     /// partner learned a world): allowed unless a typed line is kept on its own aim (aimKept, set when FollowsTab said

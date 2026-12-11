@@ -44,8 +44,19 @@ public class InputAimTests
         var hidden = new List<TabDefinition>();
         if (how.StartsWith("Close all", StringComparison.Ordinal) || how.StartsWith("hidden", StringComparison.Ordinal)) TellTabs.EndSession(shown, hidden);
         else TellTabs.Hide(shown, hidden, bo.Id); // every close control calls ChatUi.CloseTellTab -> TellTabs.Hide
-        Assert.False(InputAim.FollowsTab(bo.Id, shown, "private reply for Bo"), how);
-        Assert.True(InputAim.FollowsTab(bo.Id, shown, ""), how); // an empty box follows the tab on screen
+        // the window as it runs: Bo's tab on screen with a line typed, then the leave, then ImGui's two-step landing
+        var w = new TabLandingTests.Window();
+        var before = new List<TabDefinition> { Tab("gen", ChatChannel.Say), ann, bo };
+        w.Frame("gen", before);
+        w.Pick(bo.Id, before);
+        w.Draft = "private reply for Bo";
+        w.Frame("gen", shown); // ImGui's most recent tab for a frame
+        w.Frame(w.Landing.Pending ?? w.Landing.Current, shown); // then the tab the bar asked for
+        w.Frame(w.Landing.Current, shown);
+        Assert.Equal(bo.Id, w.AimTab);
+        Assert.True(w.Keep.Kept, how);
+        Assert.False(InputAim.FollowsTab(false, "private reply for Bo"), how);
+        Assert.True(InputAim.FollowsTab(false, ""), how); // an empty box follows the tab on screen
     }
 
     [Fact]
@@ -53,15 +64,20 @@ public class InputAimTests
     {
         var bo = TabPresets.TellTab("Bo Ray@Northwind");
         var shown = new List<TabDefinition> { Tab("gen", ChatChannel.Say), bo };
-        Assert.True(InputAim.FollowsTab(bo.Id, shown, "hello")); // Bo's tab is still there: the player picked General
-        Assert.True(InputAim.FollowsTab(null, shown, "hello"));
+        Assert.True(InputAim.FollowsTab(true, "hello")); // a recorded pick
+        var w = new TabLandingTests.Window();
+        w.Frame(bo.Id, shown);
+        w.Draft = "hello";
+        w.Pick("gen", shown);
+        Assert.Equal("gen", w.AimTab);
+        Assert.False(w.Keep.Kept);
     }
 
     [Fact]
     public void The_chat_window_and_input_box_apply_the_rule()
     {
         var window = TestSource.Read("UI", "ChatWindow.cs");
-        var follow = window.IndexOf("var follow = InputAim.FollowsTab(shownTabId, settings.Tabs, ui.Input.Draft);", StringComparison.Ordinal);
+        var follow = window.IndexOf("var follow = InputAim.FollowsTab(picked, ui.Input.Draft);", StringComparison.Ordinal);
         Assert.True(follow > 0);
         Assert.True(follow < window.IndexOf("shownTabId = tab.Id;", follow, StringComparison.Ordinal)); // asked before the new tab is noted
         Assert.Contains("ui.Input.LoadTab(tab, follow);", window);
@@ -87,7 +103,7 @@ public class InputAimTests
         // Ann's tab left the row while a line to Ann was typed; Bo's tab is on screen and learns Bo's world before the
         // send. The box must keep Ann: RefreshPartner asks the aim rule before it touches the person.
         var keep = new AimKeep();
-        Assert.False(keep.TabChanged(InputAim.FollowsTab("ann", new List<TabDefinition> { Tab("bo", ChatChannel.TellIncoming) }, "line for Ann")));
+        Assert.False(keep.TabChanged(InputAim.FollowsTab(false, "line for Ann")));
         Assert.True(keep.Kept);
         Assert.False(keep.MayFollow("line for Ann"));
         Assert.False(keep.ReleaseIfEmpty("line for Ann"));
@@ -120,7 +136,7 @@ public class InputAimTests
         var hidden = new List<TabDefinition>();
         TellTabs.Hide(shown, hidden, bo.Id);
         var keep = new AimKeep();
-        Assert.False(keep.TabChanged(InputAim.FollowsTab(bo.Id, shown, "line for Bo")));
+        Assert.False(keep.TabChanged(InputAim.FollowsTab(false, "line for Bo")));
         // clear: the box is empty, so the keep ends once and the box takes General's channel
         Assert.True(keep.ReleaseIfEmpty(""));
         Assert.False(keep.Kept);
