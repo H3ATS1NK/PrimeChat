@@ -100,4 +100,27 @@ public class InputAimTests
         Assert.Contains("AutoChannelDriver.BoxBusy(text.Length,", TestSource.Body(input, "private void StepAutoChannel()"));
         Assert.True(AutoChannelDriver.BoxBusy(5, 0, false, false, false));
     }
+    [Fact]
+    public void Clearing_a_kept_line_by_hand_ends_the_keep_so_the_next_line_goes_to_the_tab_on_screen()
+    {
+        // keep: Bo's tab left the row while a line to Bo was typed
+        var bo = TabPresets.TellTab("Bo Ray@Northwind");
+        var shown = new List<TabDefinition> { Tab("gen", ChatChannel.Say), bo };
+        var hidden = new List<TabDefinition>();
+        TellTabs.Hide(shown, hidden, bo.Id);
+        var kept = !InputAim.FollowsTab(bo.Id, shown, "line for Bo");
+        Assert.True(kept);
+        Assert.False(InputAim.MayFollow(kept, "line for Bo"));
+        // clear: the box is empty, so the keep ends and the box follows General again
+        Assert.True(InputAim.MayFollow(kept, ""));
+        // in the box: RefreshPartner runs every frame for the tab on screen and releases the keep on an empty box
+        var input = TestSource.Read("UI", "InputBar.cs");
+        var refresh = TestSource.Body(input, "public void RefreshPartner(TabDefinition tab)");
+        var release = refresh.IndexOf("aimKept = false;", StringComparison.Ordinal);
+        Assert.True(release > refresh.IndexOf("if (!InputAim.MayFollow(aimKept, text)) return;", StringComparison.Ordinal));
+        Assert.True(release < refresh.IndexOf("LoadTab(tab);", StringComparison.Ordinal));
+        Assert.Contains("else ui.Input.RefreshPartner(tab);", TestSource.Read("UI", "ChatWindow.cs"));
+        // a new line typed now is not kept: it goes where General sends
+        Assert.True(InputAim.MayFollow(false, "new line"));
+    }
 }
