@@ -116,6 +116,96 @@ public class DesktopTellTabsTests
         Assert.Equal("Ctrl+W closes a tell tab when the input box is empty.", DesktopTabs.DraftKeepsTab);
     }
 
+    // ------------------------------------------------------------------ where a typed line goes
+
+    /// <summary>The window's order: the tabs are read, then the input box is aimed (RefreshTabs, then ApplyTabChannel).</summary>
+    private static DesktopAim ReadThenAim(DesktopTabPicker p, IReadOnlyList<TabDefinition> tabs, long now, bool busy, string? typed)
+    {
+        p.Read(tabs, now, busy);
+        return p.Aim(DesktopTabs.HasDraft(typed));
+    }
+
+    [Fact]
+    public void A_line_typed_before_the_x_closes_its_tab_keeps_its_channel_and_person()
+    {
+        // Ann on screen, a line to Ann typed, the × clicked: the window shows Bo, and the line still goes to Ann
+        var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
+        var p = Picker("ann", tabs);
+        Assert.Equal(DesktopAim.ToTab, p.Aim(false));   // the window's start: the box follows the tab on screen
+        Assert.Equal(DesktopAim.None, p.Aim(true));     // nothing changed since
+        var q = new DesktopTabActions();
+        p.Ask(p.CloseClick(1000, 500), q.TryQueue);     // the ×
+        q.Drain(_ => { });
+        Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "ann"), 1010, q.Busy, "see you at the gate"));
+        Assert.Equal("bo", p.ShownId);
+        Assert.Equal(DesktopAim.None, p.Aim(true));     // kept: the next read does not flip it
+        Assert.Equal(DesktopAim.None, ReadThenAim(p, Without(tabs, "ann"), 4000, false, "see you at the gate"));
+
+        // the line went out: the box follows the tab on screen again, as the chat window does after a kept line
+        p.LineSent();
+        Assert.Equal(DesktopAim.ToTab, p.Aim(false));
+        p.LineSent();                                   // a line sent from a box that was not kept changes nothing
+        Assert.Equal(DesktopAim.None, p.Aim(false));
+    }
+
+    [Fact]
+    public void A_line_typed_before_the_menus_close_keeps_its_channel_and_person()
+    {
+        // the menu's "Close tell tab" is the same click as the × (both call CloseByClick); here Bo closes, the first tab
+        var tabs = new[] { Tell("bo", "Bo Ray@Southmere"), Normal("gen"), Tell("ann", "Ann Lee@Northwind") };
+        var p = Picker("bo", tabs);
+        p.Aim(false);
+        Assert.True(p.MenuOpens(out _));
+        var q = new DesktopTabActions();
+        var plan = p.CloseClick(5000, 500);
+        Assert.Equal(new DesktopTabAction(DesktopTabActionKind.Close, "bo"), plan.Action);
+        p.Ask(plan, q.TryQueue);
+        q.Drain(_ => { });
+        Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "bo"), 5010, q.Busy, "one more thing"));
+        Assert.Equal("gen", p.ShownId);                 // General would aim the box at Say
+
+        // with nothing typed the box follows the tab the close landed on
+        var p2 = Picker("bo", tabs);
+        p2.Aim(false);
+        var q2 = new DesktopTabActions();
+        p2.Ask(p2.CloseClick(5000, 500), q2.TryQueue);
+        q2.Drain(_ => { });
+        Assert.Equal(DesktopAim.ToTab, ReadThenAim(p2, Without(tabs, "bo"), 5010, q2.Busy, "   "));
+    }
+
+    [Fact]
+    public void A_tab_gone_elsewhere_keeps_a_typed_line_where_it_was_typed()
+    {
+        // closed in the chat window, by R2, or put away at logout: the next read shows the first tab (General, Say)
+        var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
+        var p = Picker("ann", tabs);
+        p.Aim(false);
+        Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "ann"), 2500, false, "see you at the gate"));
+        Assert.Equal("gen", p.ShownId);
+
+        var p2 = Picker("ann", tabs);                   // nothing typed: the box follows General
+        p2.Aim(false);
+        Assert.Equal(DesktopAim.ToTab, ReadThenAim(p2, Without(tabs, "ann"), 2500, false, null));
+    }
+
+    [Fact]
+    public void The_players_own_pick_of_a_tab_aims_the_box_even_over_a_typed_line()
+    {
+        var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
+        var p = Picker("ann", tabs);
+        Assert.Equal(DesktopAim.ToTab, p.Aim(true));    // the first aim, whatever is typed
+        Assert.True(p.Select(1));                       // the picker, Ctrl+Tab or Alt+2
+        Assert.Equal(DesktopAim.ToTab, p.Aim(true));
+
+        // after a kept aim, picking a tab aims the box again
+        Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "bo"), 2500, false, "typed"));
+        Assert.False(p.Select(0));                      // General is already on screen: no change, nothing to aim
+        Assert.Equal(DesktopAim.None, p.Aim(true));
+        Assert.True(p.Select(1));                       // Ann
+        Assert.Equal(DesktopAim.ToTab, p.Aim(true));
+        Assert.Equal(DesktopAim.None, ReadThenAim(p, Without(tabs, "bo"), 5000, false, "typed")); // a poll changes nothing
+    }
+
     [Fact]
     public void A_closed_tab_gives_way_to_its_left_neighbour_as_in_the_chat_window_never_to_another_tell_tab_in_front()
     {

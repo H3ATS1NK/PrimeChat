@@ -336,7 +336,6 @@ internal sealed class DesktopForm : Form
     private readonly HashSet<long> noExpandedFolds = new();
     private readonly InputHistory history = new(100);
     private bool recallingHistory;
-    private string? channelSetFor; // the tab the send channel was last set from (a manual pick stays until the next tab switch)
     private long seenVersion = long.MinValue;
     private int seenSnapshotRev = -1;
     private long feedShownAt; // when the feed was last rebuilt (a rebuild redraws up to 400 lines)
@@ -442,6 +441,7 @@ internal sealed class DesktopForm : Form
             ApplyTabChannel();
             UpdateTabControls();
         });
+        tabMenu.Closed += (_, _) => picker.CloseKeyUp(); // W may come up while the menu has the keys
         tabMenu.Opening += (_, e) => Guard(() =>
         {
             if (!picker.MenuOpens(out var pinned)) { e.Cancel = true; return; } // other tabs: no menu
@@ -595,12 +595,13 @@ internal sealed class DesktopForm : Form
     }
 
     /// <summary>On a tab switch (and at open): the send channel follows the tab (FC tab -> Free Company, a tell tab -> a tell
-    /// to that person), so a line typed while reading a tab goes where that tab talks. A manual pick stays until the next switch.</summary>
+    /// to that person), so a line typed while reading a tab goes where that tab talks. A manual pick stays until the next
+    /// switch. A switch the player did not pick (a close, a tab gone elsewhere) leaves a typed line's channel and person
+    /// as they are (the picker decides).</summary>
     private void ApplyTabChannel()
     {
-        var t = picker.Shown;
-        if (t == null || t.Id == channelSetFor) return;
-        channelSetFor = t.Id;
+        if (picker.Aim(DesktopTabs.HasDraft(input.Text)) != DesktopAim.ToTab) return; // Keep: the typed line goes where it was typed, as in the chat window
+        var t = picker.Shown!;
         var pick = DesktopChannels.ForTab(t.Channels, t.TellPartner);
         if (pick == null) return;
         var idx = -1;
@@ -710,7 +711,12 @@ internal sealed class DesktopForm : Form
             if (ok)
             {
                 history.Add(waitingText.Trim());
-                if (input.Text == waitingText) input.Clear(); // the line went out: clear it (unless you typed on)
+                if (input.Text == waitingText) // the line went out: clear it (unless you typed on)
+                {
+                    input.Clear();
+                    picker.LineSent();
+                    ApplyTabChannel(); // a box kept for that line follows the tab on screen again
+                }
                 SetStatus("Sent.");
             }
             else SetStatus(message.Length > 0 ? message : "Not sent.");

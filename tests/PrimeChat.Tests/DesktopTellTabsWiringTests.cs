@@ -97,6 +97,29 @@ public class DesktopTellTabsWiringTests
     }
 
     [Fact]
+    public void A_typed_line_keeps_its_channel_and_person_unless_the_player_picks_a_tab()
+    {
+        var form = Form();
+        // the picker decides before the box is touched; the window keeps no "set for" tab of its own beside the picker's
+        var apply = Between(form, "private void ApplyTabChannel()", "private void UpdateCounter()");
+        Assert.Contains("if (picker.Aim(DesktopTabs.HasDraft(input.Text)) != DesktopAim.ToTab) return;", apply);
+        Assert.True(apply.IndexOf("picker.Aim(", StringComparison.Ordinal) < apply.IndexOf("channelBox.SelectedIndex", StringComparison.Ordinal));
+        Assert.DoesNotContain("channelSetFor", form);
+        // every change of the tab on screen goes through it: the picker's selection and every read of the tabs
+        Assert.Contains("ApplyTabChannel();", Between(form, "tabBox.SelectedIndexChanged += ", "tabMenu.Opening += "));
+        Assert.Contains("ApplyTabChannel();", Between(form, "private void RefreshTabs(", "private void ShowFeed("));
+        // once a kept line went out, the box follows the tab on screen again (as the chat window)
+        var sent = Between(form, "if (input.Text == waitingText)", "SetStatus(\"Sent.\");");
+        Assert.Contains("input.Clear();", sent);
+        Assert.Contains("picker.LineSent();", sent);
+        Assert.Contains("ApplyTabChannel();", sent);
+        // W released while the tab menu had the keys arms Ctrl+W again
+        Assert.Contains("tabMenu.Closed += (_, _) => picker.CloseKeyUp();", form);
+        // the README says Ctrl+W needs an empty input box
+        Assert.Contains("`Ctrl+W` while the input box is empty", Src("README.md"));
+    }
+
+    [Fact]
     public void Both_windows_use_the_same_words_for_pin_and_close()
     {
         var tellTabs = Src("Core/TellTabs.cs");

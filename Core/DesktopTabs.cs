@@ -18,6 +18,10 @@ public readonly record struct DesktopTabPlan(DesktopTabAction? Action, string St
     public static readonly DesktopTabPlan None = new(null, "", null);
 }
 
+/// <summary>What the input box does when the tab on screen changed: nothing (no change), aim at the new tab's channel or
+/// person, or keep its channel and person because a typed line was there and the player did not pick the tab.</summary>
+public enum DesktopAim { None, ToTab, Keep }
+
 /// <summary>
 /// From the desktop window's thread to the framework thread: the window queues what the player clicked or pressed, the
 /// framework thread hands each action to ChatUi in order. Nothing here changes a tab. Thread-safe.
@@ -141,6 +145,10 @@ public sealed class DesktopTabPicker
     private long lastClickCloseAt;
     private bool everRead;
     private long readAt;
+    private string? aimedFor;    // the tab the input box's channel and person were last set from
+    private bool shownPicked = true; // the tab on screen is the player's pick (or the window's start), not a close's
+    private bool everShown;
+    private bool kept;           // the last aim kept the box for a typed line (it follows the tab again once that line is sent)
 
     public DesktopTabPicker(string? shownId) => ShownId = shownId;
 
@@ -181,7 +189,12 @@ public sealed class DesktopTabPicker
             }
         }
         if (ShownIndex < 0)
+        {
+            var gone = ShownId != null && everShown; // a close, or the tab went away elsewhere: not the player's pick
             ShownId = landOn != null && tabs.Exists(t => t.Id == landOn) ? landOn : tabs.Count > 0 ? tabs[0].Id : null;
+            if (gone) shownPicked = false;
+        }
+        everShown |= ShownId != null;
         if (!actionsBusy) landOn = null; // every close asked for is done: the next close sets its own
         return !same;
     }
@@ -196,7 +209,32 @@ public sealed class DesktopTabPicker
     {
         if (index < 0 || index >= tabs.Count || tabs[index].Id == ShownId) return false;
         ShownId = tabs[index].Id;
+        shownPicked = true;
         return true;
+    }
+
+    /// <summary>
+    /// After the tab on screen changed (and once at the start): aim the input box at the tab (its channel, or the tell
+    /// tab's person) when the player picked the tab or nothing is typed; KEEP the box's channel and person when the tab
+    /// changed by a close or went away elsewhere while a line was typed, so the line goes where it was typed. A kept aim
+    /// stays until the player picks a tab or the line is sent (<see cref="LineSent"/>). <see cref="DesktopAim.None"/> when the box was already set for this tab.
+    /// </summary>
+    public DesktopAim Aim(bool draftTyped)
+    {
+        var t = Shown;
+        if (t == null || t.Id == aimedFor) return DesktopAim.None;
+        var keep = !shownPicked && aimedFor != null && draftTyped;
+        aimedFor = t.Id;
+        kept = keep;
+        return keep ? DesktopAim.Keep : DesktopAim.ToTab;
+    }
+
+    /// <summary>The typed line went out and the box is empty. A box kept for that line follows the tab on screen again at
+    /// the next <see cref="Aim"/>, as the chat window does after sending a kept line.</summary>
+    public void LineSent()
+    {
+        if (kept) aimedFor = null;
+        kept = false;
     }
 
     /// <summary>Ctrl+W went down. While it is held the key repeats; only the first press closes (as the chat window,
