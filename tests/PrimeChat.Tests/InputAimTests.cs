@@ -86,9 +86,16 @@ public class InputAimTests
     {
         // Ann's tab left the row while a line to Ann was typed; Bo's tab is on screen and learns Bo's world before the
         // send. The box must keep Ann: RefreshPartner asks the aim rule before it touches the person.
+        var keep = new AimKeep();
+        Assert.False(keep.TabChanged(InputAim.FollowsTab("ann", new List<TabDefinition> { Tab("bo", ChatChannel.TellIncoming) }, "line for Ann")));
+        Assert.True(keep.Kept);
+        Assert.False(keep.MayFollow("line for Ann"));
+        Assert.False(keep.ReleaseIfEmpty("line for Ann"));
+        Assert.True(keep.Kept);
+
         var input = TestSource.Read("UI", "InputBar.cs");
         var refresh = TestSource.Body(input, "public void RefreshPartner(TabDefinition tab)");
-        var rule = refresh.IndexOf("if (!InputAim.MayFollow(aimKept, text)) return;", StringComparison.Ordinal);
+        var rule = refresh.IndexOf("if (!keep.ReleaseIfEmpty(text)) return;", StringComparison.Ordinal);
         Assert.True(rule > 0);
         Assert.True(rule < refresh.IndexOf("tellTarget =", StringComparison.Ordinal));
         Assert.True(rule < refresh.IndexOf("LoadTab(tab)", StringComparison.Ordinal));
@@ -96,10 +103,11 @@ public class InputAimTests
         // every other automatic change: a tab change goes through LoadTab's follow flag; the automatic channel only
         // while the box is empty (BoxBusy counts the typed text)
         var load = TestSource.Body(input, "public void LoadTab(TabDefinition tab, bool follow = true)");
-        Assert.True(load.IndexOf("if (!follow) return;", StringComparison.Ordinal) < load.IndexOf("tellTarget =", StringComparison.Ordinal));
+        Assert.True(load.IndexOf("if (!keep.TabChanged(follow)) return;", StringComparison.Ordinal) < load.IndexOf("tellTarget =", StringComparison.Ordinal));
         Assert.Contains("AutoChannelDriver.BoxBusy(text.Length,", TestSource.Body(input, "private void StepAutoChannel()"));
         Assert.True(AutoChannelDriver.BoxBusy(5, 0, false, false, false));
     }
+
     [Fact]
     public void Clearing_a_kept_line_by_hand_ends_the_keep_so_the_next_line_goes_to_the_tab_on_screen()
     {
@@ -108,19 +116,58 @@ public class InputAimTests
         var shown = new List<TabDefinition> { Tab("gen", ChatChannel.Say), bo };
         var hidden = new List<TabDefinition>();
         TellTabs.Hide(shown, hidden, bo.Id);
-        var kept = !InputAim.FollowsTab(bo.Id, shown, "line for Bo");
-        Assert.True(kept);
-        Assert.False(InputAim.MayFollow(kept, "line for Bo"));
-        // clear: the box is empty, so the keep ends and the box follows General again
-        Assert.True(InputAim.MayFollow(kept, ""));
-        // in the box: RefreshPartner runs every frame for the tab on screen and releases the keep on an empty box
+        var keep = new AimKeep();
+        Assert.False(keep.TabChanged(InputAim.FollowsTab(bo.Id, shown, "line for Bo")));
+        // clear: the box is empty, so the keep ends once and the box takes General's channel
+        Assert.True(keep.ReleaseIfEmpty(""));
+        Assert.False(keep.Kept);
+        Assert.False(keep.ReleaseIfEmpty(""));
+        // a new line typed now is not kept: it goes where General sends, and a send re-aims nothing
+        Assert.True(keep.MayFollow("new line"));
+        Assert.False(keep.Sent());
+
+        // in the box: RefreshPartner runs every frame for the tab on screen and re-aims to it when the keep ends
         var input = TestSource.Read("UI", "InputBar.cs");
         var refresh = TestSource.Body(input, "public void RefreshPartner(TabDefinition tab)");
-        var release = refresh.IndexOf("aimKept = false;", StringComparison.Ordinal);
-        Assert.True(release > refresh.IndexOf("if (!InputAim.MayFollow(aimKept, text)) return;", StringComparison.Ordinal));
-        Assert.True(release < refresh.IndexOf("LoadTab(tab);", StringComparison.Ordinal));
+        Assert.True(refresh.IndexOf("if (!keep.ReleaseIfEmpty(text)) return;", StringComparison.Ordinal)
+            < refresh.IndexOf("LoadTab(tab);", StringComparison.Ordinal));
         Assert.Contains("else ui.Input.RefreshPartner(tab);", TestSource.Read("UI", "ChatWindow.cs"));
-        // a new line typed now is not kept: it goes where General sends
-        Assert.True(InputAim.MayFollow(false, "new line"));
+    }
+
+    [Fact]
+    public void A_channel_picked_by_hand_ends_the_keep_without_re_aiming()
+    {
+        // keep: a line to Bo is kept after Bo's tab hid; the player then picks Party by hand
+        var keep = new AimKeep();
+        Assert.False(keep.TabChanged(false));
+        keep.HandPick();
+        Assert.False(keep.Kept);
+        // clearing the line afterwards leaves the pick: nothing re-aims to the tab on screen
+        Assert.False(keep.ReleaseIfEmpty(""));
+        Assert.False(keep.Sent());
+        Assert.True(keep.MayFollow("next line")); // no longer kept: the box is the player's again
+
+        // in the box: every hand pick calls keep.HandPick, never through LoadTab
+        var input = TestSource.Read("UI", "InputBar.cs");
+                Assert.Contains("keep.HandPick();", TestSource.Body(input, "public void SetChannel(SendChannel c, string? target, bool focus)")); // menus, StartTell
+        Assert.Contains("keep.HandPick();", TestSource.Body(input, "public void CycleChannel(int dir)")); // Ctrl+Up / Ctrl+Down
+        var picker = TestSource.Body(input, "private void DrawChannelPicker()");
+        Assert.True(picker.IndexOf("channel = c;", StringComparison.Ordinal) < picker.IndexOf("keep.HandPick();", StringComparison.Ordinal));
+        var person = TestSource.Body(input, "private void DrawTellTarget()");
+        Assert.Contains("if (ImGui.IsItemEdited()) keep.HandPick();", person); // typing a person
+        Assert.True(person.IndexOf("tellTarget = partner;", StringComparison.Ordinal) < person.IndexOf("keep.HandPick(); // the player's pick", StringComparison.Ordinal));
+        // the keep is only ever changed through AimKeep
+        Assert.DoesNotContain("aimKept", input);
+    }
+
+    [Fact]
+    public void A_sent_kept_line_hands_the_box_back_to_the_tab_on_screen()
+    {
+        var keep = new AimKeep();
+        keep.TabChanged(false);
+        Assert.True(keep.Sent());
+        Assert.False(keep.Kept);
+        var send = TestSource.Body(TestSource.Read("UI", "InputBar.cs"), "private void TrySend()");
+        Assert.True(send.IndexOf("if (keep.Sent())", StringComparison.Ordinal) < send.IndexOf("if (shown != null) LoadTab(shown);", StringComparison.Ordinal));
     }
 }
