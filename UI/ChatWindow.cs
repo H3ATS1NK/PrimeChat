@@ -820,7 +820,7 @@ internal sealed class ChatWindow : Window
         if (n == seenTellRefusals) return;
         seenTellRefusals = n;
         ui.SetStatus("Tell tab limit reached (" + s.MaxTellTabs.ToString(CultureInfo.InvariantCulture)
-                     + "): new tells show in the Tells tab. Close tell tabs (+ menu) or raise the limit in the settings.", StatusKind.Info);
+                     + "): new tells show in the Tell tab. Close tell tabs (+ menu) or raise the limit in the settings.", StatusKind.Info);
     }
 
     // ------------------------------------------------------------------ keyboard (first-class)

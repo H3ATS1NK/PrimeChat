@@ -690,7 +690,7 @@ internal sealed class SettingsWindow : Window
     {
         var s = S;
         Hint("Show: like any line. Fold: a run of these becomes one line \"12 loot messages\" (click to open). Hide: not shown (still saved in history).");
-        Hint("Tabs with \"Fold / hide spam\" off (like System / Loot) always show everything.");
+        Hint("Tabs with \"Fold / hide spam\" off (like Sys) always show everything.");
         if (ImGui.BeginTable("##pc_spam", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
         {
             try
@@ -900,7 +900,7 @@ internal sealed class SettingsWindow : Window
             ("Ctrl+R", "Reply to the last tell (fills in the input; you still press Enter)"),
             ("Alt+U", "Next tab with unread lines"),
             ("Ctrl+U", "Back to the \"New\" marker"),
-            ("Ctrl+W", "Close the tell tab on screen (it comes back with its lines at the next tell)"),
+            ("Ctrl+W", "Close the tell tab on screen when the input box is empty (it comes back as you left it at the next tell)"),
             ("/", "Start typing a command"),
             ("Menu key or Shift+F10", "Menu of the focused message or link"),
             ("Mouse", "Wheel scrolls, hover shows details, click opens, right-click shows a menu"),
@@ -918,7 +918,7 @@ internal sealed class SettingsWindow : Window
             ("Y / Triangle", "Edit the focused text field"),
             ("L1 / R1", "Previous / next tab"),
             ("L2", "Next tab with unread lines"),
-            ("R2", "Close the tell tab on screen (it comes back with its lines at the next tell)"),
+            ("R2", "Close the tell tab on screen when the input box is empty (it comes back as you left it at the next tell)"),
             ("Right stick", "Scroll"),
             ("R3", "Jump to the newest message"),
             ("Select", "Menu of the focused message or link"),

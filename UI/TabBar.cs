@@ -426,7 +426,7 @@ internal sealed class TabBar
         var s = tab.TellPartner != null ? "Tells with " + tab.TellPartner : tab.Name;
         if (unread > 0) s += "\n" + unread.ToString(CultureInfo.InvariantCulture) + " unread";
         if (tab.TellPartner != null)
-            s += tab.Pinned ? "\nPinned: stays after you log out." : "\nPut away when you log out; back with its lines at the next tell.";
+            s += tab.Pinned ? "\nPinned: stays open after you log out." : "\nHides when you log out; back as you left it at the next tell.";
         s += "\nRight-click (or Select on the pad): move, rename, options";
         if (tab.TellPartner != null) s += "\nClose: ×, Ctrl+W, or R2 in controller mode";
         return s;
@@ -522,7 +522,7 @@ internal sealed class TabBar
             if (tab.TellPartner != null)
             {
                 var pinned = tab.Pinned;
-                if (ImGui.MenuItem("Pin (stays after you log out)", "", ref pinned)) ui.SetPinned(tab.Id, pinned);
+                if (ImGui.MenuItem("Pin (stays open after you log out)", "", ref pinned)) ui.SetPinned(tab.Id, pinned);
                 PartnerColour(tab.TellPartner);
                 if (ImGui.MenuItem("Close tell tab", "Ctrl+W")) { ui.CloseTellTab(tab.Id); ImGui.CloseCurrentPopup(); }
             }

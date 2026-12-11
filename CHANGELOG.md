@@ -2,11 +2,12 @@
 
 ## Next (0.2.1)
 
-- **Tell tabs tidy themselves.** Close a tell tab with its ×, Ctrl+W, or R2 in controller mode. At logout the tell
-  tabs are put away. The next tell with that person, sent or received, brings the tab back with its earlier lines.
-  Pin a tab (right-click it) to keep it.
+- **Tell tabs tidy themselves.** Close a tell tab with its ×, Ctrl+W, or R2 in controller mode (the keys work while
+  the input box is empty). A closed tab hides, and at logout every unpinned tell tab hides. The next tell with that
+  person, sent or received, shows the tab again as you left it, in its place and with its earlier lines. Pin a tab
+  (right-click it) to keep it open. A line you are typing keeps its channel and person when the tab on screen closes.
 - **Plain tab names, each as wide as its name.** The default tabs are General, Party, FC, LS, Tell and Sys. Tabs you
-  renamed keep your names. The unread count sits on the tab's corner, so tabs never move when lines arrive.
+  renamed keep your names. The unread count sits above the tab's corner, so a tab keeps its width when lines arrive.
 - **Discord's text marks.** `*bold*` and `**bold**`, `_italic_`, `__underline__` and `~~strikethrough~~` show as
   styling, and "speech in quotation marks" shows in italics. Text in `` `backticks` `` shows as typed, and faces such
   as `>_<` and `¯\_(ツ)_/¯` keep every character. Item, map and player links are never touched.
@@ -18,7 +19,7 @@
   end of the line. Emote and action lines always show who did them.
 - **Your colours.** Pick one colour for your own say and tell lines (Settings > Colours) and, apart from it, a colour
   for a tell partner's tells (right-click their tell tab). Seen on this PC only.
-- **Tidier lines.** Times take one column, so channel tags and names line up from line to line.
+- **Tidier lines.** Times take one column, so channel tags line up from line to line.
 
 ## 0.2.0.0
 
