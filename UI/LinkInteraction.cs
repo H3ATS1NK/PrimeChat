@@ -91,6 +91,7 @@ internal sealed class LinkInteraction
                 if (!ui.Host.RunPluginLink(link, LinkText(link, m))) ui.SetStatus(PluginLinks.NoAnswer(link.PluginName), StatusKind.Warning);
                 break;
             case LinkKind.PartyFinder:
+                if (PartyFinderLinks.IsOldLine(link)) break; // a line saved before the whole id was kept: text only
                 var (said, kind) = PartyFinderLinks.Click(link, ui.Host.OpenPartyFinderListing);
                 ui.SetStatus(said, kind);
                 break;
@@ -229,7 +230,7 @@ internal sealed class LinkInteraction
                 var text = LinkText(link, m);
                 ImGui.TextColored(Theme.Muted, Shorten(text.Length > 0 ? text : PartyFinderLinks.Title(link), 60));
                 ImGui.Separator();
-                if (ImGui.MenuItem("Open in Party Finder", "", false, PartyFinderLinks.ListingOf(link) != 0))
+                if (!PartyFinderLinks.IsOldLine(link) && ImGui.MenuItem("Open in Party Finder", "", false, PartyFinderLinks.CanOpen(link)))
                 {
                     var (said, kind) = PartyFinderLinks.Click(link, ui.Host.OpenPartyFinderListing);
                     ui.SetStatus(said, kind);

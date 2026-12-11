@@ -57,8 +57,8 @@ public class PartyFinderLinkTests
         Assert.Equal(4_000_000_000UL, PartyFinderLinks.Compose(4_000_000_000, 0, 0));
         var l = PartyFinderLinks.ForListing(PartyFinderLinks.Compose(uint.MaxValue, 7, 3));
         Assert.Equal(PartyFinderLinks.Compose(uint.MaxValue, 7, 3), PartyFinderLinks.ListingOf(l));
-        // a link saved before this change (RowId only) still names its listing
-        Assert.Equal(123456UL, PartyFinderLinks.ListingOf(LinkInfo.ForRow(LinkKind.PartyFinder, 123456)));
+        // the "parties currently recruiting" notice has no parameter 1: no listing, whatever else it carries
+        Assert.Equal(0UL, PartyFinderLinks.Compose(0, 5, 3));
     }
 
     [Fact]
@@ -78,11 +78,44 @@ public class PartyFinderLinkTests
     }
 
     [Fact]
+    public void A_line_saved_before_the_whole_id_was_kept_is_text_only()
+    {
+        // a history line as f31e7be and earlier wrote it: the link has "r" (parameter 1) and no "lh"
+        var old = HistoryCodec.Encode(new ChatMessage
+        {
+            Time = TestUtil.T0,
+            Channel = ChatChannel.Say,
+            SenderName = "Test Sender",
+            Segments = new[] { new Segment { Text = "Looking for Party", Link = LinkInfo.ForRow(LinkKind.PartyFinder, 3546) } },
+        });
+        Assert.DoesNotContain("\"lh\"", old);
+        var link = HistoryCodec.Decode(old)!.Segments[0].Link!;
+        Assert.Equal(LinkKind.PartyFinder, link.Kind);
+        Assert.Equal(3546u, link.RowId);
+        var asked = 0;
+        var (text, kind) = PartyFinderLinks.Click(link, _ => { asked++; return ""; });
+        Assert.Equal(0, asked);
+        Assert.Equal(StatusKind.Warning, kind);
+        Assert.Contains("can't be opened from this line", text);
+        Assert.Equal(0UL, PartyFinderLinks.ListingOf(link));
+        // a line saved from now on keeps "lh" even when the high part is 0, and opens
+        var fresh = HistoryCodec.Decode(HistoryCodec.Encode(new ChatMessage
+        {
+            Time = TestUtil.T0,
+            Channel = ChatChannel.Say,
+            SenderName = "Test Sender",
+            Segments = new[] { new Segment { Text = "Looking for Party", Link = PartyFinderLinks.ForListing(3546) } },
+        }))!.Segments[0].Link!;
+        Assert.Equal(3546UL, PartyFinderLinks.ListingOf(fresh));
+        Assert.Contains("can't be opened from this line", PartyFinderLinks.Tip(link));
+    }
+
+    [Fact]
     public void Source_the_click_opens_the_listing_and_only_the_click_does()
     {
         var ui = NoComments(Src("UI", "LinkInteraction.cs"));
         var click = TestSource.Body(ui, "public void Click(");
-        Assert.Matches(new Regex(@"case LinkKind\.PartyFinder:\s*var \(said, kind\) = PartyFinderLinks\.Click\(link, ui\.Host\.OpenPartyFinderListing\);\s*ui\.SetStatus\(said, kind\);\s*break;"), click);
+        Assert.Matches(new Regex(@"case LinkKind\.PartyFinder:\s*if \(PartyFinderLinks\.IsOldLine\(link\)\) break;\s*var \(said, kind\) = PartyFinderLinks\.Click\(link, ui\.Host\.OpenPartyFinderListing\);\s*ui\.SetStatus\(said, kind\);\s*break;"), click);
         // the host's open is reached only through PartyFinderLinks.Click: once in Click, once in the menu item
         var files = Directory.GetFiles(TestSource.Root(), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !f.Contains(Path.DirectorySeparatorChar + "tests" + Path.DirectorySeparatorChar));
@@ -109,7 +142,7 @@ public class PartyFinderLinkTests
         Assert.Equal(2, uses);
         Assert.Equal(1, gameCalls);
         var menu = TestSource.Body(ui, "private void LinkMenu(");
-        Assert.Contains("if (ImGui.MenuItem(\"Open in Party Finder\", \"\", false, PartyFinderLinks.ListingOf(link) != 0))", menu);
+        Assert.Contains("if (!PartyFinderLinks.IsOldLine(link) && ImGui.MenuItem(\"Open in Party Finder\", \"\", false, PartyFinderLinks.CanOpen(link)))", menu);
     }
 
     [Fact]
