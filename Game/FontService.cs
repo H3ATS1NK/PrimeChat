@@ -17,12 +17,6 @@ internal sealed class FontService : IDisposable
 {
     private const long DebounceMs = 300;
 
-    /// <summary>Latin, Latin Extended, Greek, Cyrillic, general punctuation, currency (bold = names and headers).</summary>
-    private static readonly ushort[] BoldRanges =
-    {
-        0x0020, 0x024F, 0x0370, 0x03FF, 0x0400, 0x04FF, 0x2000, 0x206F, 0x20A0, 0x20CF, 0x2100, 0x218F, 0,
-    };
-
     private sealed class Set : IDisposable
     {
         public IFontHandle? Regular, Bold, Small;
@@ -163,7 +157,7 @@ internal sealed class FontService : IDisposable
                 }));
                 set.Bold = atlas.NewDelegateFontHandle(e => e.OnPreBuild(tk =>
                 {
-                    var cfg = new SafeFontConfig { SizePx = px, GlyphRanges = BoldRanges };
+                    var cfg = new SafeFontConfig { SizePx = px, GlyphRanges = BoldGlyphs.Ranges };
                     var font = tk.AddDalamudAssetFont(Dalamud.DalamudAsset.NotoSansCjkMedium, cfg);
                     var sym = new SafeFontConfig { SizePx = px, MergeFont = font };
                     tk.AddGameSymbol(sym);

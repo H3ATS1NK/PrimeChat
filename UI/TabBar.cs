@@ -12,8 +12,8 @@ namespace PrimeChat.UI;
 
 /// <summary>
 /// The tab strip, styled like the game's tabs (amber underline under the selected one). Order = ChatSettings.Tabs
-/// (reordered with Move left/right, not ImGui drag). A tab that counts unread lines reserves a fixed space after its
-/// name, and the count is drawn there as a small badge: the strip never reflows while counts change. The label is
+/// (reordered with Move left/right, not ImGui drag). A tab is its name plus equal padding, always; the unread count is a
+/// small badge drawn on its corner, so the strip never moves while counts change. The label is
 /// cached per tab ("Name   ###id": the ### part keeps the ImGui id stable). Tell tabs with unread lines are drawn in the
 /// accent colour (steady, no blinking).
 /// </summary>
@@ -31,9 +31,11 @@ internal sealed class TabBar
     private bool openMore;
 
     /// <summary>A tab's two labels ("Name   ###id" / "Nm   ###id") and their widths on the strip, at one font size.</summary>
-    private sealed record TabLabels(string Name, bool Badge, bool Tell, string Short, string FullLabel, string ShortLabel, float FullW, float ShortW);
+    private sealed record TabLabels(string Name, bool Tell, bool Pin, string Short, string FullText, string ShortText, string FullLabel, string ShortLabel, float FullW, float ShortW);
+    private string pinPad = "";
+    private float pinIconW;
     private readonly Dictionary<int, string> badgeText = new();
-    private string? pendingSelect;
+    private readonly TabLanding landing = new(); // the tab on screen and the player's picks (Core)
     private string? ctxTabId;
     private bool openCtx;
     private bool openAdd;
@@ -42,14 +44,17 @@ internal sealed class TabBar
     private bool confirmRemove;
     private float padFontSize = -1;
     private float padFrameX = -1;
-    private string badgePad = "";
 
     public TabBar(ChatUi ui) => this.ui = ui;
 
     /// <summary>The tab shown last frame (may be null when there are no tabs).</summary>
     public TabDefinition? Current { get; private set; }
 
-    public void Select(string tabId) => pendingSelect = tabId;
+    /// <summary>The tab on screen and the player's recorded picks: only a pick re-aims a kept input line.</summary>
+    internal TabLanding Landing => landing;
+
+    /// <summary>The player asked for this tab (a menu, Open tell tab, a tell started from a menu).</summary>
+    public void Select(string tabId) => landing.Pick(tabId);
 
     public void Step(int dir)
     {
@@ -57,13 +62,13 @@ internal sealed class TabBar
         if (tabs.Count == 0) return;
         var idx = ChatUi.IndexOfTab(tabs, Current?.Id);
         idx = ((idx < 0 ? 0 : idx) + dir + tabs.Count) % tabs.Count;
-        pendingSelect = tabs[idx].Id;
+        landing.Pick(tabs[idx].Id);
     }
 
     public void SelectIndex(int index)
     {
         var tabs = ui.Host.Settings.Tabs;
-        if (index >= 0 && index < tabs.Count) pendingSelect = tabs[index].Id;
+        if (index >= 0 && index < tabs.Count) landing.Pick(tabs[index].Id);
     }
 
     /// <summary>Selects the next tab (after the current one) with unread lines. False when there is none.</summary>
@@ -75,7 +80,7 @@ internal sealed class TabBar
             ui.SetStatus("No other tab has unread lines.", StatusKind.Info);
             return false;
         }
-        pendingSelect = id;
+        landing.Pick(id);
         return true;
     }
 
@@ -88,6 +93,7 @@ internal sealed class TabBar
         if (tabs.Count == 0)
         {
             Current = null;
+            landing.Frame(null, tabs);
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(Theme.Muted, "No tabs yet. Add one:");
             PresetButtons("##empty", AddPreset, sameLineFirst: true);
@@ -117,9 +123,9 @@ internal sealed class TabBar
                         if (tab.TellPartner != null && unread > 0) hiddenTell = true;
                         continue;
                     }
-                    var l = Labels(tab);
+                    var l = Labels(tab, unread);
                     var label = layout.Short ? l.ShortLabel : l.FullLabel;
-                    var flags = pendingSelect == tab.Id ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+                    var flags = landing.Pending == tab.Id ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
                     var tellUnread = tab.TellPartner != null && unread > 0;
                     if (tellUnread) ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.Accent);
                     bool selected;
@@ -139,12 +145,15 @@ internal sealed class TabBar
                     var hovered = ImGui.IsItemHovered();
                     var focused = ImGui.IsItemFocused();
                     var rightClicked = ImGui.IsItemClicked(ImGuiMouseButton.Right);
+                    // a click (or a controller press) on a tab is the player's pick; ImGui selects it by itself
+                    if (closeId != tab.Id && ImGui.IsItemActivated()) landing.Clicked(tab.Id); // only a press ImGui acted on
                     if (selected)
                     {
                         shown = tab;
                         ImGui.EndTabItem();
                     }
-                    if (unread > 0 && tab.CountUnread) DrawBadge(tab, layout.Short ? l.Short : tab.Name, unread, min, max);
+                    if (l.Pin) DrawPin(min, max, tellUnread);
+                    if (unread > 0 && tab.CountUnread) DrawBadge(tab, layout.Short ? l.ShortText : l.FullText, unread, min, max);
                     if (rightClicked || (focused && ui.ContextPressed))
                     {
                         ctxTabId = tab.Id;
@@ -161,12 +170,12 @@ internal sealed class TabBar
                 ImGui.EndTabBar();
             }
         }
-        if (pendingSelect != null && shown?.Id == pendingSelect) pendingSelect = null;
-        if (pendingSelect != null && ChatUi.IndexOfTab(tabs, pendingSelect) < 0) pendingSelect = null;
-        Current = shown ?? Current;
-        if (Current != null && ChatUi.IndexOfTab(tabs, Current.Id) < 0) Current = tabs.Count > 0 ? tabs[0] : null;
+        // the tab bar, not ImGui, chooses where to land when the tab on screen leaves the row (Core.TabLanding)
+        var current = landing.Frame(shown?.Id, tabs);
+        var at = ChatUi.IndexOfTab(tabs, current); // no closure: this runs every frame
+        Current = at < 0 ? null : tabs[at];
 
-        if (closeId != null) RemoveTab(closeId);
+        if (closeId != null) ui.CloseTellTab(closeId);
         DrawContextMenu();
         DrawAddMenu();
         DrawMoreMenu();
@@ -211,7 +220,7 @@ internal sealed class TabBar
 
     // ------------------------------------------------------------------ labels and badges
 
-    /// <summary>Spaces that reserve room for a badge after the name ("99+" plus padding) at the current font size.</summary>
+    /// <summary>Font-size dependent room for the pin of a pinned tell tab; clears the label cache.</summary>
     private void UpdateBadgePad()
     {
         var fs = ImGui.GetFontSize();
@@ -220,29 +229,32 @@ internal sealed class TabBar
         padFontSize = fs;
         padFrameX = fx;
         var space = Math.Max(1f, ImGui.CalcTextSize(" ").X);
-        var need = BadgeWidth("99+") + 4f * Theme.Scale;
-        badgePad = new string(' ', Math.Clamp((int)MathF.Ceiling(need / space), 2, 24));
+        ImGui.PushFont(UiBuilder.IconFont);
+        try { pinIconW = ImGui.CalcTextSize(FontAwesomeIcon.Thumbtack.ToIconString()).X * BadgeScale; }
+        finally { ImGui.PopFont(); }
+        pinPad = new string(' ', Math.Clamp((int)MathF.Ceiling((pinIconW + 3f * Theme.Scale) / space), 1, 12));
         labels.Clear();
     }
 
     private static float BadgeScale => 0.78f;
 
-    private static float BadgeWidth(string text) =>
-        ImGui.CalcTextSize(text).X * BadgeScale + 10f * Theme.Scale;
-
-    private TabLabels Labels(TabDefinition tab)
+    /// <summary>A tab's labels and widths. The width comes from the name alone (Core.TabStrip.TabWidth): the unread count
+    /// is drawn on the tab's corner (DrawBadge), so a tab never moves when lines arrive or are read.</summary>
+    private TabLabels Labels(TabDefinition tab, int unread)
     {
-        var badge = tab.CountUnread;
         var tell = tab.TellPartner != null;
-        if (labels.TryGetValue(tab.Id, out var c) && c.Badge == badge && c.Tell == tell && ReferenceEquals(c.Name, tab.Name)) return c;
+        var pin = tell && tab.Pinned;
+        if (labels.TryGetValue(tab.Id, out var c) && c.Tell == tell && c.Pin == pin && ReferenceEquals(c.Name, tab.Name)) return c;
+        var lead = pin ? pinPad : ""; // room for the pin drawn before the name
         var shortName = TabStrip.ShortName(tab.Name, tell);
-        var pad = badge ? badgePad : "";
         var style = ImGui.GetStyle();
-        // ImGui's tab width: label + frame padding on both sides (+ the close button of a tell tab)
-        var extra = style.FramePadding.X * 2 + 1f + (tell ? style.ItemInnerSpacing.X + ImGui.GetFontSize() : 0);
-        c = new TabLabels(tab.Name, badge, tell, shortName,
-            tab.Name + pad + "###" + tab.Id, shortName + pad + "###" + tab.Id,
-            ImGui.CalcTextSize(tab.Name + pad).X + extra, ImGui.CalcTextSize(shortName + pad).X + extra);
+        var closeW = style.ItemInnerSpacing.X + ImGui.GetFontSize(); // ImGui's close button on a tell tab
+        var full = TabStrip.LabelText(tab.Name, lead);
+        var shortText = TabStrip.LabelText(shortName, lead);
+        c = new TabLabels(tab.Name, tell, pin, shortName, full, shortText,
+            TabStrip.LabelId(full, tab.Id), TabStrip.LabelId(shortText, tab.Id),
+            TabStrip.TabWidth(ImGui.CalcTextSize(full).X, style.FramePadding.X, tell, closeW, tab.CountUnread, unread),
+            TabStrip.TabWidth(ImGui.CalcTextSize(shortText).X, style.FramePadding.X, tell, closeW, tab.CountUnread, unread));
         if (labels.Count > 200) labels.Clear();
         labels[tab.Id] = c;
         return c;
@@ -256,7 +268,7 @@ internal sealed class TabBar
         shortW.Clear();
         foreach (var t in tabs)
         {
-            var l = Labels(t);
+            var l = Labels(t, t.CountUnread ? ui.Host.Store.UnreadCount(t.Id) : 0);
             fullW.Add(l.FullW);
             shortW.Add(l.ShortW);
         }
@@ -264,7 +276,7 @@ internal sealed class TabBar
         var gap = style.ItemInnerSpacing.X;
         var avail = ImGui.GetContentRegionAvail().X - TrailingWidth(settings, gap) - style.FramePadding.X;
         var menuW = ImGui.CalcTextSize(MoreLabelWidest).X + style.FramePadding.X * 2 + 1f;
-        var active = ChatUi.IndexOfTab(tabs, pendingSelect ?? Current?.Id);
+        var active = ChatUi.IndexOfTab(tabs, landing.Pending ?? Current?.Id);
         if (active < 0) active = ChatUi.IndexOfTab(tabs, Current?.Id); // a pending tab removed this frame
         if (active < 0) active = 0;
         return TabStrip.Layout(fullW, shortW, gap, avail, menuW, active);
@@ -331,7 +343,7 @@ internal sealed class TabBar
                 bool picked;
                 try { picked = ImGui.Selectable(text); }
                 finally { if (unread > 0) ImGui.PopStyleColor(); }
-                if (picked) { pendingSelect = t.Id; ImGui.CloseCurrentPopup(); }
+                if (picked) { landing.Pick(t.Id); ImGui.CloseCurrentPopup(); }
             }
         }
         finally
@@ -345,36 +357,86 @@ internal sealed class TabBar
         if (n > 99) n = 100;
         if (!badgeText.TryGetValue(n, out var s))
         {
-            s = n >= 100 ? "99+" : n.ToString(CultureInfo.InvariantCulture);
+            s = TabStrip.BadgeText(n);
             badgeText[n] = s;
         }
         return s;
     }
 
-    /// <summary>The unread count as a small pill in the space the label reserved after the name.</summary>
+    /// <summary>
+    /// The unread count as a small pill at the tab's top-right corner. It takes no width, so the strip never moves when the
+    /// count changes, and it sits above the name: its lower edge stays above the tops of the letters (TabStrip.BadgeBottom),
+    /// so even a two-letter name such as FC or LS stays readable under a "99+". On a tell tab it sits left of the close
+    /// button.
+    /// </summary>
     private void DrawBadge(TabDefinition tab, string shownName, int unread, Vector2 min, Vector2 max)
     {
+        _ = shownName;
         var text = BadgeText(unread);
         var font = ImGui.GetFont();
-        var size = ImGui.GetFontSize() * BadgeScale;
+        var fs = ImGui.GetFontSize();
+        var size = fs * 0.55f;
         var ts = ImGui.CalcTextSizeA(font, size, float.MaxValue, 0, text, out _);
-        var pad = new Vector2(5f, 1f) * Theme.Scale;
-        var x = min.X + ImGui.GetStyle().FramePadding.X + ImGui.CalcTextSize(shownName).X + 3f * Theme.Scale;
+        var pad = new Vector2(3f, 0f) * Theme.Scale;
+        var right = max.X - 1f;
+        if (tab.TellPartner != null) right -= ImGui.GetStyle().ItemInnerSpacing.X + fs;
+        var w = ts.X + pad.X * 2;
         var h = ts.Y + pad.Y * 2;
-        var y = (min.Y + max.Y) * 0.5f - h * 0.5f;
+        var bottom = TabStrip.BadgeBottom(min.Y, ImGui.GetStyle().FramePadding.Y, fs) - 1f; // the rim included
+        var p0 = new Vector2(Math.Clamp(right - w, min.X + 1f, Math.Max(min.X + 1f, max.X - 1f - w)), bottom - h);
+        var p1 = new Vector2(p0.X + w, p0.Y + h);
         var bg = tab.TellPartner != null ? PrimeColors.Accent : PrimeColors.Orange;
         var dl = ImGui.GetWindowDrawList();
-        var p0 = new Vector2(x, y);
-        var p1 = new Vector2(x + ts.X + pad.X * 2, y + h);
-        dl.AddRectFilled(p0, p1, Theme.Pack(PrimeColors.WithAlpha(bg, 0.9f)), h * 0.5f);
+        dl.AddRectFilled(p0 - Vector2.One, p1 + Vector2.One, Theme.Pack(PrimeColors.Ink), h * 0.5f + 1f); // a dark rim keeps it readable over the name
+        dl.AddRectFilled(p0, p1, Theme.Pack(PrimeColors.WithAlpha(bg, 0.95f)), h * 0.5f);
         dl.AddText(font, size, p0 + pad, Theme.Pack(PrimeColors.Ink), text);
+    }
+
+    /// <summary>The tell partner's colour (their tells in it, this PC only): a checkbox, then a colour picker.</summary>
+    private void PartnerColour(string partner)
+    {
+        var s = ui.Host.Settings;
+        var key = OwnColours.PartnerKey(partner);
+        if (key.Length == 0) return;
+        var has = s.TellPartnerColours.TryGetValue(key, out var rgba);
+        var on = has;
+        if (ImGui.Checkbox("Colour for their tells", ref on))
+        {
+            if (on) s.TellPartnerColours[key] = Theme.ToRgba(ui.Host.ChannelColour(ChatChannel.TellIncoming)) | 0xFF;
+            else s.TellPartnerColours.Remove(key);
+            ui.Changed(false);
+        }
+        if (!has) return;
+        ImGui.SameLine();
+        var col = Theme.FromRgba(rgba);
+        if (ImGui.ColorEdit4("##partnercol", ref col, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoLabel))
+        {
+            col.W = 1f;
+            s.TellPartnerColours[key] = Theme.ToRgba(col);
+        }
+        if (ImGui.IsItemDeactivatedAfterEdit()) ui.Changed(false);
+    }
+
+    /// <summary>The pin of a pinned tell tab, before its name (in the room Labels left for it).</summary>
+    private void DrawPin(Vector2 min, Vector2 max, bool accent)
+    {
+        var font = UiBuilder.IconFont;
+        var size = ImGui.GetFontSize() * BadgeScale;
+        var x = min.X + ImGui.GetStyle().FramePadding.X;
+        var y = (min.Y + max.Y) * 0.5f - size * 0.5f;
+        var col = accent ? PrimeColors.Accent : PrimeColors.WithAlpha(PrimeColors.Accent, 0.85f);
+        ImGui.GetWindowDrawList().AddText(font, size, new Vector2(x, y), Theme.Pack(col), FontAwesomeIcon.Thumbtack.ToIconString());
     }
 
     private static string TabTooltip(TabDefinition tab, int unread)
     {
         var s = tab.TellPartner != null ? "Tells with " + tab.TellPartner : tab.Name;
         if (unread > 0) s += "\n" + unread.ToString(CultureInfo.InvariantCulture) + " unread";
-        return s + "\nRight-click (or Select on the pad): move, rename, options";
+        if (tab.TellPartner != null)
+            s += tab.Pinned ? "\nPinned: stays open after you log out." : "\nHides when you log out; back as you left it at the next tell.";
+        s += "\nRight-click (or Select on the pad): move, rename, options";
+        if (tab.TellPartner != null) s += "\nClose: ×, Ctrl+W, or R2 in controller mode";
+        return s;
     }
 
     // ------------------------------------------------------------------ presets
@@ -466,7 +528,10 @@ internal sealed class TabBar
             ImGui.Separator();
             if (tab.TellPartner != null)
             {
-                if (ImGui.MenuItem("Close tell tab")) { RemoveTab(tab.Id); ImGui.CloseCurrentPopup(); }
+                var pinned = tab.Pinned;
+                if (ImGui.MenuItem("Pin (stays open after you log out)", "", ref pinned)) ui.SetPinned(tab.Id, pinned);
+                PartnerColour(tab.TellPartner);
+                if (ImGui.MenuItem("Close tell tab", "Ctrl+W")) { ui.CloseTellTab(tab.Id); ImGui.CloseCurrentPopup(); }
             }
             else if (!confirmRemove)
             {
@@ -508,7 +573,7 @@ internal sealed class TabBar
                 var t = new TabDefinition { Name = "New tab" };
                 ui.Host.Settings.Tabs.Add(t);
                 ui.Changed(true);
-                pendingSelect = t.Id;
+                landing.Pick(t.Id);
                 ui.OpenSettingsAtTab(t.Id);
             }
             ImGui.Separator();
@@ -534,7 +599,7 @@ internal sealed class TabBar
         var t = TabPresets.Create(key);
         ui.Host.Settings.Tabs.Add(t);
         ui.Changed(true);
-        pendingSelect = t.Id;
+        landing.Pick(t.Id);
     }
 
     private void Move(int idx, int dir)
@@ -552,12 +617,16 @@ internal sealed class TabBar
         var idx = ChatUi.IndexOfTab(tabs, id);
         if (idx < 0) return;
         tabs.RemoveAt(idx);
-        labels.Remove(id);
-        if (Current?.Id == id)
-        {
-            Current = null;
-            if (tabs.Count > 0) pendingSelect = tabs[Math.Clamp(idx - 1, 0, tabs.Count - 1)].Id;
-        }
+        Removed(id, idx);
         ui.Changed(true);
+    }
+
+    /// <summary>A tab left the row (removed, or a tell tab hidden): forget its label. If it was on screen, the next frame
+    /// lands on its nearest neighbour to the left (Core.TabLanding, from the row as it was drawn; idx is not needed).</summary>
+    public void Removed(string id, int idx)
+    {
+        _ = idx;
+        labels.Remove(id);
+        if (Current?.Id == id) Current = null;
     }
 }

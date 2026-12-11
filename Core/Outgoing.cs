@@ -196,8 +196,39 @@ public static class OutgoingBuilder
         typed ??= "";
         target = channel == SendChannel.Tell ? (tellTarget ?? "").Trim() : null;
         if (target != null) target = TellTarget.WithWorld(target, knownWorld, localWorld);
+        if (typed.TrimStart().StartsWith('/')) typed = MeToEmote(typed, channel);
         if (typed.TrimStart().StartsWith('/')) typed = TellTarget.CompleteCommand(typed, knownWorld, localWorld);
         return typed;
+    }
+
+    /// <summary>
+    /// The game's own subcommand words of /me (TextCommand 424, the "Me" emote, Emote 23): "motion" (English and Japanese
+    /// clients), "bw" (German), "animation" (French). "/me" alone or with one of them is the game's Me emote.
+    /// </summary>
+    private static readonly string[] MeSubcommands = { "motion", "bw", "animation" };
+
+    /// <summary>
+    /// 2026-12-11 (the owner: "/me do: character name (insert text after /me)"). "/me text" becomes an action in the
+    /// conversation it was typed in. In say, shout and yell it is sent as the game's custom emote "/em text" (only the
+    /// command word changes). In a tell, party, alliance, FC, linkshell, other group channel or echo it is sent on that channel
+    /// as "*text*", which Prime Chat draws as an action line and other players read as the usual role-play form, so the
+    /// words never leave that conversation. "/me" alone, or with the game's own subcommand ("/me motion"), is the game's
+    /// Me emote and goes to the game untouched. "/me" must be the whole first word ("/meow" is left alone). Any case.
+    /// </summary>
+    public static string MeToEmote(string typed, SendChannel channel = SendChannel.Say)
+    {
+        if (string.IsNullOrEmpty(typed)) return typed ?? "";
+        var lead = 0;
+        while (lead < typed.Length && char.IsWhiteSpace(typed[lead])) lead++;
+        if (typed.Length - lead < 3 || string.Compare(typed, lead, "/me", 0, 3, StringComparison.OrdinalIgnoreCase) != 0) return typed;
+        if (lead + 3 < typed.Length && !char.IsWhiteSpace(typed[lead + 3])) return typed;
+        var rest = typed.Substring(lead + 3).Trim();
+        if (rest.Length == 0) return typed; // the game's Me emote
+        foreach (var word in MeSubcommands)
+            if (string.Equals(rest, word, StringComparison.OrdinalIgnoreCase)) return typed; // the Me emote, motion only
+        if (channel is SendChannel.Say or SendChannel.Shout or SendChannel.Yell or SendChannel.Emote)
+            return typed.Substring(0, lead) + "/em" + typed.Substring(lead + 3);
+        return "*" + rest + "*"; // stays in this conversation: Build adds the channel or "/t" and the partner
     }
 
     public static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links)

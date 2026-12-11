@@ -2,23 +2,24 @@
 
 ## 0.2.1.0
 
-- **Tell tabs tidy themselves.** Close a tell tab with its ×, Ctrl+W, or R2 in controller mode. At logout the tell
-  tabs are put away. The next tell with that person, sent or received, brings the tab back with its earlier lines.
-  Pin a tab (right-click it) to keep it.
-- **The desktop window closes and pins tell tabs too.** The × beside the tab picker or Ctrl+W closes the tab on
-  screen. Right-click the picker to pin or close it. A pinned tell tab says "(pinned)" in the picker.
+- **Tell tabs tidy themselves.** Close a tell tab with its ×, Ctrl+W, or R2 in controller mode (the keys work while
+  the input box is empty). A closed tab hides, and at logout every unpinned tell tab hides. The next tell with that
+  person, sent or received, shows the tab again as you left it, in its place and with its earlier lines. Pin a tab
+  (right-click it) to keep it open. A line you are typing keeps its channel and person when the tab on screen closes.
 - **Plain tab names, each as wide as its name.** The default tabs are General, Party, FC, LS, Tell and Sys. Tabs you
-  renamed keep your names. The unread count sits on the tab's corner, so tabs never move when lines arrive.
-- **Discord's text marks.** `*bold*` and `**bold**`, `_italic_`, `__underline__`, `~~strikethrough~~` and `` `as typed` ``
-  show as styling, and "speech in quotation marks" shows in italics. Item, map and player links are never touched.
-  Only the look changes: the line you send is what you typed, so players without Prime Chat see the marks.
+  renamed keep your names. The unread count sits above the tab's corner, so a tab keeps its width when lines arrive.
+- **Discord's text marks.** `*bold*` and `**bold**`, `_italic_`, `__underline__` and `~~strikethrough~~` show as
+  styling, and "speech in quotation marks" shows in italics. Text in `` `backticks` `` shows as typed, and faces such
+  as `>_<` and `¯\_(ツ)_/¯` keep every character. Item, map and player links are never touched.
+  Only the look changes: marks are sent as you typed them, so players without Prime Chat see them.
   Switch it off in Settings > Appearance.
-- **Emotes read as prose.** `/me waves` is sent as the game's `/em waves`. A say, party, FC, linkshell or tell line
-  that is wholly `*...*` shows as an action: the words in bold, the speaker small at the end of the line. Emote and
-  action lines always show who did them.
+- **Emotes read as prose.** In say, `/me waves` is sent as the game's `/em waves`. In a tell, party, FC or linkshell it
+  is sent there as `*waves*`, so it stays in that conversation. `/me` alone and `/me motion` are still the game's own
+  Me emote. A player's chat line that is wholly `*...*` shows as an action: the words in bold, the speaker small at the
+  end of the line. Emote and action lines always show who did them.
 - **Your colours.** Pick one colour for your own say and tell lines (Settings > Colours) and, apart from it, a colour
-  for a tell partner's tells (right-click their tell tab). Only you see them.
-- **Tidier lines.** Times take one column, so channel tags and names line up from line to line.
+  for a tell partner's tells (right-click their tell tab). Seen on this PC only.
+- **Tidier lines.** Times take one column, so channel tags line up from line to line.
 
 ## 0.2.0.0
 

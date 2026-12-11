@@ -25,6 +25,9 @@ public sealed class ChatSettings
     public bool Use24HourClock { get; set; } = true;
     public bool ShowSeconds { get; set; }
     public bool BoldSenders { get; set; } = true;
+    /// <summary>2026-12-11: Discord's text marks (*bold*, _italic_, "speech"...) are drawn as styling (<see cref="Core.TextMarks"/>).
+    /// Display only: the message and what is sent keep the marks.</summary>
+    public bool TextMarks { get; set; } = true;
     public bool GroupConsecutive { get; set; } = true;
     public int GroupWindowSeconds { get; set; } = 180;
     public bool DayDividers { get; set; } = true;
@@ -38,6 +41,17 @@ public sealed class ChatSettings
     public bool UseGameColours { get; set; } = true;
     /// <summary>Per-channel colour overrides, 0xRRGGBBAA.</summary>
     public Dictionary<ChatChannel, uint> ColourOverrides { get; set; } = new();
+
+    /// <summary>2026-12-11: your colour for your own say and tell lines (0xRRGGBBAA; null = the channel colours). This PC only.</summary>
+    public uint? MyColour { get; set; }
+    /// <summary>Apart from <see cref="MyColour"/>: a tell partner's tells in a colour of your choice, partner name (no world) ->
+    /// 0xRRGGBBAA. This PC only.</summary>
+    public Dictionary<string, uint> TellPartnerColours { get; set; } = new();
+
+    /// <summary>The colours above as one immutable value (for drawing and the desktop window).</summary>
+    public OwnColours OwnColoursSnapshot() => MyColour == null && (TellPartnerColours == null || TellPartnerColours.Count == 0)
+        ? OwnColours.None
+        : new OwnColours(MyColour, TellPartnerColours);
 
     // ---- spam ----
     public Dictionary<SpamCategory, SpamMode> Spam { get; set; } = new()
@@ -59,6 +73,9 @@ public sealed class ChatSettings
 
     // ---- tabs ----
     public List<TabDefinition> Tabs { get; set; } = new();
+    /// <summary>Tell tabs that are hidden (closed, or put away when the session ended), kept whole so each comes back as
+    /// it was at the next tell with that person (TellTabs). Never shown in the tab row.</summary>
+    public List<TabDefinition> HiddenTellTabs { get; set; } = new();
     public bool AutoTellTabs { get; set; } = true;
     public int MaxTellTabs { get; set; } = 8;
 
@@ -220,9 +237,12 @@ public sealed class ChatSettings
         Spam ??= new();
         LootKeywords ??= new();
         Tabs ??= new();
+        HiddenTellTabs ??= new();
         HistoryExcludedChannels ??= new();
         HighlightKeywords ??= new();
+        TellPartnerColours ??= new();
         Tabs.RemoveAll(t => t == null);
+        HiddenTellTabs.RemoveAll(t => t == null);
     }
 }
 
@@ -233,7 +253,7 @@ public sealed class ChatSettings
 public static class ConfigMigration
 {
     /// <summary>The config version this build writes.</summary>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     /// <summary>Applies every step newer than version and raises version to CurrentVersion. True when anything ran.</summary>
     public static bool Apply(ref int version, ChatSettings? s)
@@ -256,6 +276,12 @@ public static class ConfigMigration
             // v4 (0.2.0, first release with it): moving the game's own HUD parts (and tooltips) is opt-in. It was on by default
             // in the 0.1.8 test builds; turn it off once, the player can switch it back on.
             s.ScootHudUnderChat = false;
+        }
+        if (version < 5)
+        {
+            // v5 (0.2.1, the owner 2026-12-11): the default tabs are named "General", "Party", "FC", "LS", "Tell", "Sys". A tab
+            // still carrying its old default name gets the new one; a name the player chose stays.
+            TabPresets.RenameOldDefaults(s.Tabs);
         }
         version = CurrentVersion;
         return true;

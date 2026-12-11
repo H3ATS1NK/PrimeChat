@@ -30,6 +30,8 @@ internal struct Run
     public LinkInfo? Link;
     /// <summary>Part of a search match (drawn with a background).</summary>
     public bool Match;
+    /// <summary>Discord-mark style of a body run (bold is already in Font; italic, underline and strikethrough are drawn).</summary>
+    public MarkStyle Style;
 }
 
 /// <summary>A message laid out into visual lines for one width / font generation / settings version.</summary>
@@ -70,13 +72,13 @@ internal struct FontSet
 /// <summary>Display settings that change how a message is laid out (snapshot per frame, no allocation).</summary>
 internal struct LayoutStyle
 {
-    public bool Timestamps, H24, Seconds, BoldSenders;
+    public bool Timestamps, H24, Seconds, BoldSenders, TextMarks;
     /// <summary>Which lines mention the player (first name, last name, keywords); null = none.</summary>
     public MentionMatcher? Mentions;
     /// <summary>Mentions.Key, for the layout cache key.</summary>
     public string MentionKey;
     /// <summary>The flags that change wrapping, as one number for the layout cache key (a setting that is not here never re-measures the feed).</summary>
-    public readonly int FlagsKey => (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0);
+    public readonly int FlagsKey => (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0);
 }
 
 /// <summary>
@@ -91,6 +93,11 @@ internal sealed class LineLayout
     private float x;
     private float indent;
     private float width;
+    private MarkStyle mark;
+    private bool action;
+    private int timeColKey = -1;
+    private float timeColSize, timeColW;
+    private ImFontPtr timeColFont;
 
     /// <summary>Builds the layout. matchStart/matchLength mark a search hit in PlainText (-1 = none).</summary>
     public MessageLayout Build(ChatMessage m, bool header, bool tag, bool longDate, in LayoutStyle style, in FontSet f,
@@ -103,6 +110,8 @@ internal sealed class LineLayout
         lineStarts.Add(0);
         x = 0;
         indent = 0;
+        mark = MarkStyle.None;
+        action = false;
 
         var mention = style.Mentions != null && style.Mentions.Matches(m);
         var timeWidth = 0f;
@@ -112,6 +121,8 @@ internal sealed class LineLayout
             if (style.Timestamps || longDate)
             {
                 AddPiece(FormatTime(m.Time, style, longDate) + " ", FontRole.Small, RunColour.Muted, 0, null, false, true);
+                // one time column: every time takes the width of the widest, so the channel tags start at one x on every line
+                if (!longDate && x < width * 0.3f) x = Math.Max(x, TimeColumnWidth(style));
                 timeWidth = x;
             }
             if (tag)
@@ -119,10 +130,12 @@ internal sealed class LineLayout
                 var t = Channels.ShortTag(m.Channel);
                 if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
             }
-            if (m.SenderName.Length > 0)
+            // an action line ("*She would walk away*") reads as an emote: no name in front, the speaker small at the end
+            action = style.TextMarks && m.IsActionLine;
+            if (m.SenderName.Length > 0 && !action)
             {
                 var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld); // the name menu addresses them on their home world
-                var senderFont = style.BoldSenders ? FontRole.Bold : FontRole.Regular;
+                var senderFont = style.BoldSenders ? BoldOrRegular(m.SenderDisplay) : FontRole.Regular;
                 if (m.Channel == ChatChannel.TellOutgoing)
                 {
                     AddPiece(">> ", FontRole.Regular, RunColour.Channel, 0, null, false, true);
@@ -147,34 +160,46 @@ internal sealed class LineLayout
         else
         {
             // grouped continuation: hanging indent past the time column
-            if (style.Timestamps) timeWidth = Measure(FormatTime(m.Time, style, false) + " ", FontRole.Small);
+            if (style.Timestamps) timeWidth = TimeColumnWidth(style);
             indent = Math.Min(timeWidth + fonts.RegularSize, width * 0.45f);
             x = indent;
         }
 
-        // body
-        var offset = 0;
+        // body: pieces of the message's text with the style Discord's marks give them (Core.TextMarks), or one piece per
+        // segment when the marks are switched off. Offsets are PlainText offsets, so a search hit lands on the right letters.
         var matchEnd = matchStart >= 0 ? matchStart + matchLength : -1;
-        foreach (var seg in m.Segments)
+        var pieces = style.TextMarks ? TextMarks.Apply(m.Segments) : TextMarks.AsTyped(m.Segments);
+        foreach (var piece in pieces)
         {
-            var text = seg.Text;
+            var seg = piece.Seg;
+            var text = piece.Text;
             if (string.IsNullOrEmpty(text)) continue;
             var ck = seg.Color.HasValue ? RunColour.Explicit : RunColour.Channel;
             var col = seg.Color.HasValue ? Theme.PackRgba(seg.Color.Value | 0xFF) : 0u;
+            var font = (piece.Style & MarkStyle.Bold) != 0 ? BoldOrRegular(text) : FontRole.Regular;
+            mark = piece.Style;
+            var offset = piece.RawStart;
             var segEnd = offset + text.Length;
             if (matchStart >= 0 && matchLength > 0 && matchStart < segEnd && matchEnd > offset)
             {
                 var a = Math.Max(matchStart, offset) - offset;
                 var b = Math.Min(matchEnd, segEnd) - offset;
-                if (a > 0) AddPiece(text.Substring(0, a), FontRole.Regular, ck, col, seg.Link, false, false);
-                AddPiece(text.Substring(a, b - a), FontRole.Regular, ck, col, seg.Link, true, false);
-                if (b < text.Length) AddPiece(text.Substring(b), FontRole.Regular, ck, col, seg.Link, false, false);
+                if (a > 0) AddPiece(text.Substring(0, a), font, ck, col, seg.Link, false, false);
+                AddPiece(text.Substring(a, b - a), font, ck, col, seg.Link, true, false);
+                if (b < text.Length) AddPiece(text.Substring(b), font, ck, col, seg.Link, false, false);
             }
             else
             {
-                AddPiece(text, FontRole.Regular, ck, col, seg.Link, false, false);
+                AddPiece(text, font, ck, col, seg.Link, false, false);
             }
-            offset = segEnd;
+        }
+        mark = MarkStyle.None;
+        if (action)
+        {
+            // the speaker, small and muted after the text: who said it is never lost (right-click: the name menu)
+            var who = m.Channel == ChatChannel.TellOutgoing ? ">> " + m.SenderDisplay : m.SenderDisplay;
+            AddPiece("  ", FontRole.Small, RunColour.Muted, 0, null, false, true);
+            AddPiece(who, FontRole.Small, RunColour.Muted, 0, LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld), false, true);
         }
 
         lineStarts.Add(runs.Count);
@@ -192,10 +217,23 @@ internal sealed class LineLayout
         return layout;
     }
 
+    /// <summary>Width of the time column at the small font (Core.TimeColumn: every digit, AM and PM), kept per format and font.</summary>
+    private float TimeColumnWidth(in LayoutStyle style)
+    {
+        var key = (style.H24 ? 1 : 0) | (style.Seconds ? 2 : 0);
+        if (key == timeColKey && Math.Abs(fonts.SmallSize - timeColSize) < 0.01f && fonts.Small.Equals(timeColFont)) return timeColW;
+        timeColKey = key;
+        timeColSize = fonts.SmallSize;
+        timeColFont = fonts.Small;
+        return timeColW = TimeColumn.Width(style.H24, style.Seconds, measureSmall ??= s => Measure(s, FontRole.Small));
+    }
+
+    private Func<string, float>? measureSmall;
+
     public static string FormatTime(DateTimeOffset utc, in LayoutStyle style, bool longDate)
     {
         var local = utc.ToLocalTime();
-        var fmt = style.H24 ? (style.Seconds ? "HH:mm:ss" : "HH:mm") : (style.Seconds ? "h:mm:ss tt" : "h:mm tt");
+        var fmt = TimeColumn.Format(style.H24, style.Seconds);
         if (longDate) fmt = "yyyy-MM-dd " + fmt;
         return local.ToString(fmt, CultureInfo.InvariantCulture);
     }
@@ -222,7 +260,7 @@ internal sealed class LineLayout
                 runs.Add(new Run
                 {
                     Text = runStart == 0 && end == n ? text : text.Substring(runStart, end - runStart),
-                    X = runX, W = x - runX, Colour = col, ColourKind = ck, Font = font, Link = link, Match = match,
+                    X = runX, W = x - runX, Colour = col, ColourKind = ck, Font = font, Link = link, Match = match, Style = mark,
                 });
             }
             runStart = end;
@@ -309,6 +347,19 @@ internal sealed class LineLayout
             i = j;
         }
         Flush(n);
+    }
+
+    /// <summary>Bold when the bold font has every character of text, else regular: bold never loses a character (the
+    /// default choice's bold font holds only BoldGlyphs.Ranges; a Japanese or symbol piece keeps its glyphs).</summary>
+    private FontRole BoldOrRegular(string text) => BoldGlyphs.Covers(text, boldHas ??= BoldHas) ? FontRole.Bold : FontRole.Regular;
+
+    private Func<char, bool>? boldHas;
+
+    private bool BoldHas(char c)
+    {
+        var bold = fonts.Bold;
+        if (bold.IsNull) return BoldGlyphs.InRanges(c);
+        unsafe { return bold.FindGlyphNoFallback(c) != null; }
     }
 
     private float Measure(string s, FontRole role) => Measure(s.AsSpan(), role);

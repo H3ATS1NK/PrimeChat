@@ -171,8 +171,10 @@ public sealed class Configuration : IPluginConfiguration
         s.LootKeywords.RemoveAll(k => string.IsNullOrWhiteSpace(k) || !seen.Add(k));
         s.Tabs ??= new List<TabDefinition>();
         s.Tabs.RemoveAll(t => t == null);
+        s.HiddenTellTabs ??= new List<TabDefinition>();
+        s.HiddenTellTabs.RemoveAll(t => t == null);
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var t in s.Tabs)
+        foreach (var t in System.Linq.Enumerable.Concat(s.Tabs, s.HiddenTellTabs))
         {
             if (string.IsNullOrEmpty(t.Id) || !ids.Add(t.Id)) { t.Id = Guid.NewGuid().ToString("N"); ids.Add(t.Id); }
             t.Name ??= "Tab";
@@ -181,6 +183,7 @@ public sealed class Configuration : IPluginConfiguration
             t.Rules.RemoveAll(r => r == null);
             foreach (var r in t.Rules) r.Pattern ??= "";
         }
+        TellTabs.Normalise(s.Tabs, s.HiddenTellTabs); // hidden tell tabs in their own list, each marked hidden
         s.HistoryExcludedChannels ??= d.HistoryExcludedChannels;
         s.HighlightKeywords ??= new List<string>();
         var kw = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

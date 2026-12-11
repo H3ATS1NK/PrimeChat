@@ -153,6 +153,9 @@ internal sealed class SettingsWindow : Window
             ImGui.Unindent();
         }
         Check("Bold sender names", s.BoldSenders, v => s.BoldSenders = v);
+        Check("Show Discord text marks as styling", s.TextMarks, v => s.TextMarks = v);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("*bold* or **bold**, _italic_, __underline__, ~~strikethrough~~; \"speech\" in italics; `backticks` stay as typed.\nMarks change only how lines look here: they are sent as you typed them.");
         Check("Group messages from the same sender", s.GroupConsecutive, v => s.GroupConsecutive = v);
         if (s.GroupConsecutive)
         {
@@ -362,11 +365,38 @@ internal sealed class SettingsWindow : Window
 
     // ------------------------------------------------------------------ Colours
 
+    /// <summary>A checkbox "label" with a colour picker: on = your own colour for those lines, off = the channel colour.</summary>
+    private void OwnColourRow(string label, uint? value, Action<uint?> set, ChatChannel defaultFrom)
+    {
+        ImGui.PushID(label);
+        var on = value.HasValue;
+        if (ImGui.Checkbox(label, ref on))
+        {
+            set(on ? Theme.ToRgba(ui.Host.ChannelColour(defaultFrom)) | 0xFF : null);
+            Changed();
+        }
+        if (value.HasValue)
+        {
+            ImGui.SameLine();
+            var col = Theme.FromRgba(value.Value);
+            if (ImGui.ColorEdit4("##own", ref col, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoLabel))
+            {
+                col.W = 1f;
+                set(Theme.ToRgba(col));
+            }
+            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        }
+        ImGui.PopID();
+    }
+
     private void Colours()
     {
         var s = S;
         Check("Use the colours from the game's Log Window settings", s.UseGameColours, v => s.UseGameColours = v);
         ImGui.Checkbox("Only show player chat channels", ref onlyPlayerColours);
+        OwnColourRow("My colour for my say and tell lines", s.MyColour, v => s.MyColour = v, ChatChannel.Say);
+        Hint("On this PC. A tell partner can have a colour of their own: right-click their tell tab.");
+        ImGui.Spacing();
         Hint("Click a colour to change it. Reset goes back to the game's colour.");
         ImGui.Spacing();
 
@@ -500,7 +530,7 @@ internal sealed class SettingsWindow : Window
         ImGui.SameLine();
         if (tab.TellPartner != null)
         {
-            if (PrimeTheme.SecondaryButton("Close tell tab")) { ui.RemoveTab(tab.Id); return; }
+            if (PrimeTheme.SecondaryButton("Close tell tab")) { ui.CloseTellTab(tab.Id); return; }
         }
         else if (!confirmDelete)
         {
@@ -660,7 +690,7 @@ internal sealed class SettingsWindow : Window
     {
         var s = S;
         Hint("Show: like any line. Fold: a run of these becomes one line \"12 loot messages\" (click to open). Hide: not shown (still saved in history).");
-        Hint("Tabs with \"Fold / hide spam\" off (like System / Loot) always show everything.");
+        Hint("Tabs with \"Fold / hide spam\" off (like Sys) always show everything.");
         if (ImGui.BeginTable("##pc_spam", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
         {
             try
@@ -870,6 +900,7 @@ internal sealed class SettingsWindow : Window
             ("Ctrl+R", "Reply to the last tell (fills in the input; you still press Enter)"),
             ("Alt+U", "Next tab with unread lines"),
             ("Ctrl+U", "Back to the \"New\" marker"),
+            ("Ctrl+W", "Close the tell tab on screen when the input box is empty (it comes back as you left it at the next tell)"),
             ("/", "Start typing a command"),
             ("Menu key or Shift+F10", "Menu of the focused message or link"),
             ("Mouse", "Wheel scrolls, hover shows details, click opens, right-click shows a menu"),
@@ -887,6 +918,7 @@ internal sealed class SettingsWindow : Window
             ("Y / Triangle", "Edit the focused text field"),
             ("L1 / R1", "Previous / next tab"),
             ("L2", "Next tab with unread lines"),
+            ("R2", "Close the tell tab on screen when the input box is empty (it comes back as you left it at the next tell)"),
             ("Right stick", "Scroll"),
             ("R3", "Jump to the newest message"),
             ("Select", "Menu of the focused message or link"),

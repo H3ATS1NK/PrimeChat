@@ -105,7 +105,7 @@ public class TabStripTests
         Assert.DoesNotContain("FittingPolicyScroll", code);
         Assert.DoesNotContain("ListPopupButton", code);
         Assert.Contains("TabStrip.Layout(", code);
-        Assert.Contains("pendingSelect ?? Current?.Id", code); // the tab about to be selected (L1/R1) is placed on the strip
+        Assert.Contains("landing.Pending ?? Current?.Id", code); // the tab about to be selected (L1/R1, a landing) is placed on the strip
         // cycling covers every tab, on the strip or in the menu
         Assert.Matches(new Regex(@"public void Step\(int dir\)\s*\{\s*var tabs = ui\.Host\.Settings\.Tabs;"), code);
     }

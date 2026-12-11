@@ -183,7 +183,9 @@ internal sealed class LinePainter
         if (DimEmotes && m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote) alpha *= 0.72f;
 
         // text
-        var channelCol = ui.ChannelU32(m.Channel);
+        // a colour the player picked for their own say or tell lines, or for this tell partner, replaces the channel colour
+        var own = ui.Own.For(m);
+        var channelCol = own.HasValue ? Theme.PackRgba(own.Value | 0xFF) : ui.ChannelU32(m.Channel);
         var mutedCol = Theme.Pack(Theme.Muted);
         for (var r = from; r < to; r++)
         {
@@ -197,7 +199,9 @@ internal sealed class LinePainter
             col = Theme.MulAlpha(col, alpha);
             var pos = new Vector2(p.X + run.X, p.Y + fonts.YOffset(run.Font));
             if (run.Match) dl.AddRectFilled(new Vector2(p.X + run.X, p.Y), new Vector2(p.X + run.X + run.W, p.Y + lineH), Theme.MatchBg);
+            var vtx = run.Style != MarkStyle.None ? MarkDraw.VertexCount(dl) : 0;
             ImGui.AddText(dl, fonts.Font(run.Font), fonts.Size(run.Font), pos, col, run.Text);
+            if (run.Style != MarkStyle.None) MarkDraw.After(dl, vtx, run.Style, pos, fonts.Size(run.Font), TrimmedWidth(run, fonts), col);
             if (run.Link != null && ReferenceEquals(run.Link, hoveredLink))
             {
                 var uy = p.Y + fonts.YOffset(run.Font) + fonts.Size(run.Font) + 1f;

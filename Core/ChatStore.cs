@@ -60,6 +60,7 @@ public sealed class ChatStore
     private readonly List<ChatMessage> unrouted = new();
     private List<TabState> tabs = new();
     private readonly List<TabDefinition> created = new();
+    private readonly List<TabDefinition> hidden = new(); // hidden tell tabs (clones), shown again at the next tell with that person
     private long nextId = FirstLiveId;
     private long nextHistoryId = FirstLiveId - 1;
     private long version;
@@ -80,13 +81,14 @@ public sealed class ChatStore
     private int tellTabsCompleted;
     private readonly HashSet<string> refusedPartners = new(StringComparer.OrdinalIgnoreCase);
 
-    public ChatStore(int capacity, IEnumerable<TabDefinition> tabs, bool autoTellTabs = true, int maxTellTabs = 8)
+    public ChatStore(int capacity, IEnumerable<TabDefinition> tabs, bool autoTellTabs = true, int maxTellTabs = 8,
+                     IEnumerable<TabDefinition>? hiddenTellTabs = null)
     {
         Capacity = Math.Clamp(capacity, 500, 50_000);
         UnroutedCapacity = Math.Clamp(Capacity / 2, 250, 5_000);
         AutoTellTabs = autoTellTabs;
         MaxTellTabs = maxTellTabs;
-        SetTabs(tabs ?? Array.Empty<TabDefinition>());
+        SetTabs(tabs ?? Array.Empty<TabDefinition>(), hiddenTellTabs);
     }
 
     public int Capacity { get; }
@@ -140,16 +142,35 @@ public sealed class ChatStore
                 }
             }
 
-            if (AutoTellTabs && !routedToTellTab && Channels.IsTell(message.Channel) && message.SenderName.Length > 0)
+            if (!routedToTellTab && Channels.IsTell(message.Channel) && message.SenderName.Length > 0)
             {
                 var partner = message.SenderTellTarget; // with the home world whenever known, also your own world
-                if (!HasTellTabFor(partner))
+                var parked = HiddenIndexFor(partner);
+                // a hidden tab comes back whether or not auto tell tabs is on; a new one only when it is on
+                if ((parked >= 0 || AutoTellTabs) && !HasTellTabFor(partner))
                 {
                     if (CountTellTabs() < MaxTellTabs)
                     {
-                        var def = TabPresets.TellTab(partner);
+                        TabDefinition def;
+                        var at = tabs.Count;
+                        if (parked >= 0)
+                        {
+                            // shown again as the player left it: id, name, options, rules, pin, place in the row
+                            def = hidden[parked];
+                            hidden.RemoveAt(parked);
+                            if (def.HiddenAt >= 0) at = Math.Min(def.HiddenAt, tabs.Count);
+                            def.Hidden = false;
+                            def.HiddenAt = -1;
+                            if (def.TellPartner!.IndexOf('@') < 0 && message.SenderTellWorld.Length > 0)
+                            {
+                                def.TellPartner = partner; // it learns the world, as a shown tab does
+                                def.LastTellTarget = partner;
+                            }
+                        }
+                        else def = TabPresets.TellTab(partner);
                         var state = NewState(def);
-                        tabs.Add(state);
+                        FillFromLogs(state); // a tab shown again or made again shows the earlier lines, none of them unread
+                        tabs.Insert(at, state);
                         created.Add(def.Clone());
                         refusedPartners.Remove(partner);
                         if (state.Matcher.Matches(message)) { Route(state, message, ref quiet); routed = true; }
@@ -192,6 +213,30 @@ public sealed class ChatStore
         var s = new TabState(def);
         s.Version = s.Epoch = ++stamp;
         return s;
+    }
+
+    /// <summary>
+    /// A new tab's feed from both logs (Id order, capped), never unread. Lines of the "no tab" log that it shows move to
+    /// the main log, as in SetTabs, so later spam cannot push them out. Under the lock; O(lines in memory), once per new tab.
+    /// </summary>
+    private void FillFromLogs(TabState state)
+    {
+        var fromAll = new List<ChatMessage>();
+        var fromUnrouted = new List<ChatMessage>();
+        foreach (var m in all) if (state.Matcher.Matches(m)) fromAll.Add(m);
+        foreach (var m in unrouted) if (state.Matcher.Matches(m)) fromUnrouted.Add(m);
+        if (fromAll.Count == 0 && fromUnrouted.Count == 0) return;
+        MergeById(fromAll, fromUnrouted, null, state.Feed);
+        TrimTo(state.Feed, Capacity);
+        state.Version = state.Epoch = ++stamp;
+        if (fromUnrouted.Count == 0) return;
+        var moved = new HashSet<ChatMessage>(fromUnrouted);
+        unrouted.RemoveAll(moved.Contains);
+        var merged = new List<ChatMessage>(all.Count + fromUnrouted.Count);
+        MergeById(all, fromUnrouted, null, merged);
+        all.Clear();
+        all.AddRange(merged);
+        TrimTo(all, Capacity);
     }
 
     private void Route(TabState t, ChatMessage message, ref int quiet)
@@ -283,12 +328,23 @@ public sealed class ChatStore
         return false;
     }
 
+    /// <summary>The cap counts shown tell tabs only (the store holds shown tabs; hidden ones wait in 'hidden').</summary>
     private int CountTellTabs()
     {
         var n = 0;
-        foreach (var t in tabs) if (t.Def.TellPartner != null) n++;
+        foreach (var t in tabs) if (TellTabs.IsShown(t.Def) && TellTabs.IsPerPerson(t.Def)) n++;
         return n;
     }
+
+    private int HiddenIndexFor(string partner)
+    {
+        for (var i = 0; i < hidden.Count; i++)
+            if (TellTarget.SamePerson(hidden[i].TellPartner, partner)) return i;
+        return -1;
+    }
+
+    /// <summary>Hidden tell tabs (clones), for tests and diagnostics.</summary>
+    public List<TabDefinition> HiddenTellTabsSnapshot() { lock (gate) return hidden.ConvertAll(t => t.Clone()); }
 
     /// <summary>Chunked trim (amortised O(1)). True when something was removed.</summary>
     private static bool Trim(List<ChatMessage> list, int cap)
@@ -422,13 +478,25 @@ public sealed class ChatStore
     /// <summary>
     /// Replaces the tab set (clones them), recompiles matchers and re-routes. A tab that still exists keeps what it
     /// showed (its old feed, re-checked against its new rules) plus every matching message of both logs, so changing a
-    /// setting never empties a tab. Unread survives for tab ids that still exist.
+    /// setting never empties a tab. Unread survives for tab ids that still exist. Only shown tabs are taken
+    /// (TellTabs.IsShown). hiddenTellTabs (when not null) replaces the hidden tell tabs the next tell can show again.
     /// </summary>
-    public void SetTabs(IEnumerable<TabDefinition> newTabs)
+    public void SetTabs(IEnumerable<TabDefinition> newTabs, IEnumerable<TabDefinition>? hiddenTellTabs = null)
     {
         if (newTabs == null) return;
         lock (gate)
         {
+            if (hiddenTellTabs != null)
+            {
+                hidden.Clear();
+                foreach (var h in hiddenTellTabs)
+                {
+                    if (h?.TellPartner == null) continue;
+                    var c = h.Clone();
+                    c.Hidden = true;
+                    hidden.Add(c);
+                }
+            }
             var old = new Dictionary<string, TabState>(StringComparer.Ordinal);
             foreach (var t in tabs) old[t.Def.Id] = t;
 
@@ -440,7 +508,7 @@ public sealed class ChatStore
             var changedTabs = new List<TabState>(); // tabs whose routing is new or changed: only these are re-matched
             foreach (var def in newTabs)
             {
-                if (def == null) continue;
+                if (def == null || !TellTabs.IsShown(def)) continue;
                 var clone = def.Clone();
                 if (string.IsNullOrEmpty(clone.Id)) clone.Id = Guid.NewGuid().ToString("N");
                 if (!seen.Add(clone.Id)) continue;

@@ -104,6 +104,10 @@ public sealed class DesktopFeedStyle
     public bool ShowTimestamps { get; init; } = true;
     public bool Use24HourClock { get; init; } = true;
     public bool ShowSeconds { get; init; }
+    /// <summary>Discord's text marks drawn as styling (bold, italic, underline, strikethrough), like the chat window.</summary>
+    public bool TextMarks { get; init; } = true;
+    /// <summary>Colours the player picked for their own say and tell lines and for tell partners (null = none).</summary>
+    public OwnColours? Own { get; init; }
     public IReadOnlyDictionary<ChatChannel, uint>? ColourOverrides { get; init; }
 }
 
@@ -181,7 +185,7 @@ public static class DesktopRtf
                             body.Append(@"\cf1 ").Append(Escape(m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture))).Append(' ');
                         if (style.ShowTags)
                             body.Append(@"\cf4 [").Append(Escape(Channels.ShortTag(m.Channel))).Append("] ");
-                        if (m.SenderName.Length > 0)
+                        if (m.SenderName.Length > 0 && !(style.TextMarks && m.IsActionLine))
                         {
                             var who = Escape(m.SenderDisplay);
                             if (m.Channel == ChatChannel.TellOutgoing)
@@ -199,37 +203,53 @@ public static class DesktopRtf
                         body.Append(@"\li360");
                     }
 
-                    var chColId = ColorId(ChannelColor(m.Channel));
+                    var chColId = ColorId(style.Own?.For(m) ?? ChannelColor(m.Channel)); // your own colours first (this PC only)
                     if (m.Segments.Count == 0)
                     {
                         body.Append(@"\cf").Append(chColId.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(Escape(m.PlainText));
                     }
                     else
                     {
-                        var italic = false;
+                        // Discord's marks as RTF styling (Core.TextMarks); the game's own italics too
+                        var on = MarkStyle.None;
                         var lastColId = -1;
-                        foreach (var seg in m.Segments)
+                        var pieces = style.TextMarks ? TextMarks.Apply(m.Segments) : TextMarks.AsTyped(m.Segments);
+                        foreach (var piece in pieces)
                         {
-                            if (string.IsNullOrEmpty(seg.Text)) continue;
+                            var seg = piece.Seg;
+                            if (string.IsNullOrEmpty(piece.Text)) continue;
                             var segColId = seg.Color.HasValue && (seg.Color.Value & 0xFFu) > 0 ? ColorId(seg.Color.Value) : chColId;
-                            var wroteCol = segColId != lastColId;
-                            if (wroteCol)
+                            var wrote = false;
+                            if (segColId != lastColId)
                             {
                                 body.Append(@"\cf").Append(segColId.ToString(CultureInfo.InvariantCulture));
                                 lastColId = segColId;
+                                wrote = true;
                             }
-                            if (seg.Italic != italic)
+                            var want = piece.Style & (MarkStyle.Bold | MarkStyle.Italic | MarkStyle.Underline | MarkStyle.Strike);
+                            if (want != on)
                             {
-                                body.Append(seg.Italic ? @"\i " : @"\i0 ");
-                                italic = seg.Italic;
+                                if ((want & MarkStyle.Bold) != (on & MarkStyle.Bold)) body.Append((want & MarkStyle.Bold) != 0 ? @"\b" : @"\b0");
+                                if ((want & MarkStyle.Italic) != (on & MarkStyle.Italic)) body.Append((want & MarkStyle.Italic) != 0 ? @"\i" : @"\i0");
+                                if ((want & MarkStyle.Underline) != (on & MarkStyle.Underline)) body.Append((want & MarkStyle.Underline) != 0 ? @"\ul" : @"\ul0");
+                                if ((want & MarkStyle.Strike) != (on & MarkStyle.Strike)) body.Append((want & MarkStyle.Strike) != 0 ? @"\strike" : @"\strike0");
+                                on = want;
+                                wrote = true;
                             }
-                            else if (wroteCol)
-                            {
-                                body.Append(' ');
-                            }
-                            body.Append(Escape(seg.Text));
+                            if (wrote) body.Append(' ');
+                            body.Append(Escape(piece.Text));
                         }
-                        if (italic) body.Append(@"\i0");
+                        if ((on & MarkStyle.Bold) != 0) body.Append(@"\b0");
+                        if ((on & MarkStyle.Italic) != 0) body.Append(@"\i0");
+                        if ((on & MarkStyle.Underline) != 0) body.Append(@"\ul0");
+                        if ((on & MarkStyle.Strike) != 0) body.Append(@"\strike0");
+                        if (style.TextMarks && m.IsActionLine)
+                        {
+                            // an action line ("*waves*"): the speaker small at the end
+                            var small = Math.Max(8, halfPt * 86 / 100).ToString(CultureInfo.InvariantCulture);
+                            body.Append(@"\cf1\fs").Append(small).Append("  ").Append(m.Channel == ChatChannel.TellOutgoing ? ">> " : "")
+                                .Append(Escape(m.SenderDisplay)).Append(@"\fs").Append(halfPt.ToString(CultureInfo.InvariantCulture)).Append(' ');
+                        }
                     }
                     body.Append(@"\par ");
                     break;

@@ -11,8 +11,6 @@ using PrimeShared;
 
 namespace PrimeChat.UI;
 
-internal enum StatusKind : byte { Info, Warning, Error }
-
 /// <summary>
 /// The UI as seen by the bridge, and the shared per-frame state of the UI parts (fonts, colours, input state).
 /// The UI reaches the game only through <see cref="IChatHost"/>. Every draw entry point is wrapped in try/catch.
@@ -74,6 +72,10 @@ public sealed class ChatUi : IChatUi
     // ---- per-frame state (set by ChatWindow.BeginFrame)
     internal FontSet Fonts;
     internal LayoutStyle Style;
+    /// <summary>The colours the player picked for their own lines and tell partners (Core.OwnColours).</summary>
+    internal OwnColours Own = OwnColours.None;
+    private uint? ownMine;
+    private int ownVersion = -1;
     internal bool NavVisible { get; private set; }
     internal bool PadMode => Pad.Active;
     internal bool PadBackPressed => Pad.BackPressed;
@@ -278,6 +280,14 @@ public sealed class ChatUi : IChatUi
         Style.H24 = s.Use24HourClock;
         Style.Seconds = s.ShowSeconds;
         Style.BoldSenders = s.BoldSenders;
+        Style.TextMarks = s.TextMarks;
+        if (s.MyColour != ownMine || SettingsVersion != ownVersion)
+        {
+            // your own colours (this PC only): rebuilt when one changes, live while a picker is dragged
+            ownMine = s.MyColour;
+            ownVersion = SettingsVersion;
+            Own = s.OwnColoursSnapshot();
+        }
         if (PrimeTheme.Fonts != null && PrimeTheme.Fonts.Enabled != s.GameFontForUi) PrimeTheme.Fonts.Enabled = s.GameFontForUi;
     }
 
@@ -313,24 +323,16 @@ public sealed class ChatUi : IChatUi
         catch (Exception ex) { ReportError(ex, "settings changed"); }
     }
 
-    private sealed record StatusEntry(string Text, StatusKind Kind, long At);
-    private volatile StatusEntry? statusEntry;
+    private readonly StatusLine status = new();
 
     public void ReportNotSent(string message) => SetStatus(message, StatusKind.Warning);
     public void ReportInfo(string message) => SetStatus(message, StatusKind.Info);
 
-    internal void SetStatus(string text, StatusKind kind) =>
-        statusEntry = string.IsNullOrEmpty(text) ? null : new StatusEntry(text, kind, Environment.TickCount64);
+    internal void SetStatus(string text, StatusKind kind) => status.Set(text, kind);
 
-    /// <summary>The current status line text (empty when expired).</summary>
-    internal (string Text, StatusKind Kind) CurrentStatus()
-    {
-        var cur = statusEntry;
-        if (cur == null || cur.Text.Length == 0) return ("", StatusKind.Info);
-        var life = cur.Kind == StatusKind.Info ? 5000 : cur.Kind == StatusKind.Warning ? 10000 : 15000;
-        if (Environment.TickCount64 - cur.At > life) { statusEntry = null; return ("", StatusKind.Info); }
-        return (cur.Text, cur.Kind);
-    }
+    /// <summary>The current status line text (empty when expired). A note's time starts at its first draw (StatusLine),
+    /// so one set while the window was hidden (the put-away note at the title screen or at logout) is still seen.</summary>
+    internal (string Text, StatusKind Kind) CurrentStatus() => status.Current(Environment.TickCount64);
 
     internal void ReportError(Exception ex, string where)
     {
@@ -365,11 +367,48 @@ public sealed class ChatUi : IChatUi
 
     internal void RemoveTab(string tabId) => Main.Tabs.RemoveTab(tabId);
 
-    /// <summary>Select the tell tab for partner ("Name" or "Name@World"), creating it if needed.</summary>
+    /// <summary>Closes (hides) a per-person tell tab: the tab's ×, its menu, the settings, Ctrl+W, R2 on the pad. The tab
+    /// is kept whole (TellTabs.Hide) and comes back as it was at the next tell with that person; its lines stay in the
+    /// store and the history. The row never ends up empty. A line typed in the input box keeps its channel and person
+    /// (ChatWindow, InputAim).</summary>
+    internal void CloseTellTab(string tabId)
+    {
+        var s = Host.Settings;
+        var idx = IndexOfTab(s.Tabs, tabId);
+        var tab = TellTabs.Hide(s.Tabs, s.HiddenTellTabs, tabId);
+        if (tab == null) return;
+        Main.Tabs.Removed(tabId, idx);
+        Changed(true);
+        SetStatus(TellTabs.ClosedNote(tab.TellPartner!), StatusKind.Info);
+    }
+
+    /// <summary>Ctrl+W / R2: closes the tab on screen when it is a tell tab and the input box is empty (a typed line
+    /// never moves to another person or channel).</summary>
+    internal void CloseCurrentTellTab(bool pad = false)
+    {
+        if (!TellTabs.KeyMayClose(Input.Draft)) { SetStatus(TellTabs.KeyNeedsEmptyInputNote(pad), StatusKind.Info); return; }
+        var tab = CurrentTab;
+        if (TellTabs.IsPerPerson(tab)) CloseTellTab(tab!.Id);
+        else SetStatus(pad ? "R2 closes a tell tab. This tab is not one." : "Ctrl+W closes a tell tab. This tab is not one.", StatusKind.Info);
+    }
+
+    /// <summary>Pin or unpin a tell tab: a pinned one stays open after you log out.</summary>
+    internal void SetPinned(string tabId, bool pinned)
+    {
+        var tab = Host.Settings.Tabs.Find(t => t.Id == tabId);
+        if (!TellTabs.IsPerPerson(tab) || tab!.Pinned == pinned) return;
+        tab.Pinned = pinned;
+        Changed(true);
+        SetStatus(pinned ? "Pinned: this tell tab stays open after you log out." : "Unpinned: this tell tab hides when you log out.", StatusKind.Info);
+    }
+
+    /// <summary>Select the tell tab for partner ("Name" or "Name@World"): a shown one, else a hidden one shown again as it
+    /// was, else a new one. A tab opened by hand follows the same rules as any tell tab.</summary>
     internal void OpenTellTab(string partner)
     {
         if (string.IsNullOrWhiteSpace(partner)) return;
-        var tabs = Host.Settings.Tabs;
+        var s = Host.Settings;
+        var tabs = s.Tabs;
         foreach (var t in tabs)
         {
             if (t.TellPartner == null) continue;
@@ -379,8 +418,12 @@ public sealed class ChatUi : IChatUi
                 return;
             }
         }
-        var tab = TabPresets.TellTab(partner);
-        tabs.Add(tab);
+        var tab = TellTabs.Show(tabs, s.HiddenTellTabs, null, partner);
+        if (tab == null)
+        {
+            tab = TabPresets.TellTab(partner);
+            tabs.Add(tab);
+        }
         Changed(true);
         Main.Tabs.Select(tab.Id);
     }
@@ -428,14 +471,15 @@ public sealed class ChatUi : IChatUi
         return list;
     }
 
-    /// <summary>Closes every tell tab (the Tells tab and the history keep the lines).</summary>
+    /// <summary>"Close all tell tabs": hides every unpinned tell tab through the same rule as the end of a session
+    /// (TellTabs.EndSession); pinned tabs stay; each hidden one comes back as it was at the next tell with that person.</summary>
     internal void CloseAllTellTabs()
     {
-        var tabs = Host.Settings.Tabs;
-        var n = tabs.RemoveAll(t => t.TellPartner != null);
-        if (n == 0) { SetStatus("There are no tell tabs.", StatusKind.Info); return; }
-        Changed(true);
-        SetStatus(n.ToString(CultureInfo.InvariantCulture) + (n == 1 ? " tell tab closed." : " tell tabs closed."), StatusKind.Info);
+        var s = Host.Settings;
+        var n = TellTabs.EndSession(s.Tabs, s.HiddenTellTabs);
+        var pinned = TellTabs.CountShown(s.Tabs);
+        if (n > 0) Changed(true);
+        SetStatus(TellTabs.ClosedAllNote(n, pinned), StatusKind.Info);
     }
 
     internal void MarkAllRead()

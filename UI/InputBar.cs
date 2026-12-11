@@ -97,6 +97,7 @@ internal sealed class InputBar
 
     public void SetChannel(SendChannel c, string? target, bool focus)
     {
+        keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
         auto.HandChoice(ui.CurrentTab?.Id);
         channel = c;
         if (target != null) tellTarget = target;
@@ -122,12 +123,21 @@ internal sealed class InputBar
         if (current.Trim().Length > 0) ui.SetStatus("Item link added to the end of your line.", StatusKind.Info);
     }
 
-    /// <summary>Tab switched: load that tab's last channel and tell target.</summary>
-    public void LoadTab(TabDefinition tab)
+    /// <summary>The line typed so far ("" when the box is empty).</summary>
+    internal string Draft => text;
+
+    /// <summary>The one aim rule (Core.AimKeep): on while a typed line keeps the channel and person of a tab that left the row.</summary>
+    private readonly AimKeep keep = new();
+
+    /// <summary>Tab switched: load that tab's last channel and tell target. follow=false (InputAim: the tab on screen left
+    /// the row while a line was typed): the line keeps its channel and person; once it is sent the box follows the tab
+    /// on screen again.</summary>
+    public void LoadTab(TabDefinition tab, bool follow = true)
     {
         if (tab.Id == tabId) return;
         tabId = tab.Id;
         tabPartner = tab.TellPartner;
+        if (!keep.TabChanged(follow)) return;
         if (tab.TellPartner != null)
         {
             channel = SendChannel.Tell;
@@ -138,11 +148,22 @@ internal sealed class InputBar
         tellTarget = tab.LastTellTarget ?? "";
     }
 
-    /// <summary>The shown tell tab learned its partner's world (a saved "First Last" became "First Last@World"): follow it,
-    /// so the box shows and sends that person and never a guess.</summary>
+    /// <summary>Every frame for the tab on screen. The shown tell tab learned its partner's world (a saved "First Last" became
+    /// "First Last@World"): follow it, so the box shows and sends that person and never a guess. Through the one aim rule
+    /// (Core.AimKeep): a kept line keeps its channel and person; once the box is empty again it follows the tab on
+    /// screen.</summary>
     public void RefreshPartner(TabDefinition tab)
     {
-        if (tab.Id != tabId || tab.TellPartner == null || tab.TellPartner == tabPartner) return;
+        if (tab.Id != tabId) return;
+        if (keep.Kept)
+        {
+            tabPartner = tab.TellPartner;
+            if (!keep.ReleaseIfEmpty(text)) return; // a kept line keeps its aim; cleared by hand, the box follows the tab
+            tabId = null;
+            LoadTab(tab);
+            return;
+        }
+        if (tab.TellPartner == null || tab.TellPartner == tabPartner) return;
         tabPartner = tab.TellPartner;
         if (channel == SendChannel.Tell) tellTarget = tab.TellPartner.Trim();
     }
@@ -152,6 +173,7 @@ internal sealed class InputBar
         var idx = Array.IndexOf(AllChannels, channel);
         idx = (idx + dir + AllChannels.Length) % AllChannels.Length;
         channel = AllChannels[idx];
+        keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
         auto.HandChoice(ui.CurrentTab?.Id);
         RememberChannel();
     }
@@ -333,6 +355,7 @@ internal sealed class InputBar
                 if (ImGui.Selectable(SendChannels.Label(c), selected))
                 {
                     channel = c;
+                    keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
                     auto.HandChoice(ui.CurrentTab?.Id);
                     RememberChannel();
                     if (c != SendChannel.Tell || tellTarget.Length > 0) { focusRequested = true; moveCursorToEnd = true; }
@@ -352,6 +375,7 @@ internal sealed class InputBar
         ImGui.SetNextItemWidth(ImGui.CalcTextSize("Firstname Lastname@World").X * 0.9f);
         if (ImGui.InputTextWithHint("##pc_tell", "First Last@World", ref tellTarget, 64, ImGuiInputTextFlags.EnterReturnsTrue))
         { focusRequested = true; moveCursorToEnd = true; }
+        if (ImGui.IsItemEdited()) keep.HandPick(); // the player's own person: the keep ends, nothing re-aims
         // Shown = sent: a "First Last" without a world gets, visibly and before Enter, the world it would be sent to
         // (the sender's home world when Prime Chat saw them, else the world you are on). Change it here if it is wrong.
         if (!ImGui.IsItemActive() && tellTarget.Length > 0 && tellTarget.IndexOf('@') < 0)
@@ -381,6 +405,7 @@ internal sealed class InputBar
                     if (ImGui.Selectable(partner))
                     {
                         tellTarget = partner;
+                        keep.HandPick(); // the player's pick: the keep ends, nothing re-aims
                         RememberChannel();
                         focusRequested = true;
                         moveCursorToEnd = true;
@@ -454,7 +479,14 @@ internal sealed class InputBar
             pendingAppend = null;
             pendingReplace = null;
             pending.Clear();
-            if (!isCommand) RememberChannel();
+            if (keep.Sent())
+            {
+                // the line went where it was aimed; the box follows the tab on screen again (nothing remembered on it)
+                var shown = ui.CurrentTab;
+                tabId = null;
+                if (shown != null) LoadTab(shown);
+            }
+            else if (!isCommand) RememberChannel();
             ui.SetStatus("", StatusKind.Info);
             focusRequested = ui.Host.Settings.StayInInputAfterSend;
             return;

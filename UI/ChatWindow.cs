@@ -390,10 +390,14 @@ internal sealed class ChatWindow : Window
             if (tab.Id != shownTabId || needVisit)
             {
                 if (tab.Id != shownTabId) { filterOpen = false; filterBuf = ""; }
+                // a typed line follows the tab only when the player picked it (recorded by the tab bar, Core.TabLanding);
+                // a tab that left the row, and every step of the landing after it, keep the line's channel and person
+                var picked = shownTabId == null || (tab.Id != shownTabId && Tabs.Landing.TakePick(tab.Id));
+                var follow = InputAim.FollowsTab(picked, ui.Input.Draft);
                 shownTabId = tab.Id;
                 needVisit = false;
                 feed.BeginVisit(tab.Id, store.FirstUnreadId(tab.Id));
-                ui.Input.LoadTab(tab);
+                ui.Input.LoadTab(tab, follow);
             }
             else ui.Input.RefreshPartner(tab);
             if (!storeActiveSet || store.ActiveTabId != tab.Id)
@@ -817,7 +821,7 @@ internal sealed class ChatWindow : Window
         if (n == seenTellRefusals) return;
         seenTellRefusals = n;
         ui.SetStatus("Tell tab limit reached (" + s.MaxTellTabs.ToString(CultureInfo.InvariantCulture)
-                     + "): new tells show in the Tells tab. Close tell tabs (+ menu) or raise the limit in the settings.", StatusKind.Info);
+                     + "): new tells show in the Tell tab. Close tell tabs (+ menu) or raise the limit in the settings.", StatusKind.Info);
     }
 
     // ------------------------------------------------------------------ keyboard (first-class)
@@ -842,6 +846,7 @@ internal sealed class ChatWindow : Window
         if (ctrl && ImGui.IsKeyPressed(ImGuiKey.F, false)) ui.Search.Toggle();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.U, false)) JumpToNew();
+        if (ctrl && !alt && !shift && ImGui.IsKeyPressed(ImGuiKey.W, false)) ui.CloseCurrentTellTab();
         if (alt && !ctrl)
         {
             for (var k = 0; k < 9; k++)
