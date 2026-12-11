@@ -217,7 +217,7 @@ public sealed class DesktopTabPicker
     /// After the tab on screen changed (and once at the start): aim the input box at the tab (its channel, or the tell
     /// tab's person) when the player picked the tab or nothing is typed; KEEP the box's channel and person when the tab
     /// changed by a close or went away elsewhere while a line was typed, so the line goes where it was typed. A kept aim
-    /// stays until the player picks a tab or the line is sent (<see cref="LineSent"/>). <see cref="DesktopAim.None"/> when the box was already set for this tab.
+    /// stays until the player picks a tab or the box is empty (<see cref="InputEmptied"/>). <see cref="DesktopAim.None"/> when the box was already set for this tab.
     /// </summary>
     public DesktopAim Aim(bool draftTyped)
     {
@@ -229,9 +229,9 @@ public sealed class DesktopTabPicker
         return keep ? DesktopAim.Keep : DesktopAim.ToTab;
     }
 
-    /// <summary>The typed line went out and the box is empty. A box kept for that line follows the tab on screen again at
-    /// the next <see cref="Aim"/>, as the chat window does after sending a kept line.</summary>
-    public void LineSent()
+    /// <summary>The input box is empty: its line was sent or cleared by hand. A box kept for that line follows the tab on
+    /// screen again at the next <see cref="Aim"/> (the chat window does the same after sending a kept line).</summary>
+    public void InputEmptied()
     {
         if (kept) aimedFor = null;
         kept = false;

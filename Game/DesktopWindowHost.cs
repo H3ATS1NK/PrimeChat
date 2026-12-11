@@ -433,7 +433,12 @@ internal sealed class DesktopForm : Form
         Controls.Add(grid);
 
         status.Text = IdleText;
-        input.TextChanged += (_, _) => Guard(() => { if (!recallingHistory) history.ResetCursor(); UpdateCounter(); });
+        input.TextChanged += (_, _) => Guard(() =>
+        {
+            if (!recallingHistory) history.ResetCursor();
+            if (!DesktopTabs.HasDraft(input.Text)) { picker.InputEmptied(); ApplyTabChannel(); } // sent or cleared: a kept box follows the tab again
+            UpdateCounter();
+        });
         target.TextChanged += (_, _) => Guard(UpdateCounter);
         tabBox.SelectedIndexChanged += (_, _) => Guard(() =>
         {
@@ -711,12 +716,7 @@ internal sealed class DesktopForm : Form
             if (ok)
             {
                 history.Add(waitingText.Trim());
-                if (input.Text == waitingText) // the line went out: clear it (unless you typed on)
-                {
-                    input.Clear();
-                    picker.LineSent();
-                    ApplyTabChannel(); // a box kept for that line follows the tab on screen again
-                }
+                if (input.Text == waitingText) input.Clear(); // the line went out: clear it (unless you typed on)
                 SetStatus("Sent.");
             }
             else SetStatus(message.Length > 0 ? message : "Not sent.");

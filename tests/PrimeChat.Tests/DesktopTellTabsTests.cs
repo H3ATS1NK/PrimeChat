@@ -141,11 +141,29 @@ public class DesktopTellTabsTests
         Assert.Equal(DesktopAim.None, p.Aim(true));     // kept: the next read does not flip it
         Assert.Equal(DesktopAim.None, ReadThenAim(p, Without(tabs, "ann"), 4000, false, "see you at the gate"));
 
-        // the line went out: the box follows the tab on screen again, as the chat window does after a kept line
-        p.LineSent();
+        // the line went out (the box is empty): the box follows the tab on screen again, as the chat window does
+        p.InputEmptied();
         Assert.Equal(DesktopAim.ToTab, p.Aim(false));
-        p.LineSent();                                   // a line sent from a box that was not kept changes nothing
+        p.InputEmptied();                               // an empty box that was not kept changes nothing
         Assert.Equal(DesktopAim.None, p.Aim(false));
+    }
+
+    [Fact]
+    public void A_kept_box_follows_the_tab_again_once_the_line_is_cleared_by_hand()
+    {
+        // Ann closed with a line typed: kept for Ann. The player deletes the line and types "hi Bo" on Bo's tab: to Bo.
+        var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
+        var p = Picker("ann", tabs);
+        p.Aim(false);
+        var q = new DesktopTabActions();
+        p.Ask(p.CloseClick(1000, 500), q.TryQueue);     // the ×: lands on Bo
+        q.Drain(_ => { });
+        Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "ann"), 1010, q.Busy, "see you at the gate"));
+        p.InputEmptied();                               // the box became empty by hand
+        Assert.Equal(DesktopAim.ToTab, p.Aim(DesktopTabs.HasDraft("")));
+        Assert.Equal("bo", p.Shown!.Id);
+        Assert.Equal(DesktopAim.None, p.Aim(DesktopTabs.HasDraft("hi Bo"))); // typing on keeps Bo
+        Assert.Equal(DesktopAim.None, ReadThenAim(p, Without(tabs, "ann"), 5000, false, "hi Bo"));
     }
 
     [Fact]

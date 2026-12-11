@@ -108,11 +108,10 @@ public class DesktopTellTabsWiringTests
         // every change of the tab on screen goes through it: the picker's selection and every read of the tabs
         Assert.Contains("ApplyTabChannel();", Between(form, "tabBox.SelectedIndexChanged += ", "tabMenu.Opening += "));
         Assert.Contains("ApplyTabChannel();", Between(form, "private void RefreshTabs(", "private void ShowFeed("));
-        // once a kept line went out, the box follows the tab on screen again (as the chat window)
-        var sent = Between(form, "if (input.Text == waitingText)", "SetStatus(\"Sent.\");");
-        Assert.Contains("input.Clear();", sent);
-        Assert.Contains("picker.LineSent();", sent);
-        Assert.Contains("ApplyTabChannel();", sent);
+        // once the box is empty (the line was sent, which clears it, or cleared by hand), a kept box follows the tab again
+        var typing = Between(form, "input.TextChanged += ", "target.TextChanged += ");
+        Assert.Contains("if (!DesktopTabs.HasDraft(input.Text)) { picker.InputEmptied(); ApplyTabChannel(); }", typing);
+        Assert.Contains("if (input.Text == waitingText) input.Clear();", form);
         // W released while the tab menu had the keys arms Ctrl+W again
         Assert.Contains("tabMenu.Closed += (_, _) => picker.CloseKeyUp();", form);
         // the README says Ctrl+W needs an empty input box
