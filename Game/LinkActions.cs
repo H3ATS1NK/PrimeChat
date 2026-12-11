@@ -41,8 +41,9 @@ internal sealed class LinkActions
     }
 
     /// <summary>The player clicked another plugin's link: the handler that plugin registered with Dalamud for this command gets
-    /// it, with the link's text (the game's chat hands over the link itself; a handler that reads its text sees the same
-    /// words). A handler that throws: logged, and the status line says it took the link and failed.</summary>
+    /// it, as a text-only string of the link's words. The game's chat hands over the link itself: a handler that reads the
+    /// text sees the same words; one that reads the link payload gets a text payload here (a DalamudLinkPayload cannot be
+    /// built outside Dalamud). A handler that throws: logged, and the status line says it took the link and failed.</summary>
     public PluginLinkResult RunPluginLink(LinkInfo? link, string text)
     {
         if (link == null || link.Kind != LinkKind.Plugin || link.PluginName.Length == 0) return PluginLinkResult.NotTaken;

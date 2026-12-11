@@ -60,7 +60,8 @@ instructions with troubleshooting, see the
     action, and only when you click it. Add to Friend List and Add to Blacklist work when the player is nearby: Prime
     Chat targets them for a moment, runs the game's command, then puts your previous target back.
   - Web addresses: open in your browser after a confirm that shows the real address.
-  - Party Finder listings: open the listing in the game's Party Finder, as in the game's chat.
+  - Party Finder listings: open the listing in the game's Party Finder, as in the game's chat. Listings saved in the
+    history before this version stay text.
   - Other plugins' links: a click hands the link to the plugin that made it, as in the game's chat. Lines put back from
     the history show them as plain text.
   - Any message can be copied.

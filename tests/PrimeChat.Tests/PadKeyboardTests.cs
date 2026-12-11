@@ -305,13 +305,18 @@ public sealed class PadKeyboardTests
     }
 
     [Fact]
-    public void Source_StartOnAnEmptyLineSaysWhy_AndFocusIsTakenOnlyAsItOpens()
+    public void Source_StartOnAnEmptyLineSaysWhy_AndFocusIsTakenAsItOpensOrOnAPadPress()
     {
         var send = TestSource.Body(Src("UI", "InputBar.cs"), "internal void SendFromPadKeyboard()");
         var empty = send.IndexOf("ui.SetStatus(EmptyPadSendNote", StringComparison.Ordinal);
         Assert.True(empty > 0 && empty < send.IndexOf("TrySend();", StringComparison.Ordinal));
         var draw = TestSource.Body(Src("UI", "PadKeyboardView.cs"), "public void Draw()");
-        Assert.Contains("if (!shown || frame - lastFrame > 1) ImGui.SetNextWindowFocus();", draw);
+        Assert.Contains("if (!shown || frame - lastFrame > 1 || (padPressed && !focused)) ImGui.SetNextWindowFocus();", draw);
         Assert.Single(Regex.Matches(draw, @"SetNextWindowFocus\("));
+        // a pad press while another window has the focus (a mouse click there) takes it back (final review, item 3)
+        Assert.True(draw.IndexOf("padPressed = false;", StringComparison.Ordinal) > draw.IndexOf("SetNextWindowFocus();", StringComparison.Ordinal));
+        Assert.True(draw.IndexOf("focused = began && ImGui.IsWindowFocused();", StringComparison.Ordinal) > draw.IndexOf("ImGui.Begin(\"##pc_padkb\"", StringComparison.Ordinal));
+        var step = TestSource.Body(Src("UI", "PadKeyboardView.cs"), "public void Step(PadFrame pad, float dt)");
+        Assert.True(step.IndexOf("if (held != 0) padPressed = true;", StringComparison.Ordinal) is var p && p > 0 && p < step.IndexOf("Apply(Kb.Update(held, dt));", StringComparison.Ordinal));
     }
 }

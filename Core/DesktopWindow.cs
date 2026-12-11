@@ -119,7 +119,9 @@ public static class DesktopRtf
     // extended colour table for BuildFeed: 1 time, 2 sender, 3 fallback text, 4 tag/muted, 5 day divider, 6 unread marker; 7+ dynamic per-channel / segment colours
     private const string FeedHeaderPrefix = @"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}{\colortbl;\red150\green142\blue128;\red230\green196\blue120;\red236\green232\blue224;\red170\green160\blue140;\red210\green180\blue120;\red230\green175\blue90;";
 
-    /// <summary>Where each line of a RichTextBox's text ends: the index of every '\n' (paragraph ends and line breaks alike).</summary>
+    /// <summary>Where each line of a RichTextBox's text ends: the index of every '\n'. Measured (11 Dec 2026, the game's .NET
+    /// 10.0.14, msftedit 10.0.26100.9949, a box set up as the desktop feed): \par comes back as '\n', \line as a vertical
+    /// tab (0x0B), and the last \par as nothing. So a line break inside a message is not a line end here.</summary>
     public static int[] LineBreaks(string? boxText)
     {
         var breaks = new List<int>();
@@ -137,7 +139,7 @@ public static class DesktopRtf
     }
 
     /// <summary>How many line ends the RTF in <paramref name="rtf"/> from <paramref name="from"/> makes in the box: one per
-    /// \par and one per \line control word. Escaped backslashes and braces (\\, \{, \}) are text, not control words.</summary>
+    /// \par control word (a \line is a vertical tab there, see <see cref="LineBreaks"/>). Escaped backslashes and braces (\\, \{, \}) are text, not control words.</summary>
     private static int LineEnds(StringBuilder rtf, int from)
     {
         var n = 0;
@@ -149,8 +151,7 @@ public static class DesktopRtf
             var j = i + 1;
             while (j < rtf.Length && char.IsAsciiLetter(rtf[j])) j++;
             var len = j - i - 1;
-            if ((len == 3 && rtf[i + 1] == 'p' && rtf[i + 2] == 'a' && rtf[i + 3] == 'r')
-                || (len == 4 && rtf[i + 1] == 'l' && rtf[i + 2] == 'i' && rtf[i + 3] == 'n' && rtf[i + 4] == 'e')) n++;
+            if (len == 3 && rtf[i + 1] == 'p' && rtf[i + 2] == 'a' && rtf[i + 3] == 'r') n++;
             i = j - 1;
         }
         return n;
@@ -176,9 +177,9 @@ public static class DesktopRtf
     /// Renders <paramref name="rows"/> (built by <see cref="RowBuilder"/>) as RTF with per-channel colours, segment colours,
     /// italics, spam folding/hiding, day dividers, continuation indentation, and timestamp preferences.
     /// </summary>
-    /// <param name="lineRows">When given, filled with the row index of each line end the box will show, in order: a paragraph
-    /// ends one line, and each line break inside a message ends one more (a RichTextBox shows both as '\n'). The hover uses
-    /// it with <see cref="LineAt"/> to find the row under the mouse, see <see cref="SenderTip"/>.</param>
+    /// <param name="lineRows">When given, filled with the row index of each line end the box will show, in order: one per
+    /// paragraph (a line break inside a message is not one, see <see cref="LineBreaks"/>). The hover uses it with
+    /// <see cref="LineAt"/> to find the row under the mouse, see <see cref="SenderTip"/>.</param>
     public static string BuildFeed(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, int fromRow, DesktopFeedStyle? style = null,
         List<int>? lineRows = null)
     {

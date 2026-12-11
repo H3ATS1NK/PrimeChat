@@ -217,8 +217,9 @@ public class EmoteLineTests
 
     // ---- Refuter 2, N1: a message with a line break must not shift the hover ----
 
-    /// <summary>What a RichTextBox's Text shows for this feed, as far as line ends go: one '\n' per \par and per \line
-    /// control word, escaped characters as themselves, other control words dropped. Written apart from the feed's own
+    /// <summary>What a RichTextBox's Text shows for this feed, as measured on 11 Dec 2026 (the game's .NET 10.0.14, msftedit
+    /// 10.0.26100.9949, a box set up as the desktop feed, handle created): \par is '\n', \line a vertical tab (0x0B), the last
+    /// \par nothing; escaped characters as themselves, other control words dropped. Written apart from the feed's own
     /// counter, so the two are checked against each other.</summary>
     private static string BoxText(string rtf)
     {
@@ -236,10 +237,12 @@ public class EmoteLineTests
             var word = rtf.Substring(i + 1, j - i - 1);
             while (j < rtf.Length && (char.IsAsciiDigit(rtf[j]) || rtf[j] == '-')) j++;
             if (j < rtf.Length && rtf[j] == ' ') j++;
-            if (word is "par" or "line") sb.Append('\n');
+            if (word == "par") sb.Append('\n');
+            else if (word == "line") sb.Append((char)11);
             else if (word == "u") { sb.Append('?'); if (j < rtf.Length && rtf[j] == '?') j++; }
             i = j - 1;
         }
+        if (sb.Length > 0 && sb[^1] == '\n') sb.Length--;   // the last \par makes no character
         return sb.ToString();
     }
 
@@ -251,12 +254,15 @@ public class EmoteLineTests
             TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*"),
             TestUtil.Msg(ChatChannel.Echo, "", "two\nlines \\par {here}"),
             TestUtil.Msg(ChatChannel.Say, "Cy Moor", "next day"),
-            TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*waves*"));
+            TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*waves*"),
+            TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*three\nline\naction*"),
+            TestUtil.Msg(ChatChannel.Say, "Bo Ray", "last"));
         var lineRows = new List<int>();
         var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle(), lineRows);
         var text = BoxText(rtf);
         var breaks = DesktopRtf.LineBreaks(text);
-        Assert.Equal(breaks.Length, lineRows.Count);   // one row per line end the box shows
+        Assert.Equal(3, text.Count(c => c == (char)11));     // the three line breaks inside messages
+        Assert.Equal(breaks.Length + 1, lineRows.Count);      // a row per paragraph; the last one has no '\n' after it
         string? TipAt(string words)
         {
             var at = text.IndexOf(words, StringComparison.Ordinal);
@@ -269,6 +275,9 @@ public class EmoteLineTests
         Assert.Null(TipAt("lines"));
         Assert.Null(TipAt("next day"));                // Cy's name is on the line
         Assert.Equal("Ann Fenwick", TipAt("waves"));
+        Assert.Equal("Ann Fenwick", TipAt("three"));        // every line of a multi-line action line
+        Assert.Equal("Ann Fenwick", TipAt("action"));
+        Assert.Null(TipAt("last"));                         // Bo's name is on the line
     }
 
     [Fact]
@@ -284,5 +293,20 @@ public class EmoteLineTests
         Assert.Equal(3, DesktopRtf.LineAt(breaks, 7));
         Assert.Empty(DesktopRtf.LineBreaks(null));
         Assert.Equal(0, DesktopRtf.LineAt(Array.Empty<int>(), 5));
+    }
+
+    [Fact]
+    public void The_action_channels_are_exactly_the_speech_channels_named_in_the_readme()
+    {
+        // say, party (and cross-world party), alliance, FC, linkshells (and cross-world ones), PvP team, novice network, tells
+        var expected = new HashSet<ushort> { 10, 12, 13, 14, 15, 24, 27, 32, 36, 37, 101, 102, 103, 104, 105, 106, 107 };
+        for (ushort v = 16; v <= 23; v++) expected.Add(v);
+        Assert.Contains((ushort)ChatChannel.PvPTeam, expected);
+        var actual = new HashSet<ushort>();
+        for (var v = 0; v <= ushort.MaxValue; v++)
+            if (ActionLines.IsActionChannel((ChatChannel)v)) actual.Add((ushort)v);
+        Assert.Equal(expected.OrderBy(x => x), actual.OrderBy(x => x));
+        var readme = TestSource.Read("README.md").Replace("\r\n", "\n");
+        Assert.Contains("In say, party, alliance, FC, linkshell, PvP team, novice network and tells", readme);
     }
 }

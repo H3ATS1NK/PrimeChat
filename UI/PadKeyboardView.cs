@@ -24,6 +24,8 @@ internal sealed class PadKeyboardView
     private Vector2 lastSize = new(520f, 220f);
     private bool shown;
     private int lastFrame;
+    private bool padPressed;   // the pad pressed something for the keyboard since the last draw
+    private bool focused;      // the keyboard's window had the focus at its last draw
 
     public PadKeyboardView(ChatUi ui) => this.ui = ui;
 
@@ -43,6 +45,7 @@ internal sealed class PadKeyboardView
         if ((h & GamepadButtons.North) != 0) held |= PadKbButtons.Space;
         if ((h & GamepadButtons.L1) != 0) held |= PadKbButtons.Shift;
         if ((h & GamepadButtons.Start) != 0) held |= PadKbButtons.Send;
+        if (held != 0) padPressed = true;
         Apply(Kb.Update(held, dt));
     }
 
@@ -64,10 +67,12 @@ internal sealed class PadKeyboardView
         var (x, y) = PadKeyboard.Place(chatPos.X, chatPos.Y, chatSize.X, chatSize.Y, lastSize.X, lastSize.Y,
                                        vp.WorkPos.X, vp.WorkPos.Y, vp.WorkSize.X, vp.WorkSize.Y);
         ImGui.SetNextWindowPos(new Vector2(x, y), ImGuiCond.Always);
-        // focus once, as it opens: it then has the pad (ImGui's own pad navigation stays out: NoNavInputs); the mouse
-        // stays free to click elsewhere
+        // focus as it opens: it then has the pad (ImGui's own pad navigation stays out: NoNavInputs). Also after frames it was
+        // not drawn (window collapsed), and when the pad presses something while another window has the focus (a mouse click
+        // there), so the D-pad never drives the chat window behind it; the mouse stays free until the next pad press.
         var frame = ImGui.GetFrameCount();
-        if (!shown || frame - lastFrame > 1) ImGui.SetNextWindowFocus(); // also after frames it was not drawn (window collapsed)
+        if (!shown || frame - lastFrame > 1 || (padPressed && !focused)) ImGui.SetNextWindowFocus();
+        padPressed = false;
         shown = true;
         lastFrame = frame;
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
@@ -76,6 +81,7 @@ internal sealed class PadKeyboardView
         var began = ImGui.Begin("##pc_padkb", flags);
         try
         {
+            focused = began && ImGui.IsWindowFocused();
             if (began) DrawInner();
             lastSize = ImGui.GetWindowSize();
         }
