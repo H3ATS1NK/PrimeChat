@@ -110,6 +110,9 @@ public interface IChatHost
     /// <summary>Hands another plugin's link (LinkKind.Plugin) to the plugin that made it, through Dalamud's link handlers, as the
     /// game's chat does on a click. Only on the player's click. False when no handler took it.</summary>
     bool RunPluginLink(LinkInfo link, string text) => false;
+    /// <summary>Opens a Party Finder listing in the game's Party Finder (AgentLookingForGroup.OpenListing, as the game's chat
+    /// does on a click). Only from PartyFinderLinks.Click, on the player's click. "" when the game was asked, else why not.</summary>
+    string OpenPartyFinderListing(ulong listingId) => "Not available.";
     /// <summary>The game's own party invite for this player (what its player menu does), run after the player clicked
     /// "Invite to party". False when it could not be asked (logged out, yourself, no name).</summary>
     bool InviteToParty(string name, uint worldId, DateTimeOffset seenAt) => false;

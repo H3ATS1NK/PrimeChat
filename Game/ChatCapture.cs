@@ -186,7 +186,7 @@ internal sealed class ChatCapture : IDisposable
                 builder.BeginLink(new LinkInfo { Kind = LinkKind.Status, RowId = sp.Status.RowId });
                 break;
             case PartyFinderPayload pf:
-                builder.BeginLink(new LinkInfo { Kind = LinkKind.PartyFinder, RowId = pf.ListingId });
+                builder.BeginLink(PartyFinderLinks.ForListing(PartyFinderListingId(pf)));
                 break;
             case DalamudLinkPayload dl:
             {
@@ -274,6 +274,37 @@ internal sealed class ChatCapture : IDisposable
         foreach (var c in s)
             if (!(c is >= '' and <= '') && !char.IsControl(c)) nameBuf.Append(c);
         return nameBuf.ToString().Trim();
+    }
+
+    /// <summary>
+    /// The full listing id, built as the game's chat builds it for its own click: link parameters 1, 5 and 6
+    /// (PartyFinderLinks.Compose). Dalamud's ListingId is parameter 1 alone, so it is the answer when the raw link
+    /// cannot be read. Encode() of a payload read from chat gives back the bytes the game sent.
+    /// </summary>
+    private static ulong PartyFinderListingId(PartyFinderPayload pf)
+    {
+        uint p1 = 0;
+        try
+        {
+            p1 = pf.ListingId;
+            var link = new Lumina.Text.ReadOnly.ReadOnlySeString(pf.Encode());
+            foreach (var payload in link)
+            {
+                if (payload.MacroCode != Lumina.Text.Payloads.MacroCode.Link) continue;
+                uint a = 0, b = 0, c = 0;
+                var i = 0;
+                foreach (var e in payload)
+                {
+                    if (i == 1 && e.TryGetUInt(out var v1)) a = v1;
+                    else if (i == 5 && e.TryGetUInt(out var v5)) b = v5;
+                    else if (i == 6 && e.TryGetUInt(out var v6)) c = v6;
+                    i++;
+                }
+                return a == p1 ? PartyFinderLinks.Compose(a, b, c) : p1; // the low part must agree with Dalamud's own reading
+            }
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "party finder link"); }
+        return p1;
     }
 
     private static bool IsTerminator(RawPayload raw)

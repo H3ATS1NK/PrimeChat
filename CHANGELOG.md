@@ -19,6 +19,7 @@
   is sent there as `*waves*`, so it stays in that conversation. `/me` alone and `/me motion` are still the game's own
   Me emote. A player's chat line that is wholly `*...*`, such as `*She would walk away*`, shows in bold without the
   player's name; its right-click menu names them. Emote lines always show who did them.
+- **Party Finder links open.** Click one and the game's Party Finder shows that listing, as in the game's chat.
 - **Other plugins' links work.** Click one and the plugin that made it acts on it, as in the game's chat. Lines put back
   from the history show them as plain text.
 - **Your colours.** Pick one colour for your own say and tell lines (Settings > Colours) and, apart from it, a colour

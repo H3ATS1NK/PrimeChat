@@ -144,6 +144,9 @@ public sealed class LinkInfo
     /// <summary>Quest / Status / PartyFinder listing row id; for Plugin the command id.</summary>
     public uint RowId { get; init; }
 
+    // PartyFinder: the high 32 bits of the listing id (PartyFinderLinks.ListingOf); RowId holds the low 32 bits
+    public uint ListingHigh { get; init; }
+
     // Plugin: the internal name of the plugin that made the link (DalamudLinkPayload.Plugin)
     public string PluginName { get; init; } = "";
 

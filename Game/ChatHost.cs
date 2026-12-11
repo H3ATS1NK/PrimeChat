@@ -378,6 +378,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
     public bool OpenMap(LinkInfo map) => links.OpenMap(map);
     public bool RunPluginLink(LinkInfo link, string text) => links.RunPluginLink(link, text);
+    public string OpenPartyFinderListing(ulong listingId) => links.OpenPartyFinderListing(listingId);
 
     // ---- Add to Friend List / Blacklist (the user's choice: sent on the player's own click in the name menu) ----
     // No direct game call exists; the game's own commands take only <t> / party slots. So: exactly one nearby player

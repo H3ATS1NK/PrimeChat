@@ -4,15 +4,18 @@ using System.Diagnostics;
 using System.IO;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Utility;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using PrimeChat.Core;
 
 namespace PrimeChat.Game;
 
 /// <summary>
 /// What a link click does on the game side. Nothing here sends chat: "Link in chat" only builds the token the UI
-/// puts in the input box (the player still has to press Enter). The only outbound action is opening a URL the player
-/// clicked AND confirmed in the UI's popup, re-checked here (http/https only).
+/// puts in the input box (the player still has to press Enter). The only outbound actions are opening a URL the player
+/// clicked AND confirmed in the UI's popup, re-checked here (http/https only), and the game's own Party Finder opening a listing
+/// the player clicked (the game asks its server for that listing, as for a click in its own chat).
 /// </summary>
 internal sealed class LinkActions
 {
@@ -52,6 +55,49 @@ internal sealed class LinkActions
         {
             BridgeLog.Warn(ex, "plugin link");
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The player clicked a Party Finder link: the game's own AgentLookingForGroup.OpenListing, the call its chat makes for
+    /// the same click (ffxiv_dx11.exe 2026.11.25 has exactly one call of it, in the chat link handler, right after it fetches
+    /// agent 130 and checks it is not null). Runs on the game thread; not in a duty, PvP, a cutscene or a zone change, where
+    /// the game's Party Finder cannot be viewed. "" when the game was asked, else why not.
+    /// </summary>
+    public string OpenPartyFinderListing(ulong listingId)
+    {
+        if (listingId == 0) return PartyFinderLinks.NoListing;
+        try
+        {
+            var task = Svc.Framework.RunOnFrameworkThread(() => OpenListingOnGameThread(listingId));
+            return task.IsCompleted ? task.Result : ""; // the draw thread is the game thread, so this is the usual case
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "open party finder listing");
+            return "The game did not open this listing.";
+        }
+    }
+
+    private static unsafe string OpenListingOnGameThread(ulong listingId)
+    {
+        try
+        {
+            if (!Svc.ClientState.IsLoggedIn) return "Log in to open Party Finder listings.";
+            var c = Svc.Condition;
+            if (Svc.ClientState.IsPvP
+                || c[ConditionFlag.BoundByDuty] || c[ConditionFlag.BoundByDuty56] || c[ConditionFlag.BoundByDuty95]
+                || c[ConditionFlag.InDeepDungeon] || c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51]
+                || c[ConditionFlag.WatchingCutscene] || c[ConditionFlag.WatchingCutscene78] || c[ConditionFlag.OccupiedInCutSceneEvent])
+                return "The Party Finder can't be opened here.";
+            var agent = AgentLookingForGroup.Instance();
+            if (agent == null) return "The game's Party Finder is not ready yet.";
+            return agent->OpenListing(listingId) ? "" : "The game did not open this listing.";
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "open party finder listing");
+            return "The game did not open this listing.";
         }
     }
 
