@@ -21,7 +21,7 @@ namespace PrimeChat.Game;
 ///    activates the hidden native input; we clear that focus and put the cursor in PrimeChat's input instead.
 ///  - Optional focus key (single press, edge-detected; never while a game or ImGui text field has focus).
 ///  - Controller mode: IGamepadState.EnableGamepadNav (ImGui gamepad navigation drives PrimeChat, the game gets no pad
-///    input). Turned off by Start, window close, combat (setting), logout and unload. Single presses only.
+///    input). Turned off by Start (except while the on-screen keyboard is open: there Start sends), window close, combat (setting), logout and unload. Single presses only.
 /// Framework thread only.
 /// </summary>
 internal sealed unsafe class InputFocus

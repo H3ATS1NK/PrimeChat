@@ -46,6 +46,7 @@ internal sealed class InputBar
     private string hint = "";
     private SendChannel hintChannel = (SendChannel)255;
     private string hintTarget = "";
+    private bool hintPad;
     // 2026-12-10 auto channel (Core/AutoChannel.cs): follows where the player is; each tab's channel from before a duty
     private AutoChannelDriver auto => ui.Host.AutoChannel; // followed in ChatHost's framework tick
 
@@ -218,7 +219,7 @@ internal sealed class InputBar
         var padKbW = padKb ? ImGui.CalcTextSize(PadKeyboardView.ButtonLabel).X + ImGui.GetStyle().FramePadding.X * 2 + ImGui.GetStyle().ItemSpacing.X : 0;
         ImGui.SetNextItemWidth(Math.Max(60f, ImGui.GetContentRegionAvail().X - counterW - padKbW));
 
-        UpdateHint();
+        UpdateHint(padKb);
         if (focusRequested)
         {
             focusRequested = false;
@@ -305,7 +306,7 @@ internal sealed class InputBar
 
         if (enter)
         {
-            // HARD RULE: only the Enter key sends. With gamepad navigation on, ImGui also "confirms" a text field on the
+            // HARD RULE: in this box only the Enter key sends (the on-screen keyboard has its own Send). With gamepad navigation on, ImGui also "confirms" a text field on the
             // pad's A / Y press; that must never send. The text stays in the box as typed.
             // A fresh press only (repeat: false): Enter held to open the chat or to leave the tell-name box must not send the draft.
             if (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)) TrySend();
@@ -333,9 +334,16 @@ internal sealed class InputBar
 
     /// <summary>The keyboard's Send key or Start: the same send as Enter in the box (TrySend), one press, one line. The
     /// keyboard keeps the controller, so the cursor does not go back to the box.</summary>
+    internal const string EmptyPadSendNote = "Nothing to send. The Close key gives the pad back to the chat; then Start leaves controller mode.";
+
     internal void SendFromPadKeyboard()
     {
         if (active) return; // the box has the keyboard this frame: its own Enter sends
+        if (text.Trim().Length == 0)
+        {
+            ui.SetStatus(EmptyPadSendNote, StatusKind.Info);
+            return;
+        }
         TrySend();
         focusRequested = false;
     }
@@ -482,15 +490,16 @@ internal sealed class InputBar
         ui.SetStatus(step.Line ?? "", StatusKind.Info);
     }
 
-    private void UpdateHint()
+    private void UpdateHint(bool pad)
     {
-        if (hintChannel == channel && (channel != SendChannel.Tell || hintTarget == tellTarget)) return;
+        if (hintChannel == channel && hintPad == pad && (channel != SendChannel.Tell || hintTarget == tellTarget)) return;
+        hintPad = pad;
         hintChannel = channel;
         hintTarget = tellTarget;
         var name = channel == SendChannel.Tell
             ? (tellTarget.Length > 0 ? "Tell " + tellTarget : "Tell (enter a name first)")
             : SendChannels.Label(channel);
-        hint = name + " - Enter to send, Esc to leave";
+        hint = name + (pad ? " - A: on-screen keyboard" : " - Enter to send, Esc to leave");
     }
 
     // ------------------------------------------------------------------ sending (Enter only)

@@ -895,8 +895,7 @@ internal sealed class ChatWindow : Window
             colour = kind switch { StatusKind.Error => Theme.Error, StatusKind.Warning => Theme.Warning, _ => Theme.Muted };
             return text;
         }
-        if (ui.Pad.Active && ui.PadKeyboard.IsOpen) { colour = Theme.Accent; return PadKeyboardView.Hints; }
-        if (ui.Pad.Active) { colour = Theme.Accent; return PadNav.Hints; }
+        if (ui.Pad.Active && !ui.PadKeyboard.IsOpen) { colour = Theme.Accent; return PadNav.Hints; }
         if (ui.Pad.NotAvailable) { colour = Theme.Warning; return PadNav.Unavailable; }
         // No key-hint line while typing: it made the feed jump each time the input was entered or left (the input's
         // placeholder already says "Enter to send, Esc to leave"; the channel and tell boxes' tooltips name the rest).

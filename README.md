@@ -196,7 +196,7 @@ settings. It needs "plugin gamepad input" turned on in Dalamud's settings. While
 | Right stick | Scroll |
 | R3 | Newest line |
 | Select | Menu of the focused message or link |
-| Start | Leave controller mode |
+| Start | Leave controller mode (on the on-screen keyboard: send) |
 
 Every action is a single press: no double-taps and no chords. Controller mode turns itself off when the window closes,
 on logout, on unload and, if you want, when combat starts.
@@ -215,7 +215,8 @@ keyboard next to the chat window. It shows where the line goes and what you type
 | Right stick | Scroll |
 
 It has letters, numbers, space and `- / @ ' " * , . ? ! : ; ( ) _`. The **Close** key puts the pad back on the chat
-window; the keyboard stays open after a send for the next line. The mouse can press its keys too.
+window; the keyboard stays open after a send for the next line. The mouse can press its keys too. Start on an empty
+line only says so: Close, then Start, leaves controller mode.
 
 ## Privacy: everything stays on your PC
 
@@ -250,10 +251,10 @@ and delete the `PrimeChat` folder above and `PrimeChat.json`.
 
 **How it sends.** Prime Chat sends a chat line only when you type it and confirm it with Enter, or with Send or Start
 on the on-screen keyboard: one press, one line, through the game's own chat entry point (the same one the game's
-chat box uses). The desktop window follows the same rule. Three items in the player menu, **Invite to party**, **Add to Friend List** and **Add to Blacklist**, run the
-game's own action, and only when you click them; for the last two Prime Chat targets that player for a moment and
-then puts your previous target back. Nothing else is sent. There is no automation, no auto-reply, no macros and no
-timed messages, and it never posts anything about plugins.
+chat box uses). The desktop window follows the same rule. Three items in the player menu, **Invite to party**, **Add
+to Friend List** and **Add to Blacklist**, run the game's own action, and only when you click them; for the last
+two Prime Chat targets that player for a moment and then puts your previous target back. Nothing else is sent. There
+is no automation, no auto-reply, no macros and no timed messages, and it never posts anything about plugins.
 
 ## Disclaimer
 
@@ -266,6 +267,11 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
   - Other plugins' clickable chat links are shown as plain text.
   - Party Finder links are text only.
   - Game icon glyphs inside messages (role icons and so on) are not drawn.
+- **The on-screen keyboard**
+  - It has no accented or Japanese letters.
+  - It types into the line only: the name box of a tell is not typed from the pad (use a tell tab, or type
+    `/tell First Last@World` and the line).
+  - The channel changes with the keyboard closed.
 - **The game's own chat channel** (the native box's current channel) is not changed. Each line carries its own channel
   command.
 - **Combat lines**

@@ -220,7 +220,7 @@ public sealed class PadKeyboardTests
         Assert.Contains("if (!Active) { ui.PadKeyboard.Close();", update);
         Assert.Contains("ui.PadKeyboard.Close();", TestSource.Body(nav, "public void Off()"));
         // the view draws nothing while closed
-        Assert.Contains("if (!Kb.IsOpen) return;", TestSource.Body(Src("UI", "PadKeyboardView.cs"), "public void Draw()"));
+        Assert.Contains("if (!Kb.IsOpen) { shown = false; return; }", TestSource.Body(Src("UI", "PadKeyboardView.cs"), "public void Draw()"));
     }
 
     [Fact]
@@ -247,5 +247,71 @@ public sealed class PadKeyboardTests
         foreach (var f in new[] { Src("UI", "PadKeyboardView.cs"), Src("Core", "PadKeyboard.cs") })
             foreach (var banned in new[] { "Process", "osk", "TabTip", "ShellExecute", "HttpClient", "Socket" })
                 Assert.DoesNotContain(banned, f);
+    }
+
+    // ---- review round (Hydra 3, F1-F4, F7)
+
+    private static IEnumerable<(string Path, string Text)> AllSources()
+    {
+        var root = TestSource.Root();
+        foreach (var dir in new[] { "UI", "Game", "Core", "Desktop" })
+            foreach (var f in Directory.GetFiles(Path.Combine(root, dir), "*.cs"))
+                yield return (dir + "/" + Path.GetFileName(f), Regex.Replace(File.ReadAllText(f), @"//.*?$", "", RegexOptions.Multiline));
+        yield return ("Plugin.cs", Src("Plugin.cs"));
+    }
+
+    [Fact]
+    public void Source_OnlyTheKeyboardsSendOutputCallsThePadSend()
+    {
+        var callers = AllSources().Where(s => s.Text.Contains("SendFromPadKeyboard(")).Select(s => s.Path).OrderBy(p => p).ToArray();
+        Assert.Equal(new[] { "UI/InputBar.cs", "UI/PadKeyboardView.cs" }, callers);
+        Assert.Single(Regex.Matches(Src("UI", "InputBar.cs"), @"SendFromPadKeyboard\(")); // its own declaration only
+        var apply = TestSource.Body(Src("UI", "PadKeyboardView.cs"), "private void Apply(PadKbOutput o)");
+        Assert.Contains("if (o.Send) ui.Input.SendFromPadKeyboard();", apply);
+        Assert.Single(Regex.Matches(Src("UI", "PadKeyboardView.cs"), @"SendFromPadKeyboard\("));
+    }
+
+    [Fact]
+    public void Source_OpenKeyboardBlockReturns_BeforeTheOtherBindings()
+    {
+        var update = TestSource.Body(Src("UI", "PadNav.cs"), "public void Update(");
+        var block = TestSource.Body(update, "if (ui.PadKeyboard.IsOpen)");
+        Assert.Contains("ui.PadKeys.Step(pad, deltaTime);", block);
+        Assert.EndsWith("return;", block.TrimEnd().TrimEnd('}').TrimEnd()); // the block returns: no other binding runs under the keyboard
+        Assert.True(update.IndexOf(block, StringComparison.Ordinal) < update.IndexOf("ContextPressed = Has(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Source_PadEditsKeepTheBoxsByteCap()
+    {
+        var edit = TestSource.Body(Src("UI", "InputBar.cs"), "internal void PadEdit(");
+        Assert.Equal(2, Regex.Matches(edit, @"PadKeyboard\.ApplyEdit\([^;]*, MaxInputBytes\);").Count);
+        Assert.Equal(2, Regex.Matches(edit, @"ApplyEdit\(").Count);
+    }
+
+    [Fact]
+    public void Source_PadButtonsMapToTheKeyboardAsDocumented()
+    {
+        var step = TestSource.Body(Src("UI", "PadKeyboardView.cs"), "public void Step(PadFrame pad, float dt)");
+        var map = new (string Pad, string Kb)[]
+        {
+            ("DpadUp", "Up"), ("DpadDown", "Down"), ("DpadLeft", "Left"), ("DpadRight", "Right"),
+            ("South", "Confirm"), ("East", "Cancel"), ("North", "Space"), ("L1", "Shift"), ("Start", "Send"),
+        };
+        foreach (var (pad, kb) in map)
+            Assert.Contains($"if ((h & GamepadButtons.{pad}) != 0) held |= PadKbButtons.{kb};", step);
+        Assert.Equal(map.Length, Regex.Matches(step, @"held \|= PadKbButtons\.").Count);
+        Assert.Contains("PadKeyboard.StickDir(pad.LeftStick.X, pad.LeftStick.Y)", step);
+    }
+
+    [Fact]
+    public void Source_StartOnAnEmptyLineSaysWhy_AndFocusIsTakenOnlyAsItOpens()
+    {
+        var send = TestSource.Body(Src("UI", "InputBar.cs"), "internal void SendFromPadKeyboard()");
+        var empty = send.IndexOf("ui.SetStatus(EmptyPadSendNote", StringComparison.Ordinal);
+        Assert.True(empty > 0 && empty < send.IndexOf("TrySend();", StringComparison.Ordinal));
+        var draw = TestSource.Body(Src("UI", "PadKeyboardView.cs"), "public void Draw()");
+        Assert.Contains("if (!shown || frame - lastFrame > 1) ImGui.SetNextWindowFocus();", draw);
+        Assert.Single(Regex.Matches(draw, @"SetNextWindowFocus\("));
     }
 }

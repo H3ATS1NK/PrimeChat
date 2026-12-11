@@ -22,6 +22,8 @@ internal sealed class PadKeyboardView
 
     private readonly ChatUi ui;
     private Vector2 lastSize = new(520f, 220f);
+    private bool shown;
+    private int lastFrame;
 
     public PadKeyboardView(ChatUi ui) => this.ui = ui;
 
@@ -55,14 +57,19 @@ internal sealed class PadKeyboardView
     /// <summary>Drawn at the end of the chat window's frame, as its own window next to it.</summary>
     public void Draw()
     {
-        if (!Kb.IsOpen) return;
+        if (!Kb.IsOpen) { shown = false; return; }
         var chatPos = ImGui.GetWindowPos();
         var chatSize = ImGui.GetWindowSize();
         var vp = ImGui.GetWindowViewport();
         var (x, y) = PadKeyboard.Place(chatPos.X, chatPos.Y, chatSize.X, chatSize.Y, lastSize.X, lastSize.Y,
                                        vp.WorkPos.X, vp.WorkPos.Y, vp.WorkSize.X, vp.WorkSize.Y);
         ImGui.SetNextWindowPos(new Vector2(x, y), ImGuiCond.Always);
-        ImGui.SetNextWindowFocus(); // it keeps the pad while open: ImGui's own pad navigation stays out (NoNavInputs)
+        // focus once, as it opens: it then has the pad (ImGui's own pad navigation stays out: NoNavInputs); the mouse
+        // stays free to click elsewhere
+        var frame = ImGui.GetFrameCount();
+        if (!shown || frame - lastFrame > 1) ImGui.SetNextWindowFocus(); // also after frames it was not drawn (window collapsed)
+        shown = true;
+        lastFrame = frame;
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
             | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize
             | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoNavInputs | ImGuiWindowFlags.NoDocking;
@@ -93,7 +100,12 @@ internal sealed class PadKeyboardView
         ImGui.TextColored(Theme.Muted, ui.Input.PadTarget + ":");
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + gridW);
         var draft = ui.Input.Draft;
-        if (draft.Length > 160) draft = "..." + draft[^160..];
+        if (draft.Length > 160)
+        {
+            var cut = draft.Length - 160;
+            if (char.IsLowSurrogate(draft[cut])) cut++; // never half a character
+            draft = "..." + draft[cut..];
+        }
         ImGui.TextUnformatted(draft + "_");
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
