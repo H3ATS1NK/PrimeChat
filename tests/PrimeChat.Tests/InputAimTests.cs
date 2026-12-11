@@ -84,7 +84,7 @@ public class InputAimTests
         Assert.Equal(1, Count(window, ".LoadTab("));
         var load = TestSource.Body(TestSource.Read("UI", "InputBar.cs"), "public void LoadTab(TabDefinition tab, bool follow = true)");
         Before(load, "if (!keep.TabChanged(follow)) return;", "channel =");
-        var close = TestSource.Body(TestSource.Read("UI", "ChatUi.cs"), "internal void CloseTellTab(");
+        var close = TestSource.Body(TestSource.Read("UI", "ChatUi.cs"), "void CloseTellTab(");
         Assert.Contains("TellTabs.Hide(s.Tabs, s.HiddenTellTabs, tabId)", close);
     }
 

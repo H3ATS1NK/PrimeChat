@@ -183,4 +183,10 @@ public interface IChatUi : IDisposable
     void ReportNotSent(string message) { }
     /// <summary>Good news from the framework thread (e.g. the game took a friend request): show it as info.</summary>
     void ReportInfo(string message) { }
+    /// <summary>Close a per-person tell tab: the desktop window's ×, menu and Ctrl+W, on the framework thread. The same
+    /// path as the chat window's close controls.</summary>
+    void CloseTellTab(string tabId) { }
+    /// <summary>Pin or unpin a per-person tell tab: the desktop window's menu, on the framework thread. The same path as
+    /// the chat window's pin item.</summary>
+    void SetPinned(string tabId, bool pinned) { }
 }

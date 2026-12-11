@@ -205,6 +205,16 @@ public static class TellTabs
         : (n == 1 ? "1 tell tab from your last session is hidden." : n.ToString(CultureInfo.InvariantCulture) + " tell tabs from your last session are hidden.")
           + " Each comes back as you left it at the next tell with that person. Pin a tab (right-click it) to keep it open.";
 
+    /// <summary>The tab menu's pin item, in the chat window and in the desktop window.</summary>
+    public const string PinItem = "Pin (stays open after you log out)";
+
+    /// <summary>The tab menu's close item, in the chat window, the settings and the desktop window.</summary>
+    public const string CloseItem = "Close tell tab";
+
+    /// <summary>The status line after the player pinned or unpinned a tell tab.</summary>
+    public static string PinnedNote(bool pinned) =>
+        pinned ? "Pinned: this tell tab stays open after you log out." : "Unpinned: this tell tab hides when you log out.";
+
     /// <summary>The status line after the player closed a tell tab.</summary>
     public static string ClosedNote(string partner) =>
         "Tell tab with " + Name(partner) + " hidden. It comes back as you left it at the next tell with them.";

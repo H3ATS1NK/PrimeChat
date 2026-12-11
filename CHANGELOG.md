@@ -6,6 +6,8 @@
   the input box is empty). A closed tab hides, and at logout every unpinned tell tab hides. The next tell with that
   person, sent or received, shows the tab again as you left it, in its place and with its earlier lines. Pin a tab
   (right-click it) to keep it open. A line you are typing keeps its channel and person when the tab on screen closes.
+- **The desktop window closes and pins tell tabs too.** The × beside the tab picker or Ctrl+W closes the tab on
+  screen; right-click the picker to pin or close it. A pinned tell tab says "(pinned)" in the picker.
 - **Plain tab names, each as wide as its name.** The default tabs are General, Party, FC, LS, Tell and Sys. Tabs you
   renamed keep your names. The unread count sits above the tab's corner, so a tab keeps its width when lines arrive.
 - **Discord's text marks.** `*bold*` and `**bold**`, `_italic_`, `__underline__` and `~~strikethrough~~` show as

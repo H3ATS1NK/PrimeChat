@@ -370,8 +370,8 @@ public sealed class ChatUi : IChatUi
     /// <summary>Closes (hides) a per-person tell tab: the tab's ×, its menu, the settings, Ctrl+W, R2 on the pad. The tab
     /// is kept whole (TellTabs.Hide) and comes back as it was at the next tell with that person; its lines stay in the
     /// store and the history. The row never ends up empty. A line typed in the input box keeps its channel and person
-    /// (ChatWindow, InputAim).</summary>
-    internal void CloseTellTab(string tabId)
+    /// (ChatWindow, InputAim). The desktop window's ×, menu and Ctrl+W come here through ChatHost (IChatUi).</summary>
+    public void CloseTellTab(string tabId)
     {
         var s = Host.Settings;
         var idx = IndexOfTab(s.Tabs, tabId);
@@ -392,14 +392,15 @@ public sealed class ChatUi : IChatUi
         else SetStatus(pad ? "R2 closes a tell tab. This tab is not one." : "Ctrl+W closes a tell tab. This tab is not one.", StatusKind.Info);
     }
 
-    /// <summary>Pin or unpin a tell tab: a pinned one stays open after you log out.</summary>
-    internal void SetPinned(string tabId, bool pinned)
+    /// <summary>Pin or unpin a tell tab: a pinned one stays open after you log out (the tab menu here, and the desktop
+    /// window's menu through ChatHost).</summary>
+    public void SetPinned(string tabId, bool pinned)
     {
         var tab = Host.Settings.Tabs.Find(t => t.Id == tabId);
         if (!TellTabs.IsPerPerson(tab) || tab!.Pinned == pinned) return;
         tab.Pinned = pinned;
         Changed(true);
-        SetStatus(pinned ? "Pinned: this tell tab stays open after you log out." : "Unpinned: this tell tab hides when you log out.", StatusKind.Info);
+        SetStatus(TellTabs.PinnedNote(pinned), StatusKind.Info);
     }
 
     /// <summary>Select the tell tab for partner ("Name" or "Name@World"): a shown one, else a hidden one shown again as it

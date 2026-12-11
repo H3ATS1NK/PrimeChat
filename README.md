@@ -89,7 +89,8 @@ instructions with troubleshooting, see the
   (`/pchat popout`, or **Settings > Open the desktop window**). Pick a tab at the top, tick **Always on top** if you
   want it over the game, choose the channel at the bottom left, type and press Enter. Closing it never affects the
   game, and it remembers its position, size, and **Always on top** state across reloads (`Ctrl+Tab`, `Alt+1..9`,
-  `Ctrl+R`, `Up`/`Down` history, and `Ctrl+Up`/`Ctrl+Down` channel cycling work there too).
+  `Ctrl+R`, `Up`/`Down` history, and `Ctrl+Up`/`Ctrl+Down` channel cycling work there too). On a tell tab, the × beside
+  the tab picker, or `Ctrl+W` while the input box is empty, closes it; right-click the picker to pin or close it.
 
 ## Install
 
