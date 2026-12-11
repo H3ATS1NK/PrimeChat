@@ -8,7 +8,14 @@ public class EmoteLineTests
     [InlineData("/me waves", "/em waves")]
     [InlineData("/ME waves", "/em waves")]
     [InlineData("  /me  *bows deeply*", "  /em  *bows deeply*")]
-    [InlineData("/me", "/em")]
+    [InlineData("/me", "/me")] // the game's own Me emote (TextCommand 424)
+    [InlineData("  /me  ", "  /me  ")]
+    [InlineData("/me motion", "/me motion")] // the game's subcommand: the motion only
+    [InlineData("/ME Motion", "/ME Motion")]
+    [InlineData("/me bw", "/me bw")] // German client
+    [InlineData("/me animation", "/me animation")] // French client
+    [InlineData("/me motions", "/em motions")]
+    [InlineData("/me motion slowly", "/em motion slowly")]
     [InlineData("/meow", "/meow")]
     [InlineData("/em waves", "/em waves")]
     [InlineData("hello /me there", "hello /me there")]
@@ -21,6 +28,33 @@ public class EmoteLineTests
         var line = OutgoingBuilder.Prepare("/me *She would walk away*", SendChannel.Say, null, null, null, null);
         Assert.Equal(SendRejectReason.None, line.Reject);
         Assert.Equal("/em *She would walk away*", string.Concat(line.Parts.Select(p => p.Text)));
+    }
+
+    [Theory]
+    [InlineData(SendChannel.Say, "/em hugs you")]
+    [InlineData(SendChannel.Shout, "/em hugs you")]
+    [InlineData(SendChannel.Party, "/p *hugs you*")]
+    [InlineData(SendChannel.FreeCompany, "/fc *hugs you*")]
+    [InlineData(SendChannel.Ls1, "/l1 *hugs you*")]
+    [InlineData(SendChannel.Cwls2, "/cwl2 *hugs you*")]
+    [InlineData(SendChannel.Alliance, "/a *hugs you*")]
+    [InlineData(SendChannel.Echo, "/e *hugs you*")]
+    public void MeTextStaysInTheConversationItWasTypedIn(SendChannel channel, string sent)
+    {
+        var line = OutgoingBuilder.Prepare("/me hugs you", channel, null, null, null, null);
+        Assert.Equal(SendRejectReason.None, line.Reject);
+        Assert.Equal(sent, string.Concat(line.Parts.Select(p => p.Text)));
+    }
+
+    [Fact]
+    public void MeTextInATellGoesToThePartnerNeverToSay()
+    {
+        var line = OutgoingBuilder.Prepare("/me hugs you", SendChannel.Tell, "Bo Example@Northwind", null, null, null);
+        Assert.Equal(SendRejectReason.None, line.Reject);
+        Assert.Equal("/t Bo Example@Northwind *hugs you*", string.Concat(line.Parts.Select(p => p.Text)));
+        // the game's own Me emote stays a command in any channel
+        Assert.Equal("/me motion", string.Concat(OutgoingBuilder.Prepare("/me motion", SendChannel.Tell, "Bo Example@Northwind", null, null, null).Parts.Select(p => p.Text)));
+        Assert.Equal("/me", string.Concat(OutgoingBuilder.Prepare("/me", SendChannel.Party, null, null, null, null).Parts.Select(p => p.Text)));
     }
 
     [Theory]
