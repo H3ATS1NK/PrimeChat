@@ -4,8 +4,9 @@
 
 - **Tell tabs tidy themselves.** Close a tell tab with its ×, Ctrl+W, or R2 in controller mode. At logout the tell
   tabs are put away. The next tell with that person, sent or received, brings the tab back with its earlier lines.
-  Pin a tab (right-click it) to keep it. The desktop window closes and pins them the same way: the × beside its tab
-  picker or Ctrl+W, and a right-click on the picker.
+  Pin a tab (right-click it) to keep it.
+- **The desktop window closes and pins tell tabs too.** The × beside the tab picker or Ctrl+W closes the tab on
+  screen. Right-click the picker to pin or close it. A pinned tell tab says "(pinned)" in the picker.
 - **Plain tab names, each as wide as its name.** The default tabs are General, Party, FC, LS, Tell and Sys. Tabs you
   renamed keep your names. The unread count sits on the tab's corner, so tabs never move when lines arrive.
 - **Discord's text marks.** `*bold*` and `**bold**`, `_italic_`, `__underline__`, `~~strikethrough~~` and `` `as typed` ``
