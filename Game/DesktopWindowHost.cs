@@ -25,6 +25,8 @@ internal sealed class DesktopWindowHost : IDisposable
     public DesktopWindowHost(ChatStore store) => this.store = store;
 
     public DesktopSendQueue Sends { get; } = new();
+    /// <summary>Close and pin for tell tabs, asked for in the window, done by ChatUi on the framework thread (Tick).</summary>
+    public DesktopTabActions TabActions { get; } = new();
     public bool IsOpen => thread is { IsAlive: true };
     public int Opens { get; private set; }
     public int SendsOk;
@@ -225,6 +227,13 @@ internal sealed class DesktopWindowHost : IDisposable
             }
         }
         SyncFromHost(host);
+        // the window's close and pin for tell tabs: the chat window's own path, so both windows do the same thing
+        if (host.Ui is { } ui)
+            TabActions.Drain(a =>
+            {
+                if (a.Kind == DesktopTabActionKind.Close) ui.CloseTellTab(a.TabId);
+                else ui.SetPinned(a.TabId, a.Kind == DesktopTabActionKind.Pin);
+            });
         Sends.Drain(req =>
         {
             var msg = new CompanionClientMessage(CompanionClientKind.Send, Channel: req.Channel, Target: req.Target, Text: req.Text);
@@ -252,6 +261,7 @@ internal sealed class DesktopWindowHost : IDisposable
         if (t != null && t != Thread.CurrentThread && t.IsAlive && !t.Join(3000))
             BridgeLog.Info("desktop window: thread still running 3 s after close");
         Sends.Clear();
+        TabActions.Clear();
     }
 }
 
@@ -291,7 +301,8 @@ internal sealed record DesktopSnapshot(
     };
 }
 
-/// <summary>The window: tab picker, always-on-top, the feed, channel picker (+ tell name), input, status line.</summary>
+/// <summary>The window: tab picker (with close and pin for tell tabs), always-on-top, the feed, channel picker (+ tell
+/// name), input, status line.</summary>
 internal sealed class DesktopForm : Form
 {
     private const int MaxLines = 400;
@@ -304,6 +315,13 @@ internal sealed class DesktopForm : Form
     private readonly DesktopWindowHost host;
     private readonly ChatStore store;
     private readonly ComboBox tabBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, FlatStyle = FlatStyle.Flat };
+    // a tell tab's close and pin, as in the chat window: the × beside the picker, Ctrl+W, and the right-click menu
+    private readonly Button closeTab = new() { Text = "×", Width = 28, Height = 26, FlatStyle = FlatStyle.Flat, Visible = false, Margin = new Padding(4, 3, 0, 0) };
+    private readonly ContextMenuStrip tabMenu = new();
+    private readonly ToolStripMenuItem pinItem = new(TellTabs.PinItem);
+    private readonly ToolStripMenuItem closeItem = new(TellTabs.CloseItem) { ShortcutKeyDisplayString = DesktopTabs.CloseKey };
+    private readonly ToolTip tips = new();
+    private bool refreshTabsSoon; // a close or pin was asked for: read the tabs again as soon as it is done
     private readonly CheckBox onTop = new() { Text = "Always on top", AutoSize = true, Margin = new Padding(12, 6, 0, 0) };
     private readonly RichTextBox feed = new() { ReadOnly = true, BorderStyle = BorderStyle.None, Dock = DockStyle.Fill, DetectUrls = false, HideSelection = false };
     private readonly ComboBox channelBox = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, FlatStyle = FlatStyle.Flat };
@@ -316,7 +334,7 @@ internal sealed class DesktopForm : Form
     private readonly List<ChatMessage> lines = new();
     private readonly List<DisplayRow> displayRows = new();
     private readonly HashSet<long> noExpandedFolds = new();
-    private readonly List<(string Id, string Name, HashSet<ChatChannel> Channels, string? Partner, bool FoldSpam, bool ShowChannelTag)> tabs = new();
+    private readonly List<(string Id, string Name, HashSet<ChatChannel> Channels, string? Partner, bool Pinned, bool FoldSpam, bool ShowChannelTag)> tabs = new();
     private readonly InputHistory history = new(100);
     private bool recallingHistory;
     private string? channelSetFor; // the tab the send channel was last set from (a manual pick stays until the next tab switch)
@@ -384,7 +402,13 @@ internal sealed class DesktopForm : Form
 
         feed.BackColor = Bg;
         feed.ForeColor = Ink;
-        foreach (var c in new Control[] { tabBox, channelBox, target, input }) { c.BackColor = Panel; c.ForeColor = Ink; }
+        foreach (var c in new Control[] { tabBox, closeTab, channelBox, target, input }) { c.BackColor = Panel; c.ForeColor = Ink; }
+        closeTab.FlatAppearance.BorderColor = Muted;
+        tips.SetToolTip(closeTab, DesktopTabs.CloseButtonTip);
+        tabMenu.Items.Add(pinItem);
+        tabMenu.Items.Add(closeItem);
+        tabBox.ContextMenuStrip = tabMenu;
+        closeTab.ContextMenuStrip = tabMenu;
         input.BorderStyle = BorderStyle.FixedSingle;
         target.BorderStyle = BorderStyle.FixedSingle;
         foreach (var c in SendChannels.All) channelBox.Items.Add(SendChannels.Label(c));
@@ -392,6 +416,7 @@ internal sealed class DesktopForm : Form
 
         var top = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Padding = new Padding(4) };
         top.Controls.Add(tabBox);
+        top.Controls.Add(closeTab);
         top.Controls.Add(onTop);
         var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Padding = new Padding(4) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -419,7 +444,21 @@ internal sealed class DesktopForm : Form
             var i = tabBox.SelectedIndex;
             if (i >= 0 && i < tabs.Count && tabs[i].Id != this.tabId) { this.tabId = tabs[i].Id; seenVersion = long.MinValue; feedShownAt = 0; }
             ApplyTabChannel();
+            UpdateTabControls();
         });
+        tabMenu.Opening += (_, e) => Guard(() =>
+        {
+            var i = ShownIndex;
+            if (i < 0 || !DesktopTabs.HasTellActions(tabs[i].Partner)) { e.Cancel = true; return; } // other tabs: no menu
+            pinItem.Checked = tabs[i].Pinned;
+        });
+        pinItem.Click += (_, _) => Guard(() =>
+        {
+            var i = ShownIndex;
+            if (i >= 0) Ask(DesktopTabs.Pin(tabs[i].Id, tabs[i].Partner, !tabs[i].Pinned));
+        });
+        closeItem.Click += (_, _) => Guard(CloseShownTellTab);
+        closeTab.Click += (_, _) => Guard(CloseShownTellTab);
         onTop.CheckedChanged += (_, _) => Guard(() =>
         {
             TopMost = onTop.Checked;
@@ -499,6 +538,42 @@ internal sealed class DesktopForm : Form
             e.SuppressKeyPress = true;
             Guard(ReplyToLastTell);
         }
+        if (e.Control && !e.Alt && !e.Shift && e.KeyCode == Keys.W)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            Guard(CloseShownTellTab);
+        }
+    }
+
+    private int ShownIndex => tabs.FindIndex(t => t.Id == tabId);
+
+    /// <summary>The ×, Ctrl+W and the menu's close item: ChatUi closes the tab on the framework thread (its lines stay and
+    /// come back with it at the next tell); on another tab the status line says what Ctrl+W does.</summary>
+    private void CloseShownTellTab()
+    {
+        var i = ShownIndex;
+        Ask(i < 0 ? DesktopTabs.Close(null, null) : DesktopTabs.Close(tabs[i].Id, tabs[i].Partner));
+        input.Focus();
+    }
+
+    private void Ask((DesktopTabAction? Action, string Status) r)
+    {
+        if (r.Action is { } a)
+        {
+            if (!host.TabActions.TryQueue(a)) { SetStatus("Busy. Try again in a moment."); return; }
+            refreshTabsSoon = true;
+        }
+        if (r.Status.Length > 0) SetStatus(r.Status);
+    }
+
+    /// <summary>The × shows only on a tell tab; the picker's tooltip says what happens to it at logout and where pin and close are.</summary>
+    private void UpdateTabControls()
+    {
+        var i = ShownIndex;
+        var tell = i >= 0 && DesktopTabs.HasTellActions(tabs[i].Partner);
+        if (closeTab.Visible != tell) closeTab.Visible = tell;
+        tips.SetToolTip(tabBox, i >= 0 ? DesktopTabs.Tooltip(tabs[i].Partner, tabs[i].Pinned) : null);
     }
 
     private void ReplyToLastTell()
@@ -657,8 +732,10 @@ internal sealed class DesktopForm : Form
             if (WindowState == FormWindowState.Normal && Bounds.Width >= 200 && Bounds.Height >= 150)
                 host.ReportGeometry(Bounds, onTop.Checked);
         }
-        if (now - tabsCheckedAt > 2000 || tabs.Count == 0)
+        var tabActionsDone = refreshTabsSoon && !host.TabActions.Busy;
+        if (tabActionsDone || now - tabsCheckedAt > 2000 || tabs.Count == 0)
         {
+            if (tabActionsDone) refreshTabsSoon = false;
             tabsCheckedAt = now;
             RefreshTabs();
         }
@@ -680,15 +757,15 @@ internal sealed class DesktopForm : Form
         var same = snap.Count == tabs.Count;
         for (var i = 0; same && i < snap.Count; i++)
         {
-            var displayName = snap[i].TellPartner != null ? "Tells: " + snap[i].TellPartner : snap[i].Name;
+            var displayName = DesktopTabs.Label(snap[i].Name, snap[i].TellPartner, snap[i].Pinned);
             same = snap[i].Id == tabs[i].Id && displayName == tabs[i].Name
-                && snap[i].TellPartner == tabs[i].Partner && snap[i].FoldSpam == tabs[i].FoldSpam
+                && snap[i].TellPartner == tabs[i].Partner && snap[i].Pinned == tabs[i].Pinned && snap[i].FoldSpam == tabs[i].FoldSpam
                 && snap[i].ShowChannelTag == tabs[i].ShowChannelTag
                 && snap[i].Channels.SetEquals(tabs[i].Channels);
         }
         if (same) return;
         tabs.Clear();
-        foreach (var t in snap) tabs.Add((t.Id, t.TellPartner != null ? "Tells: " + t.TellPartner : t.Name, t.Channels, t.TellPartner, t.FoldSpam, t.ShowChannelTag));
+        foreach (var t in snap) tabs.Add((t.Id, DesktopTabs.Label(t.Name, t.TellPartner, t.Pinned), t.Channels, t.TellPartner, t.Pinned, t.FoldSpam, t.ShowChannelTag));
         tabBox.BeginUpdate();
         try
         {
@@ -701,6 +778,7 @@ internal sealed class DesktopForm : Form
         if (idx < 0 && tabs.Count > 0) { idx = 0; tabId = tabs[0].Id; seenVersion = long.MinValue; feedShownAt = 0; }
         if (idx >= 0) tabBox.SelectedIndex = idx;
         ApplyTabChannel();
+        UpdateTabControls();
     }
 
     private void ShowFeed(DesktopSnapshot? snap)
@@ -743,7 +821,7 @@ internal sealed class DesktopForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Dispose(); uiFont.Dispose(); }
+        if (disposing) { timer.Dispose(); uiFont.Dispose(); tips.Dispose(); tabMenu.Dispose(); }
         base.Dispose(disposing);
     }
 

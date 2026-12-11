@@ -365,9 +365,10 @@ public sealed class ChatUi : IChatUi
 
     internal void RemoveTab(string tabId) => Main.Tabs.RemoveTab(tabId);
 
-    /// <summary>Closes a per-person tell tab (the tab's ×, its menu, the settings, Ctrl+W, R2 on the pad). Its lines stay
-    /// in the store and the history; the next tell with that person makes the tab again with them.</summary>
-    internal void CloseTellTab(string tabId)
+    /// <summary>Closes a per-person tell tab (the tab's ×, its menu, the settings, Ctrl+W, R2 on the pad, and the desktop
+    /// window's ×, menu and Ctrl+W through ChatHost). Its lines stay in the store and the history; the next tell with that
+    /// person makes the tab again with them.</summary>
+    public void CloseTellTab(string tabId)
     {
         var tab = Host.Settings.Tabs.Find(t => t.Id == tabId);
         if (!TellTabs.IsPerPerson(tab)) return;
@@ -383,14 +384,15 @@ public sealed class ChatUi : IChatUi
         else SetStatus("Ctrl+W (R2 in controller mode) closes a tell tab. This tab is not one.", StatusKind.Info);
     }
 
-    /// <summary>Pin or unpin a tell tab: a pinned one stays after you log out.</summary>
-    internal void SetPinned(string tabId, bool pinned)
+    /// <summary>Pin or unpin a tell tab: a pinned one stays after you log out (the chat window's tab menu, and the desktop
+    /// window's menu through ChatHost).</summary>
+    public void SetPinned(string tabId, bool pinned)
     {
         var tab = Host.Settings.Tabs.Find(t => t.Id == tabId);
         if (!TellTabs.IsPerPerson(tab) || tab!.Pinned == pinned) return;
         tab.Pinned = pinned;
         Changed(true);
-        SetStatus(pinned ? "Pinned: this tell tab stays after you log out." : "Unpinned: this tell tab is put away when you log out.", StatusKind.Info);
+        SetStatus(TellTabs.PinnedNote(pinned), StatusKind.Info);
     }
 
     /// <summary>Select the tell tab for partner ("Name" or "Name@World"), creating it if needed.</summary>
