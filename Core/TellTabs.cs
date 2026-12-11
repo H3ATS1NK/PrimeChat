@@ -183,6 +183,14 @@ public static class TellTabs
         return s;
     }
 
+    /// <summary>Ctrl+W or R2 pressed while the input box holds typed text: nothing is closed, so the line cannot move to
+    /// another person or channel.</summary>
+    public static string KeyNeedsEmptyInputNote(bool pad) =>
+        pad ? "R2 closes a tell tab when the input box is empty." : "Ctrl+W closes a tell tab when the input box is empty.";
+
+    /// <summary>Ctrl+W and R2 may close the tab on screen only while the input box holds no typed text.</summary>
+    public static bool KeyMayClose(string? draft) => string.IsNullOrWhiteSpace(draft);
+
     private static string Name(string? partner)
     {
         var p = (partner ?? "").Trim();
@@ -191,3 +199,21 @@ public static class TellTabs
     }
 }
 
+/// <summary>
+/// Where a typed line goes when the tab on screen changes. The player's own pick of a tab (a click, L1 / R1, Alt+1..9,
+/// a menu) moves the input box to that tab's channel and person. When the tab on screen left the row instead (its ×,
+/// its menu's Close, Ctrl+W, R2, "Close all tell tabs", hidden at logout) and the box holds a typed line, the line keeps
+/// its channel and person, so it can never go to another person or to Say.
+/// </summary>
+public static class InputAim
+{
+    /// <summary>True when the input box takes the new tab's channel and person. previousTabId: the tab on screen before;
+    /// tabsNow: the row now; draft: the text in the box.</summary>
+    public static bool FollowsTab(string? previousTabId, IReadOnlyList<TabDefinition?>? tabsNow, string? draft)
+    {
+        if (string.IsNullOrWhiteSpace(draft) || previousTabId == null || tabsNow == null) return true;
+        foreach (var t in tabsNow)
+            if (t != null && t.Id == previousTabId && TellTabs.IsShown(t)) return true; // still there: the player picked
+        return false;
+    }
+}

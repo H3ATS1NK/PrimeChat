@@ -76,7 +76,7 @@ internal sealed class PadNav
         if (Has(p, GamepadButtons.L1)) tabs.Step(-1);
         if (Has(p, GamepadButtons.R1)) tabs.Step(+1);
         if (Has(p, GamepadButtons.L2)) tabs.NextUnread();
-        if (Has(p, GamepadButtons.R2)) ui.CloseCurrentTellTab();
+        if (Has(p, GamepadButtons.R2)) ui.CloseCurrentTellTab(pad: true);
         if (Has(p, GamepadButtons.R3)) feed.ScrollBottom();
         if (Has(p, GamepadButtons.Start)) { Off(); ui.SetStatus("Controller mode off: the pad controls the game again.", StatusKind.Info); }
 

@@ -122,12 +122,22 @@ internal sealed class InputBar
         if (current.Trim().Length > 0) ui.SetStatus("Item link added to the end of your line.", StatusKind.Info);
     }
 
-    /// <summary>Tab switched: load that tab's last channel and tell target.</summary>
-    public void LoadTab(TabDefinition tab)
+    /// <summary>The line typed so far ("" when the box is empty).</summary>
+    internal string Draft => text;
+
+    /// <summary>True while a typed line keeps the channel and person of a tab that left the row (see LoadTab).</summary>
+    private bool aimKept;
+
+    /// <summary>Tab switched: load that tab's last channel and tell target. follow=false (InputAim: the tab on screen left
+    /// the row while a line was typed): the line keeps its channel and person; once it is sent the box follows the tab
+    /// on screen again.</summary>
+    public void LoadTab(TabDefinition tab, bool follow = true)
     {
         if (tab.Id == tabId) return;
         tabId = tab.Id;
         tabPartner = tab.TellPartner;
+        aimKept = !follow;
+        if (!follow) return;
         if (tab.TellPartner != null)
         {
             channel = SendChannel.Tell;
@@ -454,7 +464,15 @@ internal sealed class InputBar
             pendingAppend = null;
             pendingReplace = null;
             pending.Clear();
-            if (!isCommand) RememberChannel();
+            if (aimKept)
+            {
+                // the line went where it was aimed; the box follows the tab on screen again (nothing remembered on it)
+                aimKept = false;
+                var shown = ui.CurrentTab;
+                tabId = null;
+                if (shown != null) LoadTab(shown);
+            }
+            else if (!isCommand) RememberChannel();
             ui.SetStatus("", StatusKind.Info);
             focusRequested = ui.Host.Settings.StayInInputAfterSend;
             return;

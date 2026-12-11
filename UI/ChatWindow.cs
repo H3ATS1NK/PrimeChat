@@ -390,10 +390,13 @@ internal sealed class ChatWindow : Window
             if (tab.Id != shownTabId || needVisit)
             {
                 if (tab.Id != shownTabId) { filterOpen = false; filterBuf = ""; }
+                // the box follows the tab unless the tab on screen left the row (closed, hidden, put away) while a line
+                // was typed: then the line keeps its channel and person (InputAim)
+                var follow = InputAim.FollowsTab(shownTabId, settings.Tabs, ui.Input.Draft);
                 shownTabId = tab.Id;
                 needVisit = false;
                 feed.BeginVisit(tab.Id, store.FirstUnreadId(tab.Id));
-                ui.Input.LoadTab(tab);
+                ui.Input.LoadTab(tab, follow);
             }
             else ui.Input.RefreshPartner(tab);
             if (!storeActiveSet || store.ActiveTabId != tab.Id)

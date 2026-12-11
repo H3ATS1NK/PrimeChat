@@ -369,7 +369,8 @@ public sealed class ChatUi : IChatUi
 
     /// <summary>Closes (hides) a per-person tell tab: the tab's ×, its menu, the settings, Ctrl+W, R2 on the pad. The tab
     /// is kept whole (TellTabs.Hide) and comes back as it was at the next tell with that person; its lines stay in the
-    /// store and the history. The row never ends up empty.</summary>
+    /// store and the history. The row never ends up empty. A line typed in the input box keeps its channel and person
+    /// (ChatWindow, InputAim).</summary>
     internal void CloseTellTab(string tabId)
     {
         var s = Host.Settings;
@@ -381,12 +382,14 @@ public sealed class ChatUi : IChatUi
         SetStatus(TellTabs.ClosedNote(tab.TellPartner!), StatusKind.Info);
     }
 
-    /// <summary>Ctrl+W / R2: closes the tab on screen when it is a tell tab.</summary>
-    internal void CloseCurrentTellTab()
+    /// <summary>Ctrl+W / R2: closes the tab on screen when it is a tell tab and the input box is empty (a typed line
+    /// never moves to another person or channel).</summary>
+    internal void CloseCurrentTellTab(bool pad = false)
     {
+        if (!TellTabs.KeyMayClose(Input.Draft)) { SetStatus(TellTabs.KeyNeedsEmptyInputNote(pad), StatusKind.Info); return; }
         var tab = CurrentTab;
         if (TellTabs.IsPerPerson(tab)) CloseTellTab(tab!.Id);
-        else SetStatus("Ctrl+W (R2 in controller mode) closes a tell tab. This tab is not one.", StatusKind.Info);
+        else SetStatus(pad ? "R2 closes a tell tab. This tab is not one." : "Ctrl+W closes a tell tab. This tab is not one.", StatusKind.Info);
     }
 
     /// <summary>Pin or unpin a tell tab: a pinned one stays open after you log out.</summary>
