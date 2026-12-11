@@ -365,11 +365,38 @@ internal sealed class SettingsWindow : Window
 
     // ------------------------------------------------------------------ Colours
 
+    /// <summary>A checkbox "label" with a colour picker: on = your own colour for those lines, off = the channel colour.</summary>
+    private void OwnColourRow(string label, uint? value, Action<uint?> set, ChatChannel defaultFrom)
+    {
+        ImGui.PushID(label);
+        var on = value.HasValue;
+        if (ImGui.Checkbox(label, ref on))
+        {
+            set(on ? Theme.ToRgba(ui.Host.ChannelColour(defaultFrom)) | 0xFF : null);
+            Changed();
+        }
+        if (value.HasValue)
+        {
+            ImGui.SameLine();
+            var col = Theme.FromRgba(value.Value);
+            if (ImGui.ColorEdit4("##own", ref col, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoLabel))
+            {
+                col.W = 1f;
+                set(Theme.ToRgba(col));
+            }
+            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        }
+        ImGui.PopID();
+    }
+
     private void Colours()
     {
         var s = S;
         Check("Use the colours from the game's Log Window settings", s.UseGameColours, v => s.UseGameColours = v);
         ImGui.Checkbox("Only show player chat channels", ref onlyPlayerColours);
+        OwnColourRow("My colour for my say and tell lines", s.MyColour, v => s.MyColour = v, ChatChannel.Say);
+        Hint("On this PC. A tell partner can have a colour of their own: right-click their tell tab.");
+        ImGui.Spacing();
         Hint("Click a colour to change it. Reset goes back to the game's colour.");
         ImGui.Spacing();
 

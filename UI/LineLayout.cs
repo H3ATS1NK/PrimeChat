@@ -95,6 +95,9 @@ internal sealed class LineLayout
     private float width;
     private MarkStyle mark;
     private bool action;
+    private int timeColKey = -1;
+    private float timeColSize, timeColW;
+    private ImFontPtr timeColFont;
 
     /// <summary>Builds the layout. matchStart/matchLength mark a search hit in PlainText (-1 = none).</summary>
     public MessageLayout Build(ChatMessage m, bool header, bool tag, bool longDate, in LayoutStyle style, in FontSet f,
@@ -118,6 +121,8 @@ internal sealed class LineLayout
             if (style.Timestamps || longDate)
             {
                 AddPiece(FormatTime(m.Time, style, longDate) + " ", FontRole.Small, RunColour.Muted, 0, null, false, true);
+                // one time column: every time takes the width of the widest, so tags and names start at one x on every line
+                if (!longDate && x < width * 0.3f) x = Math.Max(x, TimeColumn(style));
                 timeWidth = x;
             }
             if (tag)
@@ -155,7 +160,7 @@ internal sealed class LineLayout
         else
         {
             // grouped continuation: hanging indent past the time column
-            if (style.Timestamps) timeWidth = Measure(FormatTime(m.Time, style, false) + " ", FontRole.Small);
+            if (style.Timestamps) timeWidth = TimeColumn(style);
             indent = Math.Min(timeWidth + fonts.RegularSize, width * 0.45f);
             x = indent;
         }
@@ -210,6 +215,28 @@ internal sealed class LineLayout
             Mention = mention,
         };
         return layout;
+    }
+
+    /// <summary>Width of the time column: the widest time this clock format can show, at the small font.</summary>
+    private float TimeColumn(in LayoutStyle style)
+    {
+        var key = (style.H24 ? 1 : 0) | (style.Seconds ? 2 : 0);
+        if (key == timeColKey && Math.Abs(fonts.SmallSize - timeColSize) < 0.01f && fonts.Small.Equals(timeColFont)) return timeColW;
+        var local = new DateTimeOffset(2026, 1, 1, 22, 58, 58, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 1, 1)));
+        var sample = FormatTime(local, style, false); // two-digit hour in either clock
+        var w0 = Measure(DigitsTo(sample, '0') + " ", FontRole.Small);
+        var w8 = Measure(DigitsTo(sample, '8') + " ", FontRole.Small);
+        timeColKey = key;
+        timeColSize = fonts.SmallSize;
+        timeColFont = fonts.Small;
+        return timeColW = Math.Max(w0, w8);
+    }
+
+    private static string DigitsTo(string s, char d)
+    {
+        var a = s.ToCharArray();
+        for (var i = 0; i < a.Length; i++) if (char.IsDigit(a[i])) a[i] = d;
+        return new string(a);
     }
 
     public static string FormatTime(DateTimeOffset utc, in LayoutStyle style, bool longDate)

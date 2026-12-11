@@ -106,7 +106,8 @@ internal sealed class DesktopWindowHost : IDisposable
             Math.Clamp(s.FoldMinRun, 2, 100),
             s.DayDividers,
             colCopy,
-            s.TextMarks);
+            s.TextMarks,
+            s.OwnColoursSnapshot());
     }
 
     internal void ReportGeometry(Rectangle bounds, bool onTopState)
@@ -268,7 +269,8 @@ internal sealed record DesktopSnapshot(
     int FoldMinRun,
     bool DayDividers,
     IReadOnlyDictionary<ChatChannel, uint> ChannelColours,
-    bool TextMarks)
+    bool TextMarks,
+    OwnColours Own)
 {
     public DisplayOptions ToDisplayOptions(bool applySpam) => new()
     {
@@ -291,6 +293,7 @@ internal sealed record DesktopSnapshot(
         ShowSeconds = ShowSeconds,
         ColourOverrides = ChannelColours,
         TextMarks = TextMarks,
+        Own = Own,
     };
 }
 

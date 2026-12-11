@@ -42,6 +42,17 @@ public sealed class ChatSettings
     /// <summary>Per-channel colour overrides, 0xRRGGBBAA.</summary>
     public Dictionary<ChatChannel, uint> ColourOverrides { get; set; } = new();
 
+    /// <summary>2026-12-11: your colour for your own say and tell lines (0xRRGGBBAA; null = the channel colours). This PC only.</summary>
+    public uint? MyColour { get; set; }
+    /// <summary>Apart from <see cref="MyColour"/>: a tell partner's tells in a colour of your choice, partner name (no world) ->
+    /// 0xRRGGBBAA. This PC only.</summary>
+    public Dictionary<string, uint> TellPartnerColours { get; set; } = new();
+
+    /// <summary>The colours above as one immutable value (for drawing and the desktop window).</summary>
+    public OwnColours OwnColoursSnapshot() => MyColour == null && (TellPartnerColours == null || TellPartnerColours.Count == 0)
+        ? OwnColours.None
+        : new OwnColours(MyColour, TellPartnerColours);
+
     // ---- spam ----
     public Dictionary<SpamCategory, SpamMode> Spam { get; set; } = new()
     {
@@ -225,6 +236,7 @@ public sealed class ChatSettings
         Tabs ??= new();
         HistoryExcludedChannels ??= new();
         HighlightKeywords ??= new();
+        TellPartnerColours ??= new();
         Tabs.RemoveAll(t => t == null);
     }
 }

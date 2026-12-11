@@ -379,6 +379,31 @@ internal sealed class TabBar
         dl.AddText(font, size, p0 + pad, Theme.Pack(PrimeColors.Ink), text);
     }
 
+    /// <summary>The tell partner's colour (their tells in it, this PC only): a checkbox, then a colour picker.</summary>
+    private void PartnerColour(string partner)
+    {
+        var s = ui.Host.Settings;
+        var key = OwnColours.PartnerKey(partner);
+        if (key.Length == 0) return;
+        var has = s.TellPartnerColours.TryGetValue(key, out var rgba);
+        var on = has;
+        if (ImGui.Checkbox("Colour for their tells", ref on))
+        {
+            if (on) s.TellPartnerColours[key] = Theme.ToRgba(ui.Host.ChannelColour(ChatChannel.TellIncoming)) | 0xFF;
+            else s.TellPartnerColours.Remove(key);
+            ui.Changed(false);
+        }
+        if (!has) return;
+        ImGui.SameLine();
+        var col = Theme.FromRgba(rgba);
+        if (ImGui.ColorEdit4("##partnercol", ref col, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoLabel))
+        {
+            col.W = 1f;
+            s.TellPartnerColours[key] = Theme.ToRgba(col);
+        }
+        if (ImGui.IsItemDeactivatedAfterEdit()) ui.Changed(false);
+    }
+
     /// <summary>The pin of a pinned tell tab, before its name (in the room Labels left for it).</summary>
     private void DrawPin(Vector2 min, Vector2 max, bool accent)
     {
@@ -492,6 +517,7 @@ internal sealed class TabBar
             {
                 var pinned = tab.Pinned;
                 if (ImGui.MenuItem("Pin (stays after you log out)", "", ref pinned)) ui.SetPinned(tab.Id, pinned);
+                PartnerColour(tab.TellPartner);
                 if (ImGui.MenuItem("Close tell tab", "Ctrl+W")) { ui.CloseTellTab(tab.Id); ImGui.CloseCurrentPopup(); }
             }
             else if (!confirmRemove)

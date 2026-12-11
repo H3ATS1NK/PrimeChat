@@ -106,6 +106,8 @@ public sealed class DesktopFeedStyle
     public bool ShowSeconds { get; init; }
     /// <summary>Discord's text marks drawn as styling (bold, italic, underline, strikethrough), like the chat window.</summary>
     public bool TextMarks { get; init; } = true;
+    /// <summary>Colours the player picked for their own say and tell lines and for tell partners (null = none).</summary>
+    public OwnColours? Own { get; init; }
     public IReadOnlyDictionary<ChatChannel, uint>? ColourOverrides { get; init; }
 }
 
@@ -201,7 +203,7 @@ public static class DesktopRtf
                         body.Append(@"\li360");
                     }
 
-                    var chColId = ColorId(ChannelColor(m.Channel));
+                    var chColId = ColorId(style.Own?.For(m) ?? ChannelColor(m.Channel)); // your own colours first (this PC only)
                     if (m.Segments.Count == 0)
                     {
                         body.Append(@"\cf").Append(chColId.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(Escape(m.PlainText));

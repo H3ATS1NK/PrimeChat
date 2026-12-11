@@ -337,3 +337,4 @@ public static class ActionLines
         return s0 > 0 && sl + ll < t.Length;
     }
 }
+

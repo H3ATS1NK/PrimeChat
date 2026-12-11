@@ -14,6 +14,9 @@
 - **Emotes read as prose.** `/me waves` is sent as the game's `/em waves`. A say, party, FC, linkshell or tell line that is
   wholly `*...*` shows as an action: the words in bold, the speaker small at the end of the line. Emote and action
   lines always show who did them.
+- **Your colours.** Pick one colour for your own say and tell lines (Settings > Colours) and, apart from it, a colour
+  for a tell partner's tells (right-click their tell tab). Seen on this PC only.
+- **Tidier lines.** Times take one column, so channel tags and names line up from line to line.
 
 ## 0.2.0.0
 

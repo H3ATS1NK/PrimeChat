@@ -74,6 +74,10 @@ public sealed class ChatUi : IChatUi
     // ---- per-frame state (set by ChatWindow.BeginFrame)
     internal FontSet Fonts;
     internal LayoutStyle Style;
+    /// <summary>The colours the player picked for their own lines and tell partners (Core.OwnColours).</summary>
+    internal OwnColours Own = OwnColours.None;
+    private uint? ownMine;
+    private int ownVersion = -1;
     internal bool NavVisible { get; private set; }
     internal bool PadMode => Pad.Active;
     internal bool PadBackPressed => Pad.BackPressed;
@@ -279,6 +283,13 @@ public sealed class ChatUi : IChatUi
         Style.Seconds = s.ShowSeconds;
         Style.BoldSenders = s.BoldSenders;
         Style.TextMarks = s.TextMarks;
+        if (s.MyColour != ownMine || SettingsVersion != ownVersion)
+        {
+            // your own colours (this PC only): rebuilt when one changes, live while a picker is dragged
+            ownMine = s.MyColour;
+            ownVersion = SettingsVersion;
+            Own = s.OwnColoursSnapshot();
+        }
         if (PrimeTheme.Fonts != null && PrimeTheme.Fonts.Enabled != s.GameFontForUi) PrimeTheme.Fonts.Enabled = s.GameFontForUi;
     }
 

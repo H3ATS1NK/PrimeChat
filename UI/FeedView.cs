@@ -183,7 +183,9 @@ internal sealed class LinePainter
         if (DimEmotes && m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote) alpha *= 0.72f;
 
         // text
-        var channelCol = ui.ChannelU32(m.Channel);
+        // a colour the player picked for their own say or tell lines, or for this tell partner, replaces the channel colour
+        var own = ui.Own.For(m);
+        var channelCol = own.HasValue ? Theme.PackRgba(own.Value | 0xFF) : ui.ChannelU32(m.Channel);
         var mutedCol = Theme.Pack(Theme.Muted);
         for (var r = from; r < to; r++)
         {
