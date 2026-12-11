@@ -21,6 +21,7 @@
   such as `*She would walk away*`, shows in bold without the player's name. In the chat window its right-click menu
   holds the player's menu; in the desktop window, point at it to see who wrote it. Custom emotes (`/em`, and `/me` in
   say) still start with the player's name.
+- **Party Finder links open.** Click one and the game's Party Finder shows that listing, as in the game's chat.
 - **Other plugins' links work.** Click one and the plugin that made it acts on it, as in the game's chat. Lines put back
   from the history show them as plain text.
 - **Icons as words.** A role, job or Novice Network icon inside a message shows as a grey word in brackets, such as

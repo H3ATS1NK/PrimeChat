@@ -729,6 +729,7 @@ public static class HistoryCodec
         if (!string.IsNullOrEmpty(l.WorldName)) w.WriteString("wn", Clean(l.WorldName));
         if (!string.IsNullOrEmpty(l.Url)) w.WriteString("u", Clean(l.Url));
         if (l.RowId != 0) w.WriteNumber("r", l.RowId);
+        if (l.Kind == LinkKind.PartyFinder && l.ListingWhole) w.WriteNumber("lh", l.ListingHigh); // written even when 0: marks a whole id
         w.WriteEndObject();
     }
 
@@ -830,6 +831,8 @@ public static class HistoryCodec
             WorldName = Str(l, "wn"),
             Url = Str(l, "u"),
             RowId = Num(l, "r"),
+            ListingHigh = Num(l, "lh"),
+            ListingWhole = kind == LinkKind.PartyFinder && l.TryGetProperty("lh", out _),
         };
     }
 
@@ -838,7 +841,7 @@ public static class HistoryCodec
         a.Kind == b.Kind && a.ItemId == b.ItemId && a.Hq == b.Hq && a.Collectible == b.Collectible
         && a.TerritoryId == b.TerritoryId && a.MapId == b.MapId && a.RawX == b.RawX && a.RawY == b.RawY
         && a.X.Equals(b.X) && a.Y.Equals(b.Y) && a.PlaceName == b.PlaceName && a.PlayerName == b.PlayerName
-        && a.WorldId == b.WorldId && a.WorldName == b.WorldName && a.Url == b.Url && a.RowId == b.RowId && a.PluginName == b.PluginName;
+        && a.WorldId == b.WorldId && a.WorldName == b.WorldName && a.Url == b.Url && a.RowId == b.RowId && a.PluginName == b.PluginName && a.ListingHigh == b.ListingHigh && a.ListingWhole == b.ListingWhole;
 
     private static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";

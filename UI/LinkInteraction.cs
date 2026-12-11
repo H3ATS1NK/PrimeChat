@@ -63,8 +63,8 @@ internal sealed class LinkInteraction
                     ImGui.TextColored(Theme.Muted, PluginLinks.Tip(link.PluginName));
                     break;
                 case LinkKind.PartyFinder:
-                    ImGui.TextUnformatted("Party Finder listing #" + link.RowId.ToString(CultureInfo.InvariantCulture));
-                    ImGui.TextColored(Theme.Muted, "Open it from the game's Party Finder window.");
+                    ImGui.TextUnformatted(PartyFinderLinks.Title(link));
+                    ImGui.TextColored(Theme.Muted, PartyFinderLinks.Tip(link) + " Right-click: more.");
                     break;
                 default:
                     ImGui.TextUnformatted(LinkText(link, m));
@@ -97,6 +97,11 @@ internal sealed class LinkInteraction
                 break;
             case LinkKind.Plugin:
                 UsePluginLink(link, LinkText(link, m));
+                break;
+            case LinkKind.PartyFinder:
+                if (PartyFinderLinks.IsOldLine(link)) break; // a line saved before the whole id was kept: text only
+                var (said, kind) = PartyFinderLinks.Click(link, ui.Host.OpenPartyFinderListing);
+                ui.SetStatus(said, kind);
                 break;
             case LinkKind.None:
                 break;
@@ -186,6 +191,20 @@ internal sealed class LinkInteraction
                 if (ImGui.MenuItem("Use the link (" + link.PluginName + ")"))
                 {
                     UsePluginLink(link, text);
+                    ImGui.CloseCurrentPopup();
+                }
+                if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
+                break;
+            }
+            case LinkKind.PartyFinder:
+            {
+                var text = LinkText(link, m);
+                ImGui.TextColored(Theme.Muted, Shorten(text.Length > 0 ? text : PartyFinderLinks.Title(link), 60));
+                ImGui.Separator();
+                if (!PartyFinderLinks.IsOldLine(link) && ImGui.MenuItem("Open in Party Finder", "", false, PartyFinderLinks.CanOpen(link)))
+                {
+                    var (said, kind) = PartyFinderLinks.Click(link, ui.Host.OpenPartyFinderListing);
+                    ui.SetStatus(said, kind);
                     ImGui.CloseCurrentPopup();
                 }
                 if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
