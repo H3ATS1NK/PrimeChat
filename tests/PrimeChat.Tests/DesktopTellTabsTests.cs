@@ -88,13 +88,32 @@ public class DesktopTellTabsTests
     public void Ctrl_W_closes_the_tell_tab_on_screen_once_per_press_and_a_held_key_closes_nothing_more()
     {
         var p = Picker("ann", Tell("bo", "Bo Ray@Southmere"), Normal("gen"), Tell("ann", "Ann Lee@Northwind"));
-        var first = p.CloseKeyDown();
+        var first = p.CloseKeyDown(false);
         Assert.Equal(new DesktopTabAction(DesktopTabActionKind.Close, "ann"), first.Action);
         Assert.Equal(TellTabs.ClosedNote("Ann Lee@Northwind"), first.Status);
         Assert.DoesNotContain("Northwind", first.Status);
-        for (var i = 0; i < 5; i++) Assert.Equal(DesktopTabPlan.None, p.CloseKeyDown()); // key repeats while held
+        for (var i = 0; i < 5; i++) Assert.Equal(DesktopTabPlan.None, p.CloseKeyDown(false)); // key repeats while held
         p.CloseKeyUp();
-        Assert.NotNull(p.CloseKeyDown().Action); // a new press counts again
+        Assert.NotNull(p.CloseKeyDown(false).Action); // a new press counts again
+    }
+
+    [Fact]
+    public void Ctrl_W_closes_nothing_while_the_input_box_holds_a_line()
+    {
+        // after a close the window shows another tab, and a typed line would follow its channel or person
+        var p = Picker("bo", Normal("gen"), Tell("ann", "Ann Lee"), Tell("bo", "Bo Ray"));
+        var q = new DesktopTabActions();
+        var typed = p.CloseKeyDown(DesktopTabs.HasDraft("see you at the gate"));
+        Assert.Null(typed.Action);
+        Assert.Equal(DesktopTabs.DraftKeepsTab, typed.Status);
+        Assert.Equal(DesktopTabs.DraftKeepsTab, p.Ask(typed, q.TryQueue));
+        Assert.False(q.Busy);
+        Assert.Equal(DesktopTabPlan.None, p.CloseKeyDown(false)); // still the same press
+        p.CloseKeyUp();
+        Assert.False(DesktopTabs.HasDraft("   "));               // spaces are not a line (Enter does not send them)
+        Assert.False(DesktopTabs.HasDraft(null));
+        Assert.Equal(new DesktopTabAction(DesktopTabActionKind.Close, "bo"), p.CloseKeyDown(DesktopTabs.HasDraft("  ")).Action);
+        Assert.Equal("Ctrl+W closes a tell tab when the input box is empty.", DesktopTabs.DraftKeepsTab);
     }
 
     [Fact]
@@ -104,21 +123,21 @@ public class DesktopTellTabsTests
         var tabs = new[] { Tell("bo", "Bo Ray@Southmere"), Normal("gen"), Tell("ann", "Ann Lee@Northwind") };
         var p = Picker("ann", tabs);
         var q = new DesktopTabActions();
-        Assert.Equal(TellTabs.ClosedNote("Ann Lee@Northwind"), p.Ask(p.CloseKeyDown(), q.TryQueue));
+        Assert.Equal(TellTabs.ClosedNote("Ann Lee@Northwind"), p.Ask(p.CloseKeyDown(false), q.TryQueue));
         q.Drain(_ => { });
         Assert.True(p.ShouldRead(1, q.Busy));
         Assert.True(p.Read(Without(tabs, "ann"), 1, q.Busy));
         Assert.Equal("gen", p.ShownId);
         p.CloseKeyUp();
-        var next = p.CloseKeyDown(); // on General: nothing to close
+        var next = p.CloseKeyDown(false); // on General: nothing to close
         Assert.Null(next.Action);
         Assert.Equal(DesktopTabs.NotATellTab, next.Status);
 
         // closing the first tab lands on the one after it
         var p2 = Picker("bo", tabs);
-        Assert.Equal("gen", p2.CloseKeyDown().LandOn);
+        Assert.Equal("gen", p2.CloseKeyDown(false).LandOn);
         var p3 = Picker("only", Tell("only", "Cy Moor"));
-        Assert.Null(p3.CloseKeyDown().LandOn);
+        Assert.Null(p3.CloseKeyDown(false).LandOn);
     }
 
     [Fact]
@@ -127,7 +146,7 @@ public class DesktopTellTabsTests
         var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray"), Tell("ann", "Ann Lee") };
         var p = Picker("ann", tabs);
         var q = new DesktopTabActions();
-        p.Ask(p.CloseKeyDown(), q.TryQueue);
+        p.Ask(p.CloseKeyDown(false), q.TryQueue);
         Assert.True(q.Busy);
         Assert.False(p.ShouldRead(100, q.Busy));            // waiting for the framework thread
         Assert.False(p.Read(tabs, 100, q.Busy));             // a poll meanwhile: the tab is still there and stays shown
@@ -184,7 +203,7 @@ public class DesktopTellTabsTests
     {
         var tabs = new[] { Normal("gen"), Tell("ann", "Ann Lee") };
         var p = Picker("ann", tabs);
-        Assert.Equal(DesktopTabs.Busy, p.Ask(p.CloseKeyDown(), _ => false));
+        Assert.Equal(DesktopTabs.Busy, p.Ask(p.CloseKeyDown(false), _ => false));
         Assert.False(p.ShouldRead(10, false));             // nothing was asked: no early read
         p.Read(tabs, 10, false);
         Assert.Equal("ann", p.ShownId);
@@ -259,7 +278,7 @@ public class DesktopTellTabsTests
         Assert.Equal("Tells: " + ann.TellPartner + " (pinned)", picker.Labels[1]);
         Assert.Equal(0, TellTabs.EndSession(settings)); // pinned from the desktop window: stays at logout
 
-        picker.Ask(picker.CloseKeyDown(), q.TryQueue);
+        picker.Ask(picker.CloseKeyDown(false), q.TryQueue);
         Tick();
         Assert.DoesNotContain(store.TabsSnapshot(), t => t.Id == ann.Id);
         Assert.Equal("gen", picker.ShownId);

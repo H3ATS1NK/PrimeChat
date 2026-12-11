@@ -66,7 +66,7 @@ public class DesktopTellTabsWiringTests
         // Ctrl+W: the first press only; the key's release (or leaving the window) arms it again
         var keys = Between(form, "private void OnFormKeyDown(", "private void CloseByClick()");
         Assert.Contains("e.KeyCode == Keys.W", keys);
-        Assert.Contains("Guard(() => ShowAsked(picker.CloseKeyDown()));", keys);
+        Assert.Contains("Guard(() => ShowAsked(picker.CloseKeyDown(DesktopTabs.HasDraft(input.Text))));", keys);
         Assert.Contains("KeyUp += (_, e) => { if (e.KeyCode == Keys.W) picker.CloseKeyUp(); };", form);
         Assert.Contains("Deactivate += (_, _) => picker.CloseKeyUp();", form);
 

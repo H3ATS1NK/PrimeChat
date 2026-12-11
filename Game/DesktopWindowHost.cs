@@ -535,7 +535,7 @@ internal sealed class DesktopForm : Form
         {
             e.Handled = true;
             e.SuppressKeyPress = true;
-            Guard(() => ShowAsked(picker.CloseKeyDown())); // a held key repeats: the picker closes on the first press only
+            Guard(() => ShowAsked(picker.CloseKeyDown(DesktopTabs.HasDraft(input.Text)))); // first press only, and never over a typed line
         }
     }
 

@@ -97,6 +97,12 @@ public static class DesktopTabs
     /// <summary>The status line for Ctrl+W on a tab that is not a tell tab.</summary>
     public const string NotATellTab = CloseKey + " closes a tell tab. This tab is not one.";
 
+    /// <summary>The status line for Ctrl+W while the input box holds a line.</summary>
+    public const string DraftKeepsTab = CloseKey + " closes a tell tab when the input box is empty.";
+
+    /// <summary>The input box holds a line (spaces alone are not one: Enter does not send them).</summary>
+    public static bool HasDraft(string? inputText) => !string.IsNullOrWhiteSpace(inputText);
+
     /// <summary>The status line when the queue is full (the framework thread is not running for a moment).</summary>
     public const string Busy = "Busy. Try again in a moment.";
 
@@ -194,11 +200,14 @@ public sealed class DesktopTabPicker
     }
 
     /// <summary>Ctrl+W went down. While it is held the key repeats; only the first press closes (as the chat window,
-    /// which ignores repeats), until <see cref="CloseKeyUp"/>.</summary>
-    public DesktopTabPlan CloseKeyDown()
+    /// which ignores repeats), until <see cref="CloseKeyUp"/>. While the input box holds a line
+    /// (<paramref name="draftTyped"/>), the key closes nothing: after a close the window shows another tab, and the
+    /// line would follow that tab's channel or person.</summary>
+    public DesktopTabPlan CloseKeyDown(bool draftTyped)
     {
         if (closeKeyHeld) return DesktopTabPlan.None;
         closeKeyHeld = true;
+        if (draftTyped) return new DesktopTabPlan(null, DesktopTabs.DraftKeepsTab, null);
         return CloseShown();
     }
 
