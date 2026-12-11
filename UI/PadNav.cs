@@ -15,7 +15,7 @@ namespace PrimeChat.UI;
 /// </summary>
 internal sealed class PadNav
 {
-    public const string Hints = "Controller: D-pad move · A open · B back · L1/R1 tabs · L2 next unread · R2 close tell tab · R-stick scroll · R3 newest · Select menu · Start leave";
+    public const string Hints = "Controller: D-pad move · A open (on the input: keyboard) · B back · L1/R1 tabs · L2 next unread · R2 close tell tab · R-stick scroll · R3 newest · Select menu · Start leave";
     public const string Unavailable = "Turn on plugin gamepad input in Dalamud's settings to use controller mode.";
 
     private readonly ChatUi ui;
@@ -27,6 +27,9 @@ internal sealed class PadNav
     public bool Active { get; private set; }
     public bool ContextPressed { get; private set; }
     public bool BackPressed { get; private set; }
+    /// <summary>A or Y went down in the last few frames: the input box opened by it opens the on-screen keyboard.</summary>
+    public bool EditPressedRecently => editFrames > 0;
+    private int editFrames;
     /// <summary>Asked for controller mode but Dalamud did not turn it on within a second.</summary>
     public bool NotAvailable { get; private set; }
 
@@ -48,6 +51,7 @@ internal sealed class PadNav
 
     public void Off()
     {
+        ui.PadKeyboard.Close();
         if (ui.Host.Pad.PadMode) ui.Host.SetPadMode(false);
         requestedOn = false;
         NotAvailable = false;
@@ -68,9 +72,18 @@ internal sealed class PadNav
             ui.SetStatus(Unavailable, StatusKind.Warning);
         }
         if (Active) { requestedOn = false; NotAvailable = false; }
-        if (!Active) return;
+        if (!Active) { ui.PadKeyboard.Close(); editFrames = 0; return; }
 
         var p = pad.Pressed;
+        if (editFrames > 0) editFrames--;
+        if (ui.PadKeyboard.IsOpen)
+        {
+            // the on-screen keyboard has the pad: no tab, menu, back or leave bindings until it closes (the right stick still scrolls)
+            ui.PadKeys.Step(pad, deltaTime);
+            ScrollFeed(pad, feed, deltaTime);
+            return;
+        }
+        if (Has(p, GamepadButtons.South) || Has(p, GamepadButtons.North)) editFrames = 3;
         ContextPressed = Has(p, GamepadButtons.Select);
         BackPressed = Has(p, GamepadButtons.East);
         if (Has(p, GamepadButtons.L1)) tabs.Step(-1);
@@ -80,6 +93,11 @@ internal sealed class PadNav
         if (Has(p, GamepadButtons.R3)) feed.ScrollBottom();
         if (Has(p, GamepadButtons.Start)) { Off(); ui.SetStatus("Controller mode off: the pad controls the game again.", StatusKind.Info); }
 
+        ScrollFeed(pad, feed, deltaTime);
+    }
+
+    private void ScrollFeed(PadFrame pad, FeedView feed, float deltaTime)
+    {
         // right stick scrolls the feed, speed by deflection (Dalamud reports roughly -1..1 or -99..99 depending on version)
         var y = Normalise(pad.RightStick).Y;
         if (Math.Abs(y) > 0.2f)

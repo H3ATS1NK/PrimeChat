@@ -166,6 +166,8 @@ public interface IChatUi : IDisposable
 {
     /// <summary>The main chat window is open (and not collapsed). B hides the native chat only while this is true.</summary>
     bool IsOpen { get; }
+    /// <summary>Controller mode's on-screen keyboard is open: Start sends the line there instead of leaving controller mode.</summary>
+    bool PadKeyboardOpen => false;
     /// <summary>PrimeChat's settled rectangle in game-client coordinates when drawn inside the game window; null when closed, collapsed or popped out.</summary>
     HudRect? InGameHudRect { get; }
     void Toggle();

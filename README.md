@@ -144,7 +144,7 @@ The window remembers whether it was open and opens again at the next start.
 
 | Key | What it does |
 |---|---|
-| Enter (in the input) | Send. This is the only way Prime Chat sends a chat line (see "How it sends" below). |
+| Enter (in the input) | Send (see "How it sends" below) |
 | Enter or `/` (window focused) | Put the cursor in the input (`/` starts a command) |
 | Esc | Leave the input (the text is kept), close search or a menu. Never closes the window. |
 | Up / Down (in the input) | Lines you sent before |
@@ -192,7 +192,7 @@ settings. It needs "plugin gamepad input" turned on in Dalamud's settings. While
 | Button | What it does |
 |---|---|
 | D-pad / left stick | Move between tabs, messages, links, the input and buttons |
-| A | Open: a link's menu, a folded group, a tab |
+| A | Open: a link's menu, a folded group, a tab; on the input, the on-screen keyboard |
 | B | Back |
 | L1 / R1 | Previous / next tab |
 | L2 | Next tab with unread lines |
@@ -200,11 +200,27 @@ settings. It needs "plugin gamepad input" turned on in Dalamud's settings. While
 | Right stick | Scroll |
 | R3 | Newest line |
 | Select | Menu of the focused message or link |
-| Start | Leave controller mode |
+| Start | Leave controller mode (on the on-screen keyboard: send) |
 
 Every action is a single press: no double-taps and no chords. Controller mode turns itself off when the window closes,
-on logout, on unload and, if you want, when combat starts. Typing is always done on the keyboard: a controller press
-never sends a line.
+on logout, on unload and, if you want, when combat starts.
+
+**Typing on the controller.** Press A on the input box, or the **Keyboard** button after it, to open the on-screen
+keyboard next to the chat window. It shows where the line goes and what you typed. While it is open it has the pad:
+
+| Button | What it does |
+|---|---|
+| D-pad / left stick | Move between keys (hold to keep moving) |
+| A | Type the key, or press Shift, Caps, Space, Back, Send or Close |
+| B | Delete the last character (hold to keep deleting) |
+| Y | Space |
+| L1 | Shift for the next letter |
+| Start | Send the line |
+| Right stick | Scroll |
+
+It has letters, numbers, space and `- / @ ' " * , . ? ! : ; ( ) _`. The **Close** key puts the pad back on the chat
+window; the keyboard stays open after a send for the next line. The mouse can press its keys too. Start on an empty
+line only says so: Close, then Start, leaves controller mode.
 
 ## Privacy: everything stays on your PC
 
@@ -237,12 +253,12 @@ and delete the `PrimeChat` folder above and `PrimeChat.json`.
 - It starts only two programs, each only when you click: your web browser, for a web address you clicked and
   confirmed, and Windows File Explorer, for **Open history folder**.
 
-**How it sends.** Prime Chat sends a chat line only when you type it and confirm it with Enter: one press, one line,
-through the game's own chat entry point (the same one the game's chat box uses). The desktop window follows the same
-rule. Three items in the player menu, **Invite to party**, **Add to Friend List** and **Add to Blacklist**, run the
-game's own action, and only when you click them; for the last two Prime Chat targets that player for a moment and
-then puts your previous target back. Nothing else is sent. There is no automation, no auto-reply, no macros and no
-timed messages, and it never posts anything about plugins.
+**How it sends.** Prime Chat sends a chat line only when you type it and confirm it with Enter, or with Send or Start
+on the on-screen keyboard: one press, one line, through the game's own chat entry point (the same one the game's
+chat box uses). The desktop window follows the same rule. Three items in the player menu, **Invite to party**, **Add
+to Friend List** and **Add to Blacklist**, run the game's own action, and only when you click them; for the last
+two Prime Chat targets that player for a moment and then puts your previous target back. Nothing else is sent. There
+is no automation, no auto-reply, no macros and no timed messages, and it never posts anything about plugins.
 
 ## Disclaimer
 
@@ -254,7 +270,11 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
 - **Not supported**
   - Game icons inside messages are not drawn: role, job and Novice Network icons show as a word in brackets, such as
     `[Tank]` or `[WHM]`, and other icons show nothing.
-- **No typing on the controller.** There is no on-screen keyboard; you type on the keyboard.
+- **The on-screen keyboard**
+  - It has no accented or Japanese letters.
+  - It types into the line only: the name box of a tell is not typed from the pad (use a tell tab, or type
+    `/tell First Last@World` and the line).
+  - The channel changes with the keyboard closed.
 - **The game's own chat channel** (the native box's current channel) is not changed. Each line carries its own channel
   command.
 - **Combat lines**

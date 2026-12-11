@@ -25,7 +25,9 @@ public sealed class PolishRound1Tests : IDisposable
         // ImGui's IsKeyPressed(key) repeats while the key is held: every Enter check must pass repeat: false
         Assert.Empty(Regex.Matches(code, @"IsKeyPressed\(ImGuiKey\.(Keypad)?Enter\)"));
         Assert.Contains("if (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)) TrySend();", code);
-        Assert.Single(Regex.Matches(code, @"\bTrySend\(\);")); // and that is the only place that sends
+        // the two places that send: that Enter, and the on-screen keyboard's Send / Start (controller mode)
+        Assert.Equal(2, Regex.Matches(code, @"\bTrySend\(\);").Count);
+        Assert.Contains("TrySend();", TestSource.Body(code, "internal void SendFromPadKeyboard()"));
     }
 
     [Fact]

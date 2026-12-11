@@ -50,6 +50,7 @@ public sealed class ChatUi : IChatUi
         Url = new UrlConfirm(this);
         Search = new SearchPanel(this);
         Pad = new PadNav(this);
+        PadKeys = new PadKeyboardView(this);
         Input = new InputBar(this);
         Main = new ChatWindow(this);
         SettingsWin = new SettingsWindow(this);
@@ -64,6 +65,9 @@ public sealed class ChatUi : IChatUi
     internal UrlConfirm Url { get; }
     internal SearchPanel Search { get; }
     internal PadNav Pad { get; }
+    /// <summary>The on-screen keyboard of controller mode (Core.PadKeyboard; drawn by PadKeys).</summary>
+    internal PadKeyboard PadKeyboard { get; } = new();
+    internal PadKeyboardView PadKeys { get; }
     internal InputBar Input { get; }
 
     /// <summary>Bumped by every UI edit of the settings: feeds re-run RowBuilder and drop cached layouts.</summary>
@@ -88,6 +92,7 @@ public sealed class ChatUi : IChatUi
     // ------------------------------------------------------------------ IChatUi
 
     public bool IsOpen => Main.IsOpen && Main.DrawnRecently;
+    public bool PadKeyboardOpen => PadKeyboard.IsOpen && IsOpen;
     public HudRect? InGameHudRect => Main.InGameHudRect;
 
     // ---- diag.txt only (states and counts)
