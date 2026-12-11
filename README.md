@@ -88,8 +88,8 @@ instructions with troubleshooting, see the
   - An incoming tell shows "Tell from ..." with Reply and Seen buttons under the chat until you have seen it, with an
     optional sound. It gets its own row, so it never hides an error or a hint.
   - When the tell tab limit is reached, a short notice says so once per person.
-  - Close a tell tab with its ×, Ctrl+W, or R2 in controller mode (the keys work while the input box is empty). A
-    closed tell tab hides, and unpinned tell tabs hide when you log out. The next tell with that person, sent or
+  - Close a tell tab with its ×, or with Ctrl+W (R2 in controller mode) while the input box is empty. A closed tell
+    tab hides, and unpinned tell tabs hide when you log out. The next tell with that person, sent or
     received, shows the tab again as you left it, with its earlier lines. Pin a tab (right-click it) to keep it open.
 - **Pop out**: with two or more monitors and Dalamud's multi-monitor windows on, Prime Chat can get its own window that
   you can drag anywhere, also to another monitor. It remembers where it was in both places. If multi-monitor windows are turned off while it
@@ -99,7 +99,7 @@ instructions with troubleshooting, see the
   want it over the game, choose the channel at the bottom left, type and press Enter. Closing it never affects the
   game, and it remembers its position, size, and **Always on top** state across reloads (`Ctrl+Tab`, `Alt+1..9`,
   `Ctrl+R`, `Up`/`Down` history, and `Ctrl+Up`/`Ctrl+Down` channel cycling work there too). On a tell tab, the × beside
-  the tab picker or `Ctrl+W` closes it; right-click the picker to pin or close it.
+  the tab picker or `Ctrl+W` closes it, as in the chat window; right-click the picker to pin or close it.
 
 ## Install
 
@@ -153,7 +153,7 @@ The window remembers whether it was open and opens again at the next start.
 | Ctrl+R | Reply to the last tell |
 | Alt+U | Next tab with unread lines |
 | Ctrl+U | Back to the "New" marker |
-| Ctrl+W | Close the tell tab on screen (input box empty) |
+| Ctrl+W | Close the tell tab on screen |
 | Menu key or Shift+F10 | Menu of the focused message or link |
 | Mouse | The wheel scrolls, hover shows details, click opens, right-click shows a menu |
 
@@ -191,7 +191,7 @@ settings. It needs "plugin gamepad input" turned on in Dalamud's settings. While
 | B | Back |
 | L1 / R1 | Previous / next tab |
 | L2 | Next tab with unread lines |
-| R2 | Close the tell tab on screen (input box empty) |
+| R2 | Close the tell tab on screen |
 | Right stick | Scroll |
 | R3 | Newest line |
 | Select | Menu of the focused message or link |
@@ -217,7 +217,9 @@ never sends a line.
 Tells are saved to the history like other chat unless you tick **Don't save tells** in **Settings > History**.
 
 **How to delete it.** **Settings > History > Delete all history...** removes the saved history. It does not touch
-your tabs: the names in them (above) stay in `PrimeChat.json` until you close those tabs or remove those rules. **Open history folder** shows the files. You can also close the game
+your tabs or the names in them (above). Closing a tell tab only hides it: its name and world stay in `PrimeChat.json`
+for that person's next tell (past 100 hidden tabs, the oldest go unless you changed them). A name in a rule goes when
+you remove the rule. **Open history folder** shows the files. You can also close the game
 and delete the `PrimeChat` folder above and `PrimeChat.json`.
 
 **What it never does.**
