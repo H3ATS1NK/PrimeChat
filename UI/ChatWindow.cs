@@ -225,7 +225,7 @@ internal sealed class ChatWindow : Window
         try
         {
             var s = ui.Host.Settings;
-            var hoverDim = s.DimWhenNotHovered && !IsHovered && !IsFocused && !ui.Input.Active;
+            var hoverDim = s.DimWhenNotHovered && !IsHovered && !IsFocused && !ui.Input.Active && !ui.PadKeyboard.IsOpen;
             BgAlpha = Math.Clamp(s.WindowOpacity, 0.2f, 1f) * (idle || hoverDim ? Math.Clamp(s.IdleOpacity, 0.05f, 1f) : 1f);
             Flags = BaseFlags | (s.HideTitleBar ? ImGuiWindowFlags.NoTitleBar : ImGuiWindowFlags.None);
             if (uncollapseFrames > 0)
@@ -373,9 +373,9 @@ internal sealed class ChatWindow : Window
         var shown = Tabs.Current;
         var version = shown != null ? store.FeedVersion(shown.Id) : 0;
         if (version != lastVersion) { lastVersion = version; lastActivity = now; }
-        if (IsHovered || IsFocused || ui.Input.Active) lastActivity = now;
+        if (IsHovered || IsFocused || ui.Input.Active || ui.PadKeyboard.IsOpen) lastActivity = now;
         idle = settings.DimWhenIdle && now - lastActivity > Math.Max(1, settings.IdleSeconds) * 1000L;
-        var hoverDim = settings.DimWhenNotHovered && !IsHovered && !IsFocused && !ui.Input.Active;
+        var hoverDim = settings.DimWhenNotHovered && !IsHovered && !IsFocused && !ui.Input.Active && !ui.PadKeyboard.IsOpen;
         var alpha = idle || hoverDim ? Math.Clamp(0.5f * (1f + settings.IdleOpacity), 0.3f, 1f) : 1f;
 
         HandleKeys();
@@ -440,6 +440,9 @@ internal sealed class ChatWindow : Window
         ui.Links.DrawPopups();
         ui.Url.Draw();
         DrawPopOutHelp();
+
+        // ---- the on-screen keyboard of controller mode (its own window beside this one; nothing when closed)
+        ui.PadKeys.Draw();
     }
 
     private void GatherFonts()
@@ -892,6 +895,7 @@ internal sealed class ChatWindow : Window
             colour = kind switch { StatusKind.Error => Theme.Error, StatusKind.Warning => Theme.Warning, _ => Theme.Muted };
             return text;
         }
+        if (ui.Pad.Active && ui.PadKeyboard.IsOpen) { colour = Theme.Accent; return PadKeyboardView.Hints; }
         if (ui.Pad.Active) { colour = Theme.Accent; return PadNav.Hints; }
         if (ui.Pad.NotAvailable) { colour = Theme.Warning; return PadNav.Unavailable; }
         // No key-hint line while typing: it made the feed jump each time the input was entered or left (the input's

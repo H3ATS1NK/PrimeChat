@@ -429,7 +429,7 @@ internal sealed unsafe class InputFocus
         Frame = new PadFrame(mode && padRequested, pressed, held, ls, rs);
 
         if (!padRequested) return;
-        var leave = (pressed & GamepadButtons.Start) != 0                       // safety net: always a way back to the game
+        var leave = ((pressed & GamepadButtons.Start) != 0 && !(ui?.PadKeyboardOpen ?? false)) // safety net: always a way back to the game (on the keyboard Start sends)
                     || !Svc.ClientState.IsLoggedIn
                     || (s.PadModeExitOnCombat && Svc.Condition[ConditionFlag.InCombat])
                     || (ui != null && !ui.IsOpen && Environment.TickCount64 - padRequestedAt > PadCloseGraceMs);

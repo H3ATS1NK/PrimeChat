@@ -876,7 +876,7 @@ internal sealed class SettingsWindow : Window
         ImGui.TextColored(Theme.Muted, padOn ? "On: the pad controls Prime Chat." : "Off: the pad controls the game.");
         if (ui.Pad.NotAvailable) ImGui.TextColored(Theme.Warning, PadNav.Unavailable);
         Check("Leave controller mode when combat starts", s.PadModeExitOnCombat, v => s.PadModeExitOnCombat = v);
-        Hint("Tip: put /pchat pad in a macro on your cross hotbar. Typing is always on the keyboard.");
+        Hint("Tip: put /pchat pad in a macro on your cross hotbar. To type, open the on-screen keyboard: the Keyboard button after the input, or A on the input.");
         PadTable();
     }
 
@@ -885,7 +885,7 @@ internal sealed class SettingsWindow : Window
         if (!ImGui.CollapsingHeader("Keyboard and mouse shortcuts")) return;
         Table("##pc_keys", new[]
         {
-            ("Enter (in the input)", "Send - the only way Prime Chat sends anything"),
+            ("Enter (in the input)", "Send (on a controller: Send or Start on the on-screen keyboard)"),
             ("Enter (window focused)", "Put the cursor in the input"),
             ("Esc", "Leave the input / close search / close a menu (never closes the window)"),
             ("Up / Down (in the input)", "Lines you sent before"),
@@ -913,16 +913,17 @@ internal sealed class SettingsWindow : Window
         Table("##pc_pad", new[]
         {
             ("D-pad / left stick", "Move between tabs, messages, links, input and buttons"),
-            ("A / Cross", "Open (a link's menu, a folded group, a tab)"),
+            ("A / Cross", "Open (a link's menu, a folded group, a tab; on the input: the on-screen keyboard)"),
             ("B / Circle", "Back (close a menu, leave the input)"),
-            ("Y / Triangle", "Edit the focused text field"),
+            ("Y / Triangle", "Edit the focused text field (on the input: the on-screen keyboard)"),
             ("L1 / R1", "Previous / next tab"),
             ("L2", "Next tab with unread lines"),
             ("R2", "Close the tell tab on screen when the input box is empty (it comes back as you left it at the next tell)"),
             ("Right stick", "Scroll"),
             ("R3", "Jump to the newest message"),
             ("Select", "Menu of the focused message or link"),
-            ("Start", "Leave controller mode"),
+            ("Start", "Leave controller mode (on the on-screen keyboard: send)"),
+            ("On the on-screen keyboard", "D-pad / left stick move, A types the key, B deletes, Y space, L1 shift, Start sends, the Close key closes it"),
         });
     }
 

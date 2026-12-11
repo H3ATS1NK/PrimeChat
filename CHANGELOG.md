@@ -2,6 +2,9 @@
 
 ## 0.2.1.0
 
+- **Typing on the controller.** In controller mode, A on the input box (or its **Keyboard** button) opens an
+  on-screen keyboard: D-pad or left stick to move, A to type, B to delete, Y for space, L1 for shift, Start to send.
+  Its **Close** key gives the pad back to the chat window.
 - **Tell tabs tidy themselves.** Close a tell tab with its ×, Ctrl+W, or R2 in controller mode (the keys work while
   the input box is empty). A closed tab hides, and at logout every unpinned tell tab hides. The next tell with that
   person, sent or received, shows the tab again as you left it, in its place and with its earlier lines. Pin a tab

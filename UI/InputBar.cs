@@ -14,7 +14,7 @@ namespace PrimeChat.UI;
 /// typed there and confirmed with Enter; the player menu's Add to Friend List / Blacklist click, through ChatHost's
 /// internal Send overload; and CompanionServer,
 /// which a release build never starts, see ReleaseGates), and it
-/// runs only when the player pressed Enter in this box. The text is validated by OutgoingBuilder (which refuses, never
+/// runs only when the player pressed Enter in this box, or Send / Start on controller mode's on-screen keyboard (SendFromPadKeyboard). The text is validated by OutgoingBuilder (which refuses, never
 /// alters) and handed over as is; nothing is ever sent automatically, repeated or composed by PrimeChat.
 /// </summary>
 internal sealed class InputBar
@@ -42,6 +42,7 @@ internal sealed class InputBar
     private int channelStep;
     private int slashFrames;
     private int gameKeyFrames;
+    private int activatedFrames;
     private string hint = "";
     private SendChannel hintChannel = (SendChannel)255;
     private string hintTarget = "";
@@ -212,7 +213,10 @@ internal sealed class InputBar
         string? counter = null;
         if (bytes > 380) counter = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + OutgoingBuilder.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var counterW = counter != null ? ImGui.CalcTextSize(counter).X + ImGui.GetStyle().ItemSpacing.X : 0;
-        ImGui.SetNextItemWidth(Math.Max(60f, ImGui.GetContentRegionAvail().X - counterW));
+        // controller mode: a Keyboard button after the box opens the on-screen keyboard (so does A / Y on the box)
+        var padKb = ui.Pad.Active;
+        var padKbW = padKb ? ImGui.CalcTextSize(PadKeyboardView.ButtonLabel).X + ImGui.GetStyle().FramePadding.X * 2 + ImGui.GetStyle().ItemSpacing.X : 0;
+        ImGui.SetNextItemWidth(Math.Max(60f, ImGui.GetContentRegionAvail().X - counterW - padKbW));
 
         UpdateHint();
         if (focusRequested)
@@ -244,6 +248,11 @@ internal sealed class InputBar
             // Esc leaves the input; ImGui would revert the text to what it was on activation: keep what was typed.
             text = before;
         }
+        // controller mode: A / Y on the box opens the on-screen keyboard (the box itself waits for a keyboard). The press and
+        // the box's activation may be a frame apart in either order, so each counts for a few frames.
+        if (nowActive && !active) activatedFrames = 3;
+        else if (activatedFrames > 0) activatedFrames--;
+        if (nowActive && activatedFrames > 0 && padKb && ui.Pad.EditPressedRecently && !ui.PadKeyboard.IsOpen) { activatedFrames = 0; ui.PadKeyboard.Open(); }
         active = nowActive;
         if (gameKeyFrames > 0)
         {
@@ -276,6 +285,12 @@ internal sealed class InputBar
             }
         }
 
+        if (padKb)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button(PadKeyboardView.ButtonLabel + "##pc_padkb_open")) ui.PadKeyboard.Open();
+        }
+
         if (counter != null)
         {
             ImGui.SameLine();
@@ -295,9 +310,38 @@ internal sealed class InputBar
             // A fresh press only (repeat: false): Enter held to open the chat or to leave the tell-name box must not send the draft.
             if (ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)) TrySend();
             else if (ImGui.IsKeyDown(ImGuiKey.Enter) || ImGui.IsKeyDown(ImGuiKey.KeypadEnter)) { /* a held Enter repeating: nothing */ }
+            else if (padKb) ui.PadKeyboard.Open(); // the pad confirmed the box: type on the on-screen keyboard
             else if (text.Trim().Length > 0) ui.SetStatus("Not sent: press Enter on the keyboard to send. Your text is still in the box.", StatusKind.Info);
         }
     }
+
+    // ------------------------------------------------------------------ on-screen keyboard (controller mode)
+
+    /// <summary>One frame of the on-screen keyboard: delete, then type, at the end of the line (Core.PadKeyboard.ApplyEdit).</summary>
+    internal void PadEdit(int backspaces, string? type)
+    {
+        if (backspaces <= 0 && string.IsNullOrEmpty(type)) return;
+        if (active)
+        {
+            // the box still has ImGui's keyboard focus this frame: hand the new text over through the callback
+            pendingReplace = PadKeyboard.ApplyEdit(pendingReplace ?? text + (pendingAppend ?? ""), backspaces, type, MaxInputBytes);
+            pendingAppend = null;
+            return;
+        }
+        text = PadKeyboard.ApplyEdit(text, backspaces, type, MaxInputBytes);
+    }
+
+    /// <summary>The keyboard's Send key or Start: the same send as Enter in the box (TrySend), one press, one line. The
+    /// keyboard keeps the controller, so the cursor does not go back to the box.</summary>
+    internal void SendFromPadKeyboard()
+    {
+        if (active) return; // the box has the keyboard this frame: its own Enter sends
+        TrySend();
+        focusRequested = false;
+    }
+
+    /// <summary>The keyboard's preview line names where the line goes: the channel, and the person for a tell.</summary>
+    internal string PadTarget => channel == SendChannel.Tell && tellTarget.Length > 0 ? SendChannels.Label(channel) + " " + tellTarget : SendChannels.Label(channel);
 
     private void DrawChips()
     {
