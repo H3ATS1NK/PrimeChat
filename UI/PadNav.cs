@@ -3,6 +3,7 @@ using System;
 using System.Numerics;
 using Dalamud.Game.ClientState.GamePad;
 using PrimeChat.Contracts;
+using PrimeChat.Core;
 
 namespace PrimeChat.UI;
 

@@ -11,8 +11,6 @@ using PrimeShared;
 
 namespace PrimeChat.UI;
 
-internal enum StatusKind : byte { Info, Warning, Error }
-
 /// <summary>
 /// The UI as seen by the bridge, and the shared per-frame state of the UI parts (fonts, colours, input state).
 /// The UI reaches the game only through <see cref="IChatHost"/>. Every draw entry point is wrapped in try/catch.
@@ -325,24 +323,16 @@ public sealed class ChatUi : IChatUi
         catch (Exception ex) { ReportError(ex, "settings changed"); }
     }
 
-    private sealed record StatusEntry(string Text, StatusKind Kind, long At);
-    private volatile StatusEntry? statusEntry;
+    private readonly StatusLine status = new();
 
     public void ReportNotSent(string message) => SetStatus(message, StatusKind.Warning);
     public void ReportInfo(string message) => SetStatus(message, StatusKind.Info);
 
-    internal void SetStatus(string text, StatusKind kind) =>
-        statusEntry = string.IsNullOrEmpty(text) ? null : new StatusEntry(text, kind, Environment.TickCount64);
+    internal void SetStatus(string text, StatusKind kind) => status.Set(text, kind);
 
-    /// <summary>The current status line text (empty when expired).</summary>
-    internal (string Text, StatusKind Kind) CurrentStatus()
-    {
-        var cur = statusEntry;
-        if (cur == null || cur.Text.Length == 0) return ("", StatusKind.Info);
-        var life = cur.Kind == StatusKind.Info ? 5000 : cur.Kind == StatusKind.Warning ? 10000 : 15000;
-        if (Environment.TickCount64 - cur.At > life) { statusEntry = null; return ("", StatusKind.Info); }
-        return (cur.Text, cur.Kind);
-    }
+    /// <summary>The current status line text (empty when expired). A note's time starts at its first draw (StatusLine),
+    /// so one set while the window was hidden (the put-away note at the title screen or at logout) is still seen.</summary>
+    internal (string Text, StatusKind Kind) CurrentStatus() => status.Current(Environment.TickCount64);
 
     internal void ReportError(Exception ex, string where)
     {
