@@ -1,5 +1,6 @@
-// The desktop window's close and pin for tell tabs, wiring (WinForms and the game side are not unit-testable). Plain
-// text only, so this file also compiles on a tree without the feature and fails there.
+// The desktop window's close and pin for tell tabs, wiring (WinForms and the game side are not unit-testable; every
+// choice is in Core's DesktopTabPicker, tested in DesktopTellTabsTests). Plain text only, so this file also compiles on
+// a tree without the feature and fails there.
 using Xunit;
 
 public class DesktopTellTabsWiringTests
@@ -23,6 +24,8 @@ public class DesktopTellTabsWiringTests
         return text.Substring(a, b - a);
     }
 
+    private static string Form() { var h = Src("Game/DesktopWindowHost.cs"); return h.Substring(h.IndexOf("internal sealed class DesktopForm", StringComparison.Ordinal)); }
+
     [Fact]
     public void The_framework_thread_does_the_windows_asks_through_ChatUi()
     {
@@ -31,6 +34,7 @@ public class DesktopTellTabsWiringTests
         Assert.Contains("TabActions.Drain(", tick);
         Assert.Contains("if (a.Kind == DesktopTabActionKind.Close) ui.CloseTellTab(a.TabId);", tick);
         Assert.Contains("else ui.SetPinned(a.TabId, a.Kind == DesktopTabActionKind.Pin);", tick);
+        Assert.Contains("(a, ex) => BridgeLog.Warn(ex, \"desktop window: tell tab \" + a.Kind)", tick);
         Assert.Contains("TabActions.Clear();", Between(host, "public void Dispose()", "internal sealed record DesktopSnapshot"));
 
         // ChatHost knows the UI only as IChatUi: the interface has both, and ChatUi's are public, so they implement them
@@ -44,39 +48,52 @@ public class DesktopTellTabsWiringTests
     }
 
     [Fact]
-    public void The_window_has_the_close_button_Ctrl_W_and_the_pin_and_close_menu()
+    public void Every_control_goes_through_the_picker()
     {
-        var host = Src("Game/DesktopWindowHost.cs");
-        var form = host.Substring(host.IndexOf("internal sealed class DesktopForm", StringComparison.Ordinal));
+        var form = Form();
         Assert.Contains("ToolStripMenuItem pinItem = new(TellTabs.PinItem);", form);
         Assert.Contains("ToolStripMenuItem closeItem = new(TellTabs.CloseItem) { ShortcutKeyDisplayString = DesktopTabs.CloseKey };", form);
         Assert.Contains("tabBox.ContextMenuStrip = tabMenu;", form);
         Assert.Contains("top.Controls.Add(closeTab);", form);
-        Assert.Contains("closeTab.Click += (_, _) => Guard(CloseShownTellTab);", form);
-        Assert.Contains("closeItem.Click += (_, _) => Guard(CloseShownTellTab);", form);
-        Assert.Contains("Ask(DesktopTabs.Pin(tabs[i].Id, tabs[i].Partner, !tabs[i].Pinned));", form);
-        Assert.Contains("pinItem.Checked = tabs[i].Pinned;", form);
-        var keys = Between(form, "private void OnFormKeyDown(", "private int ShownIndex");
-        Assert.Contains("e.KeyCode == Keys.W", keys);
-        Assert.Contains("Guard(CloseShownTellTab);", keys);
-        Assert.Contains("host.TabActions.TryQueue(a)", form);
+        Assert.Contains("closeTab.Click += (_, _) => Guard(CloseByClick);", form);
+        Assert.Contains("closeItem.Click += (_, _) => Guard(CloseByClick);", form);
+        Assert.Contains("ShowAsked(picker.CloseClick(Environment.TickCount64, SystemInformation.DoubleClickTime));", form);
+        Assert.Contains("pinItem.Click += (_, _) => Guard(() => ShowAsked(picker.TogglePin()));", form);
+        Assert.Contains("if (!picker.MenuOpens(out var pinned)) { e.Cancel = true; return; }", form);
+        Assert.Contains("pinItem.Checked = pinned;", form);
+        Assert.Contains("var line = picker.Ask(plan, host.TabActions.TryQueue);", form);
 
-        // the window never changes a tab itself: only ChatUi does, on the framework thread
+        // Ctrl+W: the first press only; the key's release (or leaving the window) arms it again
+        var keys = Between(form, "private void OnFormKeyDown(", "private void CloseByClick()");
+        Assert.Contains("e.KeyCode == Keys.W", keys);
+        Assert.Contains("Guard(() => ShowAsked(picker.CloseKeyDown()));", keys);
+        Assert.Contains("KeyUp += (_, e) => { if (e.KeyCode == Keys.W) picker.CloseKeyUp(); };", form);
+        Assert.Contains("Deactivate += (_, _) => picker.CloseKeyUp();", form);
+
+        // the window never changes a tab itself, and keeps no tab list of its own beside the picker's
+        var host = Src("Game/DesktopWindowHost.cs");
         Assert.DoesNotContain("RemoveTab(", host);
         Assert.DoesNotContain("SetTabs(", host);
-        Assert.DoesNotMatch(@"\.Pinned\s*=(?!=)", host); // no assignment (comparisons are fine)
+        Assert.DoesNotMatch(@"\.Pinned\s*=(?!=)", host);
+        Assert.DoesNotContain("private string? tabId;", form);
+        Assert.DoesNotContain("tabs.FindIndex(", form);
     }
 
     [Fact]
-    public void The_picker_shows_a_pin_and_reads_the_tabs_again_once_a_close_or_pin_is_done()
+    public void The_window_reads_the_tabs_when_the_picker_says_and_shows_its_choice()
     {
-        var host = Src("Game/DesktopWindowHost.cs");
-        var refresh = Between(host, "private void RefreshTabs()", "private void ShowFeed(");
-        Assert.Contains("DesktopTabs.Label(snap[i].Name, snap[i].TellPartner, snap[i].Pinned)", refresh);
-        Assert.Contains("snap[i].Pinned == tabs[i].Pinned", refresh);
+        var form = Form();
+        var tick = Between(form, "private void OnTick()", "private void RefreshTabs(");
+        Assert.Contains("var actionsBusy = host.TabActions.Busy;", tick);
+        Assert.Contains("if (picker.ShouldRead(now, actionsBusy)) RefreshTabs(now, actionsBusy);", tick);
+        Assert.Contains("store.CopyFeed(shownId, lines, ref seenVersion)", tick);
+        var refresh = Between(form, "private void RefreshTabs(", "private void ShowFeed(");
+        Assert.Contains("if (picker.Read(store.TabsSnapshot(), now, actionsBusy))", refresh);
+        Assert.Contains("foreach (var label in picker.Labels) tabBox.Items.Add(label);", refresh);
+        Assert.Contains("var idx = picker.ShownIndex;", refresh);
+        Assert.Contains("if (idx >= 0 && tabBox.SelectedIndex != idx) tabBox.SelectedIndex = idx;", refresh);
         Assert.Contains("UpdateTabControls();", refresh);
-        var tick = Between(host, "private void OnTick()", "private void RefreshTabs()");
-        Assert.Contains("var tabActionsDone = refreshTabsSoon && !host.TabActions.Busy;", tick);
+        Assert.Contains("if (picker.Select(tabBox.SelectedIndex)) { seenVersion = long.MinValue; feedShownAt = 0; }", form);
     }
 
     [Fact]

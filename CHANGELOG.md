@@ -5,8 +5,8 @@
 - **Tell tabs tidy themselves.** Close a tell tab with its ×, Ctrl+W, or R2 in controller mode. At logout the tell
   tabs are put away. The next tell with that person, sent or received, brings the tab back with its earlier lines.
   Pin a tab (right-click it) to keep it.
-- **The desktop window closes and pins tell tabs too**: the × beside its tab picker or Ctrl+W closes the tab on
-  screen, and a right-click on the picker pins it. A pinned tell tab says "(pinned)" in the picker.
+- **The desktop window closes and pins tell tabs too.** The × beside the tab picker or Ctrl+W closes the tab on
+  screen. Right-click the picker to pin or close it. A pinned tell tab says "(pinned)" in the picker.
 
 ## 0.2.0.0
 
