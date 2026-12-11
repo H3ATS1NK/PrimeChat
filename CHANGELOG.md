@@ -23,6 +23,8 @@
   start with the player's name.
 - **Other plugins' links work.** Click one and the plugin that made it acts on it, as in the game's chat. Lines put back
   from the history show them as plain text.
+- **Icons as words.** A role, job or Novice Network icon inside a message shows as a grey word in brackets, such as
+  `[Tank]`, `[WHM]` or `[Mentor]`. Other icons still show nothing.
 - **Your colours.** Pick one colour for your own say and tell lines (Settings > Colours) and, apart from it, a colour
   for a tell partner's tells (right-click their tell tab). Seen on this PC only.
 - **Tidier lines.** Times take one column, so channel tags line up from line to line.

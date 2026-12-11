@@ -20,7 +20,8 @@ namespace PrimeChat.Core;
 ///  - URL detection runs on text that is NOT inside another link: http(s)://… and www.… become LinkKind.Url
 ///    segments (www. gets "https://" prepended in LinkInfo.Url; the display text is unchanged). Trailing
 ///    punctuation ".,;:!?)]}'\"" is not part of the URL. Only http and https are ever produced.
-///  - Icon(id) is dropped from text (v1); NewLine() appends "\n".
+///  - Icon(id): an icon that means something in a chat line becomes a muted word in brackets ("[Tank]", Core.IconWords);
+///    any other icon is dropped. NewLine() appends "\n".
 ///  - Empty-text segments are never emitted; adjacent runs with identical style are merged.
 /// All members never throw.
 /// </summary>
@@ -80,8 +81,16 @@ public sealed class SegmentBuilder
 
     public void EndLink() => link = null;
 
-    /// <summary>Game icon glyphs (role icons etc.) are not rendered in v1.</summary>
-    public void Icon(uint iconId) { }
+    /// <summary>A game icon in the text: a muted word in brackets when it means something in a chat line (<see cref="IconWords"/>),
+    /// else nothing.</summary>
+    public void Icon(uint iconId)
+    {
+        var word = IconWords.For(iconId);
+        if (word == null) return;
+        PushColor(IconWords.Rgba);
+        Text("[" + word + "]");
+        PopColor();
+    }
 
     public void NewLine() => Text("\n");
 

@@ -252,7 +252,8 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
 
 - **Not supported**
   - Party Finder links are text only.
-  - Game icon glyphs inside messages (role icons and so on) are not drawn.
+  - Game icons inside messages are not drawn: role, job and Novice Network icons show as a word in brackets, such as
+    `[Tank]` or `[WHM]`, and other icons show nothing.
 - **No typing on the controller.** There is no on-screen keyboard; you type on the keyboard.
 - **The game's own chat channel** (the native box's current channel) is not changed. Each line carries its own channel
   command.
