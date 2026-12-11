@@ -148,11 +148,23 @@ internal sealed class InputBar
         tellTarget = tab.LastTellTarget ?? "";
     }
 
-    /// <summary>The shown tell tab learned its partner's world (a saved "First Last" became "First Last@World"): follow it,
-    /// so the box shows and sends that person and never a guess.</summary>
+    /// <summary>Every frame for the tab on screen. The shown tell tab learned its partner's world (a saved "First Last" became
+    /// "First Last@World"): follow it, so the box shows and sends that person and never a guess. Through the one aim rule
+    /// (InputAim.MayFollow): a kept line keeps its channel and person; once the box is empty again it follows the tab on
+    /// screen.</summary>
     public void RefreshPartner(TabDefinition tab)
     {
-        if (tab.Id != tabId || tab.TellPartner == null || tab.TellPartner == tabPartner) return;
+        if (tab.Id != tabId) return;
+        if (aimKept)
+        {
+            tabPartner = tab.TellPartner;
+            if (!InputAim.MayFollow(aimKept, text)) return;
+            aimKept = false;
+            tabId = null;
+            LoadTab(tab);
+            return;
+        }
+        if (tab.TellPartner == null || tab.TellPartner == tabPartner) return;
         tabPartner = tab.TellPartner;
         if (channel == SendChannel.Tell) tellTarget = tab.TellPartner.Trim();
     }

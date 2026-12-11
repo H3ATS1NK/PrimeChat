@@ -72,4 +72,32 @@ public class InputAimTests
         Assert.Contains("TellTabs.Hide(s.Tabs, s.HiddenTellTabs, tabId)", close);
     }
 
+    [Theory]
+    [InlineData(false, "hello", true)]
+    [InlineData(false, "", true)]
+    [InlineData(true, "", true)]
+    [InlineData(true, "   ", true)]
+    [InlineData(true, "line for Ann", false)]
+    public void A_kept_line_lets_nothing_automatic_change_its_channel_or_person(bool aimKept, string draft, bool mayFollow) =>
+        Assert.Equal(mayFollow, InputAim.MayFollow(aimKept, draft));
+
+    [Fact]
+    public void A_tab_learning_its_partners_world_never_re_aims_a_kept_line()
+    {
+        // Ann's tab left the row while a line to Ann was typed; Bo's tab is on screen and learns Bo's world before the
+        // send. The box must keep Ann: RefreshPartner asks the aim rule before it touches the person.
+        var input = TestSource.Read("UI", "InputBar.cs");
+        var refresh = TestSource.Body(input, "public void RefreshPartner(TabDefinition tab)");
+        var rule = refresh.IndexOf("if (!InputAim.MayFollow(aimKept, text)) return;", StringComparison.Ordinal);
+        Assert.True(rule > 0);
+        Assert.True(rule < refresh.IndexOf("tellTarget =", StringComparison.Ordinal));
+        Assert.True(rule < refresh.IndexOf("LoadTab(tab)", StringComparison.Ordinal));
+
+        // every other automatic change: a tab change goes through LoadTab's follow flag; the automatic channel only
+        // while the box is empty (BoxBusy counts the typed text)
+        var load = TestSource.Body(input, "public void LoadTab(TabDefinition tab, bool follow = true)");
+        Assert.True(load.IndexOf("if (!follow) return;", StringComparison.Ordinal) < load.IndexOf("tellTarget =", StringComparison.Ordinal));
+        Assert.Contains("AutoChannelDriver.BoxBusy(text.Length,", TestSource.Body(input, "private void StepAutoChannel()"));
+        Assert.True(AutoChannelDriver.BoxBusy(5, 0, false, false, false));
+    }
 }

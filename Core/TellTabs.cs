@@ -216,4 +216,9 @@ public static class InputAim
             if (t != null && t.Id == previousTabId && TellTabs.IsShown(t)) return true; // still there: the player picked
         return false;
     }
+
+    /// <summary>The one aim rule for every automatic change of the box's channel or person (the tab on screen changed, its
+    /// partner learned a world): allowed unless a typed line is kept on its own aim (aimKept, set when FollowsTab said
+    /// no). An empty box always follows.</summary>
+    public static bool MayFollow(bool aimKept, string? draft) => !aimKept || string.IsNullOrWhiteSpace(draft);
 }
