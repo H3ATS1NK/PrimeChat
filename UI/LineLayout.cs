@@ -135,7 +135,7 @@ internal sealed class LineLayout
             if (m.SenderName.Length > 0 && !action)
             {
                 var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld); // the name menu addresses them on their home world
-                var senderFont = style.BoldSenders ? FontRole.Bold : FontRole.Regular;
+                var senderFont = style.BoldSenders ? BoldOrRegular(m.SenderDisplay) : FontRole.Regular;
                 if (m.Channel == ChatChannel.TellOutgoing)
                 {
                     AddPiece(">> ", FontRole.Regular, RunColour.Channel, 0, null, false, true);
@@ -176,7 +176,7 @@ internal sealed class LineLayout
             if (string.IsNullOrEmpty(text)) continue;
             var ck = seg.Color.HasValue ? RunColour.Explicit : RunColour.Channel;
             var col = seg.Color.HasValue ? Theme.PackRgba(seg.Color.Value | 0xFF) : 0u;
-            var font = (piece.Style & MarkStyle.Bold) != 0 ? FontRole.Bold : FontRole.Regular;
+            var font = (piece.Style & MarkStyle.Bold) != 0 ? BoldOrRegular(text) : FontRole.Regular;
             mark = piece.Style;
             var offset = piece.RawStart;
             var segEnd = offset + text.Length;
@@ -356,6 +356,19 @@ internal sealed class LineLayout
             i = j;
         }
         Flush(n);
+    }
+
+    /// <summary>Bold when the bold font has every character of text, else regular: bold never loses a character (the
+    /// default choice's bold font holds only BoldGlyphs.Ranges; a Japanese or symbol piece keeps its glyphs).</summary>
+    private FontRole BoldOrRegular(string text) => BoldGlyphs.Covers(text, boldHas ??= BoldHas) ? FontRole.Bold : FontRole.Regular;
+
+    private Func<char, bool>? boldHas;
+
+    private bool BoldHas(char c)
+    {
+        var bold = fonts.Bold;
+        if (bold.IsNull) return BoldGlyphs.InRanges(c);
+        unsafe { return bold.FindGlyphNoFallback(c) != null; }
     }
 
     private float Measure(string s, FontRole role) => Measure(s.AsSpan(), role);
