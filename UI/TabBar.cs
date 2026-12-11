@@ -604,12 +604,20 @@ internal sealed class TabBar
         var idx = ChatUi.IndexOfTab(tabs, id);
         if (idx < 0) return;
         tabs.RemoveAt(idx);
+        Removed(id, idx);
+        ui.Changed(true);
+    }
+
+    /// <summary>A tab left the row (removed, or a tell tab hidden): forget its label and show its left neighbour if it
+    /// was on screen.</summary>
+    public void Removed(string id, int idx)
+    {
+        var tabs = ui.Host.Settings.Tabs;
         labels.Remove(id);
         if (Current?.Id == id)
         {
             Current = null;
             if (tabs.Count > 0) pendingSelect = tabs[Math.Clamp(idx - 1, 0, tabs.Count - 1)].Id;
         }
-        ui.Changed(true);
     }
 }

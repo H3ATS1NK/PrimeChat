@@ -367,14 +367,18 @@ public sealed class ChatUi : IChatUi
 
     internal void RemoveTab(string tabId) => Main.Tabs.RemoveTab(tabId);
 
-    /// <summary>Closes a per-person tell tab (the tab's ×, its menu, the settings, Ctrl+W, R2 on the pad). Its lines stay
-    /// in the store and the history; the next tell with that person makes the tab again with them.</summary>
+    /// <summary>Closes (hides) a per-person tell tab: the tab's ×, its menu, the settings, Ctrl+W, R2 on the pad. The tab
+    /// is kept whole (TellTabs.Hide) and comes back as it was at the next tell with that person; its lines stay in the
+    /// store and the history. The row never ends up empty.</summary>
     internal void CloseTellTab(string tabId)
     {
-        var tab = Host.Settings.Tabs.Find(t => t.Id == tabId);
-        if (!TellTabs.IsPerPerson(tab)) return;
-        Main.Tabs.RemoveTab(tabId);
-        SetStatus(TellTabs.ClosedNote(tab!.TellPartner!), StatusKind.Info);
+        var s = Host.Settings;
+        var idx = IndexOfTab(s.Tabs, tabId);
+        var tab = TellTabs.Hide(s.Tabs, s.HiddenTellTabs, tabId);
+        if (tab == null) return;
+        Main.Tabs.Removed(tabId, idx);
+        Changed(true);
+        SetStatus(TellTabs.ClosedNote(tab.TellPartner!), StatusKind.Info);
     }
 
     /// <summary>Ctrl+W / R2: closes the tab on screen when it is a tell tab.</summary>
@@ -385,21 +389,23 @@ public sealed class ChatUi : IChatUi
         else SetStatus("Ctrl+W (R2 in controller mode) closes a tell tab. This tab is not one.", StatusKind.Info);
     }
 
-    /// <summary>Pin or unpin a tell tab: a pinned one stays after you log out.</summary>
+    /// <summary>Pin or unpin a tell tab: a pinned one stays open after you log out.</summary>
     internal void SetPinned(string tabId, bool pinned)
     {
         var tab = Host.Settings.Tabs.Find(t => t.Id == tabId);
         if (!TellTabs.IsPerPerson(tab) || tab!.Pinned == pinned) return;
         tab.Pinned = pinned;
         Changed(true);
-        SetStatus(pinned ? "Pinned: this tell tab stays after you log out." : "Unpinned: this tell tab is put away when you log out.", StatusKind.Info);
+        SetStatus(pinned ? "Pinned: this tell tab stays open after you log out." : "Unpinned: this tell tab hides when you log out.", StatusKind.Info);
     }
 
-    /// <summary>Select the tell tab for partner ("Name" or "Name@World"), creating it if needed.</summary>
+    /// <summary>Select the tell tab for partner ("Name" or "Name@World"): a shown one, else a hidden one shown again as it
+    /// was, else a new one. A tab opened by hand follows the same rules as any tell tab.</summary>
     internal void OpenTellTab(string partner)
     {
         if (string.IsNullOrWhiteSpace(partner)) return;
-        var tabs = Host.Settings.Tabs;
+        var s = Host.Settings;
+        var tabs = s.Tabs;
         foreach (var t in tabs)
         {
             if (t.TellPartner == null) continue;
@@ -409,8 +415,12 @@ public sealed class ChatUi : IChatUi
                 return;
             }
         }
-        var tab = TabPresets.TellTab(partner);
-        tabs.Add(tab);
+        var tab = TellTabs.Show(tabs, s.HiddenTellTabs, null, partner);
+        if (tab == null)
+        {
+            tab = TabPresets.TellTab(partner);
+            tabs.Add(tab);
+        }
         Changed(true);
         Main.Tabs.Select(tab.Id);
     }
@@ -458,14 +468,15 @@ public sealed class ChatUi : IChatUi
         return list;
     }
 
-    /// <summary>Closes every tell tab (the Tells tab and the history keep the lines).</summary>
+    /// <summary>"Close all tell tabs": hides every unpinned tell tab through the same rule as the end of a session
+    /// (TellTabs.EndSession); pinned tabs stay; each hidden one comes back as it was at the next tell with that person.</summary>
     internal void CloseAllTellTabs()
     {
-        var tabs = Host.Settings.Tabs;
-        var n = tabs.RemoveAll(t => t.TellPartner != null);
-        if (n == 0) { SetStatus("There are no tell tabs.", StatusKind.Info); return; }
-        Changed(true);
-        SetStatus(n.ToString(CultureInfo.InvariantCulture) + (n == 1 ? " tell tab closed." : " tell tabs closed."), StatusKind.Info);
+        var s = Host.Settings;
+        var n = TellTabs.EndSession(s.Tabs, s.HiddenTellTabs);
+        var pinned = TellTabs.CountShown(s.Tabs);
+        if (n > 0) Changed(true);
+        SetStatus(TellTabs.ClosedAllNote(n, pinned), StatusKind.Info);
     }
 
     internal void MarkAllRead()

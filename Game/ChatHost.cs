@@ -292,7 +292,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             DrainCreatedTabs();
             System.Threading.Interlocked.Increment(ref settingsRevision);
             var s = Settings;
-            if (tabsChanged) Store.SetTabs(s.Tabs);
+            if (tabsChanged) Store.SetTabs(s.Tabs, s.HiddenTellTabs);
             Store.SetSpamRules(s.Spam, s.LootKeywords);
             Store.AutoTellTabs = s.AutoTellTabs;
             Store.MaxTellTabs = Math.Max(0, s.MaxTellTabs);
@@ -847,12 +847,13 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         catch (Exception ex) { BridgeLog.Warn(ex, "logout"); }
     }
 
-    /// <summary>Logout ends the game session: unpinned per-person tell tabs are put away (TellTabs), saved, and the store
-    /// gets the new tab set. Their lines stay in the store and the history. Framework thread (the UI draws on it too).</summary>
+    /// <summary>Logout ends the game session: unpinned per-person tell tabs are hidden (TellTabs), saved, and the store
+    /// gets the new tab set. Each comes back as it was at the next tell with that person. Their lines stay in the store
+    /// and the history. Framework thread (the UI draws on it too). The note waits for the next draw (StatusLine).</summary>
     private void EndTellSession()
     {
-        DrainCreatedTabs(); // a tab made a moment ago is in the settings first, so it is put away too
-        var n = TellTabs.EndSession(Settings.Tabs);
+        DrainCreatedTabs(); // a tab made a moment ago is in the settings first, so it is hidden too
+        var n = TellTabs.EndSession(Settings.Tabs, Settings.HiddenTellTabs);
         if (n == 0) return;
         SettingsChanged(tabsChanged: true);
         Ui?.ReportInfo(TellTabs.PutAwayNote(n));
@@ -869,7 +870,17 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             foreach (var t in createdTabs)
             {
                 var have = s.Tabs.Find(x => x.Id == t.Id);
-                if (have == null) s.Tabs.Add(t);
+                if (have == null)
+                {
+                    // a hidden tab the store showed again at a tell: the saved one moves back to its place, as it was
+                    var back = TellTabs.Show(s.Tabs, s.HiddenTellTabs, t.Id);
+                    if (back == null) s.Tabs.Add(t);
+                    else
+                    {
+                        back.TellPartner = t.TellPartner; // it may have learned the world from the line
+                        back.LastTellTarget = t.LastTellTarget;
+                    }
+                }
                 else if (have.TellPartner != null && t.TellPartner != null && have.TellPartner != t.TellPartner
                          && TellTarget.SamePerson(have.TellPartner, t.TellPartner))
                 {

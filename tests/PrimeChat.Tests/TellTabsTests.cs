@@ -113,12 +113,13 @@ public class TellTabsTests
         var bo = TabPresets.TellTab("Bo Ray@Northwind");
         bo.Pinned = true;
         var tabs = new List<TabDefinition> { Tab("gen", ChatChannel.Say), shared, ann, bo };
+        var hiddenList = new List<TabDefinition>();
 
-        Assert.Equal(1, TellTabs.EndSession(tabs));
+        Assert.Equal(1, TellTabs.EndSession(tabs, hiddenList));
         Assert.Equal(new[] { "gen", "tells", bo.Id }, tabs.Select(t => t.Id));
         Assert.True(tabs[2].Clone().Pinned); // a pin survives the copies the store and the settings window make
-        Assert.Equal(0, TellTabs.EndSession(tabs));
-        Assert.Equal(0, TellTabs.EndSession(null));
+        Assert.Equal(0, TellTabs.EndSession(tabs, hiddenList));
+        Assert.Equal(0, TellTabs.EndSession(null, hiddenList));
     }
 
     [Fact]
@@ -138,10 +139,11 @@ public class TellTabsTests
         var history = saved.Select(m => Msg(m.Channel, m.SenderName, m.PlainText, m.Time, world: m.SenderWorld, me: m.FromLocalPlayer)).ToList();
 
         // logout / game closed
-        Assert.Equal(1, TellTabs.EndSession(settings));
+        var hiddenTabs = new List<TabDefinition>();
+        Assert.Equal(1, TellTabs.EndSession(settings, hiddenTabs));
 
         // session 2: the store starts from the saved tabs, history is restored, then Ann sends a tell
-        var s2 = new ChatStore(1000, settings);
+        var s2 = new ChatStore(1000, settings, hiddenTellTabs: hiddenTabs);
         Assert.Null(TellTabFor(s2, "Ann Lee@Northwind"));
         Assert.True(TellTabFor(s2, "Bo Ray@Northwind")!.Pinned);
         s2.AddHistory(history);
@@ -197,7 +199,7 @@ public class TellTabsTests
         Assert.Equal(new[] { "Ann Lee@Northwind", "Ann Lee@Southmere" }, tells.Select(t => t.TellPartner));
 
         foreach (var t in tells) Close(s, settings, t.Id);
-        Assert.Equal(1, TellTabs.EndSession(new List<TabDefinition> { TabPresets.TellTab("Ann Lee@Southmere") }));
+        Assert.Equal(1, TellTabs.EndSession(new List<TabDefinition> { TabPresets.TellTab("Ann Lee@Southmere") }, new List<TabDefinition>()));
         s.Add(Out("Ann Lee", "Southmere", "to southmere"));
         s.Add(In("Ann Lee", "Northwind", "northwind again"));
         Assert.Equal(new[] { "from southmere", "to southmere" }, Feed(s, TellTabFor(s, "Ann Lee@Southmere")!.Id));
@@ -227,7 +229,8 @@ public class TellTabsTests
     public void Putting_away_never_leaves_the_window_without_a_tab()
     {
         var tabs = new List<TabDefinition> { TabPresets.TellTab("Ann Lee@Northwind") };
-        Assert.Equal(1, TellTabs.EndSession(tabs));
+        var hiddenList = new List<TabDefinition>();
+        Assert.Equal(1, TellTabs.EndSession(tabs, hiddenList));
         Assert.Equal(TabPresets.Defaults().Select(t => t.Name), tabs.Select(t => t.Name));
         Assert.DoesNotContain(tabs, t => t.TellPartner != null);
     }
@@ -236,13 +239,13 @@ public class TellTabsTests
     public void Notes_name_the_person_without_the_world_and_say_the_tab_comes_back()
     {
         Assert.Equal("", TellTabs.PutAwayNote(0));
-        Assert.StartsWith("1 tell tab from your last session was put away.", TellTabs.PutAwayNote(1));
-        Assert.StartsWith("3 tell tabs from your last session were put away.", TellTabs.PutAwayNote(3));
+        Assert.StartsWith("1 tell tab from your last session is hidden.", TellTabs.PutAwayNote(1));
+        Assert.StartsWith("3 tell tabs from your last session are hidden.", TellTabs.PutAwayNote(3));
         Assert.Contains("Pin a tab", TellTabs.PutAwayNote(2));
         var closed = TellTabs.ClosedNote("Ann Lee@Northwind");
         Assert.Contains("Ann Lee", closed);
         Assert.DoesNotContain("Northwind", closed);
-        Assert.Contains("comes back with its lines at the next tell", closed);
+        Assert.Contains("comes back as you left it at the next tell with them", closed);
         Assert.False(TellTabs.IsPerPerson(TabPresets.Create(TabPresets.Tells)));
         Assert.True(TellTabs.EndsWithSession(TabPresets.TellTab("Bo Ray")));
     }
@@ -278,12 +281,12 @@ public class TellTabsTests
         var logout = host.Substring(host.IndexOf("private void OnLogout(", StringComparison.Ordinal));
         logout = logout.Substring(0, logout.IndexOf("catch", StringComparison.Ordinal));
         Assert.Contains("EndTellSession();", logout);
-        Assert.Contains("var n = TellTabs.EndSession(Settings.Tabs);", host);
+        Assert.Contains("var n = TellTabs.EndSession(Settings.Tabs, Settings.HiddenTellTabs);", host);
         Assert.Contains("SettingsChanged(tabsChanged: true);", host);
 
         var plugin = Src("Plugin.cs");
-        Assert.Contains("if (!Svc.ClientState.IsLoggedIn) putAway = TellTabs.EndSession(s.Tabs);", plugin);
-        Assert.True(plugin.IndexOf("putAway = TellTabs.EndSession", StringComparison.Ordinal)
+        Assert.Contains("putAway = TellTabs.AtPluginStart(Svc.ClientState.IsLoggedIn, s.Tabs, s.HiddenTellTabs);", plugin);
+        Assert.True(plugin.IndexOf("putAway = TellTabs.AtPluginStart", StringComparison.Ordinal)
                     < plugin.IndexOf("Store = new ChatStore(", StringComparison.Ordinal)); // before the store sees the tabs
     }
 }

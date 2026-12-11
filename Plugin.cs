@@ -50,21 +50,21 @@ public sealed class Plugin : IDalamudPlugin
             try { Config.Save(); } catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: migrated config not saved"); }
         }
         var s = Config.Settings;
-        // A start at the title screen follows a closed game or a logout: that session's tell tabs are put away (pinned ones
-        // stay). A reload while logged in keeps them. Their lines stay in the history; the next tell makes a tab again.
+        // A start at the title screen follows a closed game or a logout: that session's tell tabs are hidden (pinned ones
+        // stay). A reload while logged in keeps them. Their lines stay in the history; the next tell shows a tab again.
         var putAway = 0;
         try
         {
-            if (!Svc.ClientState.IsLoggedIn) putAway = TellTabs.EndSession(s.Tabs);
+            putAway = TellTabs.AtPluginStart(Svc.ClientState.IsLoggedIn, s.Tabs, s.HiddenTellTabs);
             if (putAway > 0) Config.Save();
         }
-        catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: tell tabs not put away"); }
+        catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: tell tabs not hidden"); }
         // The shared base-game look: the game's own fonts for headings and buttons (created once, never in a draw).
         try { PrimeTheme.Fonts = new PrimeFonts(pi.UiBuilder.FontAtlas, s.GameFontForUi); }
         catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: game fonts for the UI not created"); }
         var historyDir = Path.Combine(pi.ConfigDirectory.FullName, "history");
         var historyStore = new JsonlHistoryStore(s.ToHistoryOptions(historyDir));
-        Store = new ChatStore(s.MaxMessagesInMemory, s.Tabs, s.AutoTellTabs, s.MaxTellTabs);
+        Store = new ChatStore(s.MaxMessagesInMemory, s.Tabs, s.AutoTellTabs, s.MaxTellTabs, s.HiddenTellTabs);
         Host = new ChatHost(Config, Store, historyStore, historyDir);
         Ui = new ChatUi(Host, windows);
         if (putAway > 0) Ui.ReportInfo(TellTabs.PutAwayNote(putAway));

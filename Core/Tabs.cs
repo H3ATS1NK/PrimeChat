@@ -42,6 +42,11 @@ public sealed class TabDefinition
     /// <summary>A per-person tell tab the player pinned: it stays open after the game session ends (see TellTabs).
     /// Unpinned tell tabs are put away at logout and come back, with their lines, at the next tell.</summary>
     public bool Pinned { get; set; }
+    /// <summary>A per-person tell tab that is hidden (closed, or the session ended): it is kept, with everything above, in
+    /// ChatSettings.HiddenTellTabs and shown again at the next tell with that person (see TellTabs; TellTabs.IsShown).</summary>
+    public bool Hidden { get; set; }
+    /// <summary>A hidden tab's place in the row when it was hidden (-1 when shown): it comes back there.</summary>
+    public int HiddenAt { get; set; } = -1;
 
     /// <summary>Count unread for this tab (badge). Combat/system tabs default to false.</summary>
     public bool CountUnread { get; set; } = true;

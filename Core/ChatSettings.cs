@@ -73,6 +73,9 @@ public sealed class ChatSettings
 
     // ---- tabs ----
     public List<TabDefinition> Tabs { get; set; } = new();
+    /// <summary>Tell tabs that are hidden (closed, or put away when the session ended), kept whole so each comes back as
+    /// it was at the next tell with that person (TellTabs). Never shown in the tab row.</summary>
+    public List<TabDefinition> HiddenTellTabs { get; set; } = new();
     public bool AutoTellTabs { get; set; } = true;
     public int MaxTellTabs { get; set; } = 8;
 
@@ -234,10 +237,12 @@ public sealed class ChatSettings
         Spam ??= new();
         LootKeywords ??= new();
         Tabs ??= new();
+        HiddenTellTabs ??= new();
         HistoryExcludedChannels ??= new();
         HighlightKeywords ??= new();
         TellPartnerColours ??= new();
         Tabs.RemoveAll(t => t == null);
+        HiddenTellTabs.RemoveAll(t => t == null);
     }
 }
 
