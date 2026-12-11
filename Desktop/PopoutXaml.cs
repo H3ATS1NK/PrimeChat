@@ -233,7 +233,7 @@ internal static class PopoutXaml
                Visibility="Collapsed" ToolTip="Who gets the tell: First Last (or First Last@World)"/>
       <TextBox x:Name="InputBox" Grid.Column="2" Style="{DynamicResource PrimeBox}" MaxLength="1000"
               
-               ToolTip="Type and press Enter to send. Only Enter sends; nothing is sent by itself."/>
+               ToolTip="Type and press Enter to send."/>
     </Grid>
 
     <!-- the feed -->

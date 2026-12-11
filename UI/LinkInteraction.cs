@@ -158,7 +158,7 @@ internal sealed class LinkInteraction
                 ImGui.TextColored(Theme.Muted, PlayerText(link));
                 ImGui.Separator();
                 if (ImGui.MenuItem("Send a tell")) { ui.Input.StartTell(target); ImGui.CloseCurrentPopup(); }
-                PrimeTheme.Tooltip("Switches the input to a tell to this player. Nothing is sent until you type and press Enter.");
+                PrimeTheme.Tooltip("Switches the input to a tell to this player.");
                 if (ImGui.MenuItem("Open tell tab")) ui.OpenTellTab(target);
                 if (ImGui.MenuItem("Invite to party"))
                 {
@@ -167,7 +167,7 @@ internal sealed class LinkInteraction
                         ? "Party invite asked for " + link.PlayerName + " (the game shows the result)."
                         : "Could not invite this player.", invited ? StatusKind.Info : StatusKind.Warning);
                 }
-                PrimeTheme.Tooltip("The game's own party invite, the same as in its player menu. Only when you click it.");
+                PrimeTheme.Tooltip("The game's own party invite, the same as in its player menu.");
                 var nearby = ui.Host.PlayerNearby(link.PlayerName, link.WorldId, m.Time);
                 var nearbyBlacklist = ui.Host.PlayerNearby(link.PlayerName, link.WorldId, m.Time, blacklist: true);
                 const string notNearby = "They must be nearby or in your party (or use Player Search on their world).";
@@ -177,13 +177,13 @@ internal sealed class LinkInteraction
                     var why = ui.Host.AddPlayerToList(link.PlayerName, link.WorldId, m.Time, blacklist: false);
                     ui.SetStatus(why.Length == 0 ? "Asking the game to add " + link.PlayerName + " to your Friend List..." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
                 }
-                PrimeTheme.Tooltip(nearby ? "Sends the game's friend request (/friendlist add) to this player. Only when you click it." : notNearby);
+                PrimeTheme.Tooltip(nearby ? "Sends the game's friend request (/friendlist add) to this player." : notNearby);
                 if (ImGui.MenuItem("Add to Blacklist", "", false, nearbyBlacklist))
                 {
                     var why = ui.Host.AddPlayerToList(link.PlayerName, link.WorldId, m.Time, blacklist: true);
                     ui.SetStatus(why.Length == 0 ? "Asking the game to blacklist " + link.PlayerName + "..." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
                 }
-                PrimeTheme.Tooltip(nearbyBlacklist ? "Adds this player to the game's blacklist (/blacklist add). Only when you click it." : nearby ? noWorldBlacklist : notNearby);
+                PrimeTheme.Tooltip(nearbyBlacklist ? "Adds this player to the game's blacklist (/blacklist add)." : nearby ? noWorldBlacklist : notNearby);
                 if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(link.PlayerName); ui.SetStatus("Copied.", StatusKind.Info); }
                 if (link.WorldName.Length > 0 && ImGui.MenuItem("Copy name@world")) { ImGui.SetClipboardText(target); ui.SetStatus("Copied.", StatusKind.Info); }
                 ImGui.Separator();

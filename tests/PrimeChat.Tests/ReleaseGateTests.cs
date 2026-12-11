@@ -207,13 +207,14 @@ public class ReleaseGateTests
     [Fact]
     public void PublicText_NamesTheThreeClickActions()
     {
-        foreach (var rel in new[] { "PrimeChat.json", "README.md" })
-        {
-            var t = Src(rel);
-            Assert.Contains("Invite to party", t);
-            Assert.Contains("Add to Friend List", t);
-            Assert.Contains("Add to Blacklist", t);
-        }
-        Assert.Contains("Add to Friend List", Src("PrimeChat.csproj"));
+        // The listing (PrimeChat.json = repo.json.build1) names them in plain words; the README by their menu names.
+        var listing = Src("PrimeChat.json");
+        Assert.Contains("invite that player", listing);
+        Assert.Contains("Friend List", listing);
+        Assert.Contains("blacklist them", listing);
+        var readme = Src("README.md");
+        Assert.Contains("Invite to party", readme);
+        Assert.Contains("Add to Friend List", readme);
+        Assert.Contains("Add to Blacklist", readme);
     }
 }

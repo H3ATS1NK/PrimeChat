@@ -2,7 +2,7 @@
   <!-- Layout and ownership: see docs/dev/DESIGN.md. -->
   <PropertyGroup>
     <Version>0.2.0.0</Version>
-    <Description>PrimeChat: a readable, searchable replacement for the game's chat window. Local only: history stays on your PC. It sends a chat line only when you type it and confirm it with Enter; Invite to party, Add to Friend List and Add to Blacklist in its player menu act only when you click them.</Description>
+    <Description>A bigger, clearer chat window with easy tabs, tell tabs, search and saved history.</Description>
     <Nullable>enable</Nullable>
     <!-- the desktop window (Game/DesktopWindowHost.cs): Dalamud's own runtimeconfig includes Microsoft.WindowsDesktop.App -->
     <UseWindowsForms>true</UseWindowsForms>

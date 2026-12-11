@@ -919,7 +919,7 @@ internal sealed class ChatWindow : Window
             ImGui.TextColored(Theme.Accent, "Tell from " + from);
             ImGui.SameLine();
             if (PrimeTheme.SmallButton("Reply##pc_tellreply")) ui.ReplyToLastTell();
-            PrimeTheme.Tooltip("A tell to " + from + " in the input box (Ctrl+R, or /pchat reply). Nothing is sent until you press Enter.");
+            PrimeTheme.Tooltip("A tell to " + from + " in the input box (Ctrl+R, or /pchat reply).");
             ImGui.SameLine();
             if (PrimeTheme.SmallButton("Seen##pc_tellseen")) ui.TellSeenId = ui.Host.Store.LastIncomingTell.Id;
             PrimeTheme.Tooltip("Hide this notice");

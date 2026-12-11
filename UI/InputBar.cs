@@ -119,7 +119,7 @@ internal sealed class InputBar
         Append(sep + link.Token + " ");
         focusRequested = true;
         moveCursorToEnd = true;
-        if (current.Trim().Length > 0) ui.SetStatus("Item link added to the end of your line. Nothing is sent until you press Enter.", StatusKind.Info);
+        if (current.Trim().Length > 0) ui.SetStatus("Item link added to the end of your line.", StatusKind.Info);
     }
 
     /// <summary>Tab switched: load that tab's last channel and tell target.</summary>

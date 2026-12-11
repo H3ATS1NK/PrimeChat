@@ -752,7 +752,7 @@ internal sealed class SettingsWindow : Window
         var s = S;
         Header("Channel by place");
         Check("Pick the input channel by where you are", s.AutoChannel, v => s.AutoChannel = v);
-        Hint("Changes only when you enter or leave a duty or an alliance forms, never while you are typing, and never sends anything. A channel you pick by hand stays until the next change. A tab that does not show a channel keeps its own (a Linkshell tab stays on its Linkshell).");
+        Hint("Changes only when you enter or leave a duty or an alliance forms, never while you are typing. A channel you pick by hand stays until the next change. A tab that does not show a channel keeps its own (a Linkshell tab stays on its Linkshell).");
         if (!s.AutoChannel) return;
         ImGui.Indent();
         AutoChannelCombo("Outside duties", s.AutoChannelOutside, v => s.AutoChannelOutside = v);
@@ -913,7 +913,7 @@ internal sealed class SettingsWindow : Window
     private void History()
     {
         var s = S;
-        Hint("History is saved only on this PC, in the plugin's config folder. Nothing is uploaded anywhere.");
+        Hint("History is saved on this PC, in the plugin's config folder.");
         Check("Save chat history", s.HistoryEnabled, v => s.HistoryEnabled = v);
         if (s.HistoryEnabled)
         {
@@ -1051,14 +1051,10 @@ internal sealed class SettingsWindow : Window
         ImGui.TextUnformatted("Prime Chat - a readable, searchable chat window.");
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
-        ImGui.BulletText("It sends a chat line only when you type it and confirm it with Enter. No automation, no auto-replies, no macros.");
-        ImGui.BulletText("Invite to party, Add to Friend List and Add to Blacklist (player menu) run the game's own action only when you click them. "
-                         + "For the last two it targets that player for a moment, then puts your target back. Nothing else is sent.");
-        ImGui.BulletText("It never posts anything about plugins in chat.");
-        ImGui.BulletText("Your chat history stays on this PC (plugin config folder). No telemetry, no translation, no uploads.");
-        ImGui.BulletText("The only web action is opening a link you clicked and then confirmed.");
-        ImGui.BulletText("Other players' names and messages stay local and are never written to the plugin log.");
-        ImGui.BulletText("The game's chat window is always restored when Prime Chat closes or unloads.");
+        ImGui.BulletText("Your chat history is saved on this PC, in the plugin's config folder, and you can delete it from the settings.");
+        ImGui.BulletText("Nothing is uploaded: no telemetry and no web calls, except a link you click and confirm.");
+        ImGui.BulletText("Other players' names and messages are never written to the plugin log.");
+        ImGui.BulletText("The game's chat window is restored when Prime Chat closes or unloads.");
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
         ImGui.TextColored(Theme.Muted, "Commands: /pchat (window), /pchat settings, /pchat focus, /pchat reply, /pchat pad (controller mode), /pchat popout (desktop window).");
