@@ -237,6 +237,11 @@ public sealed class DesktopTabPicker
         kept = false;
     }
 
+    /// <summary>The player set the channel or the person by hand (the channel box, Ctrl+Up/Down, Ctrl+R, the name box): a
+    /// kept box is theirs now, so emptying it later leaves their pick (<see cref="InputEmptied"/> does nothing). Not a
+    /// re-aim: the box stays as they set it.</summary>
+    public void ChannelPicked() => kept = false;
+
     /// <summary>Ctrl+W went down. While it is held the key repeats; only the first press closes (as the chat window,
     /// which ignores repeats), until <see cref="CloseKeyUp"/>. While the input box holds a line
     /// (<paramref name="draftTyped"/>), the key closes nothing: after a close the window shows another tab, and the

@@ -439,7 +439,9 @@ internal sealed class DesktopForm : Form
             if (!DesktopTabs.HasDraft(input.Text)) { picker.InputEmptied(); ApplyTabChannel(); } // sent or cleared: a kept box follows the tab again
             UpdateCounter();
         });
-        target.TextChanged += (_, _) => Guard(UpdateCounter);
+        // every change of the channel or the name is the player's (the box, Ctrl+Up/Down, Ctrl+R, typing) or
+        // ApplyTabChannel's after an aim at the tab (nothing kept then): either way a kept box is no longer kept
+        target.TextChanged += (_, _) => Guard(() => { picker.ChannelPicked(); UpdateCounter(); });
         tabBox.SelectedIndexChanged += (_, _) => Guard(() =>
         {
             if (picker.Select(tabBox.SelectedIndex)) { seenVersion = long.MinValue; feedShownAt = 0; }
@@ -461,7 +463,7 @@ internal sealed class DesktopForm : Form
             var rect = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             host.ReportGeometry(rect, onTop.Checked);
         });
-        channelBox.SelectedIndexChanged += (_, _) => Guard(() => { target.Visible = SelectedChannel == SendChannel.Tell; UpdateCounter(); });
+        channelBox.SelectedIndexChanged += (_, _) => Guard(() => { picker.ChannelPicked(); target.Visible = SelectedChannel == SendChannel.Tell; UpdateCounter(); });
         KeyDown += OnFormKeyDown;
         KeyUp += (_, e) => { if (e.KeyCode == Keys.W) picker.CloseKeyUp(); };
         Deactivate += (_, _) => picker.CloseKeyUp(); // W released in another window: the next press counts

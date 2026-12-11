@@ -112,6 +112,13 @@ public class DesktopTellTabsWiringTests
         var typing = Between(form, "input.TextChanged += ", "target.TextChanged += ");
         Assert.Contains("if (!DesktopTabs.HasDraft(input.Text)) { picker.InputEmptied(); ApplyTabChannel(); }", typing);
         Assert.Contains("if (input.Text == waitingText) input.Clear();", form);
+        // a channel or person set by hand ends a keep: both boxes tell the picker on every change. That is safe only
+        // while the window itself sets them in these places alone: the start (before the handlers), ApplyTabChannel
+        // after an aim at the tab, Ctrl+R and Ctrl+Up/Down. A new place must keep that true.
+        Assert.Contains("target.TextChanged += (_, _) => Guard(() => { picker.ChannelPicked(); UpdateCounter(); });", form);
+        Assert.Contains("channelBox.SelectedIndexChanged += (_, _) => Guard(() => { picker.ChannelPicked();", form);
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(form, @"channelBox\.SelectedIndex\s*=(?!=)").Count);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(form, @"target\.Text\s*=(?!=)").Count);
         // W released while the tab menu had the keys arms Ctrl+W again
         Assert.Contains("tabMenu.Closed += (_, _) => picker.CloseKeyUp();", form);
         // the README says Ctrl+W needs an empty input box

@@ -149,6 +149,25 @@ public class DesktopTellTabsTests
     }
 
     [Fact]
+    public void A_channel_picked_by_hand_while_the_box_is_kept_stays_when_the_line_is_cleared()
+    {
+        // kept for Ann after the ×; the player then picks Party by hand (the box, Ctrl+Up/Down, Ctrl+R or the name box)
+        var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
+        var p = Picker("ann", tabs);
+        p.Aim(false);
+        var q = new DesktopTabActions();
+        p.Ask(p.CloseClick(1000, 500), q.TryQueue);
+        q.Drain(_ => { });
+        Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "ann"), 1010, q.Busy, "see you at the gate"));
+        p.ChannelPicked();
+        Assert.Equal(DesktopAim.None, p.Aim(true));     // not a re-aim: the box stays as the player set it
+        p.InputEmptied();                               // the line cleared (or sent): the player's pick stays
+        Assert.Equal(DesktopAim.None, p.Aim(false));
+        Assert.True(p.Select(0));                       // the player's next tab pick aims the box as always
+        Assert.Equal(DesktopAim.ToTab, p.Aim(false));
+    }
+
+    [Fact]
     public void A_kept_box_follows_the_tab_again_once_the_line_is_cleared_by_hand()
     {
         // Ann closed with a line typed: kept for Ann. The player deletes the line and types "hi Bo" on Bo's tab: to Bo.
