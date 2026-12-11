@@ -90,6 +90,42 @@ public static class TellTabs
         return null;
     }
 
+    /// <summary>
+    /// The saved settings take the tell tabs the store made or showed again at a tell (ChatHost.DrainCreatedTabs). A tab
+    /// that was hidden moves back from the saved hidden list to its old place, as it was, and takes the partner (with the
+    /// world it may have learned from the line) and last target from the store's copy; a new tab goes to the end; a shown
+    /// tab saved without a world learns it. Returns true when the saved settings changed.
+    /// </summary>
+    public static bool TakeBack(List<TabDefinition>? shown, List<TabDefinition>? hidden, IEnumerable<TabDefinition>? made)
+    {
+        if (shown == null || made == null) return false;
+        var changed = false;
+        foreach (var t in made)
+        {
+            if (t == null) continue;
+            var have = shown.Find(x => x != null && x.Id == t.Id);
+            if (have == null)
+            {
+                var back = Show(shown, hidden, t.Id);
+                if (back == null) shown.Add(t);
+                else
+                {
+                    back.TellPartner = t.TellPartner;
+                    back.LastTellTarget = t.LastTellTarget;
+                }
+                changed = true;
+            }
+            else if (have.TellPartner != null && t.TellPartner != null && have.TellPartner != t.TellPartner
+                     && TellTarget.SamePerson(have.TellPartner, t.TellPartner))
+            {
+                have.TellPartner = t.TellPartner;
+                have.LastTellTarget = t.LastTellTarget;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
     /// <summary>Shows a hidden tab again at its old place (or at the end): by id (the store showed it at a tell) or, when
     /// id is null, by partner (opened by hand). Returns the tab now shown, or null when none was hidden.</summary>
     public static TabDefinition? Show(List<TabDefinition>? shown, List<TabDefinition>? hidden, string? id, string? partner = null)

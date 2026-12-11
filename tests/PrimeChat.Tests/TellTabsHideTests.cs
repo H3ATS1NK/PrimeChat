@@ -31,13 +31,7 @@ public class TellTabsHideTests
     {
         var made = new List<TabDefinition>();
         if (!s.TryTakeCreatedTabs(made)) return;
-        foreach (var t in made)
-        {
-            if (shown.Exists(x => x.Id == t.Id)) continue;
-            var back = TellTabs.Show(shown, hidden, t.Id);
-            if (back == null) shown.Add(t);
-            else { back.TellPartner = t.TellPartner; back.LastTellTarget = t.LastTellTarget; }
-        }
+        TellTabs.TakeBack(shown, hidden, made); // the same call as ChatHost.DrainCreatedTabs
     }
 
     /// <summary>The end of a session as ChatHost does it: hide, then hand the store both lists.</summary>
@@ -284,5 +278,46 @@ public class TellTabsHideTests
         var n = 0;
         for (var i = s.IndexOf(what, StringComparison.Ordinal); i >= 0; i = s.IndexOf(what, i + what.Length, StringComparison.Ordinal)) n++;
         return n;
+    }
+    // ------------------------------------------------------------------ the game-side drain (refuter A, S1: PB1)
+
+    [Fact]
+    public void The_saved_row_takes_a_tab_back_at_its_old_place_and_drops_its_hidden_twin()
+    {
+        var ann = TabPresets.TellTab("Ann Lee");
+        ann.Name = "Bestie";
+        var shown = new List<TabDefinition> { Tab("gen", ChatChannel.Say), ann, Tab("party", ChatChannel.Party) };
+        var hidden = new List<TabDefinition>();
+        var s = new ChatStore(1000, shown, hiddenTellTabs: hidden);
+        TellTabs.Hide(shown, hidden, ann.Id);
+        s.SetTabs(shown, hidden);
+        s.Add(In("Ann Lee", "Northwind", "back")); // the store shows it again and learns the world
+        var made = new List<TabDefinition>();
+        Assert.True(s.TryTakeCreatedTabs(made));
+
+        Assert.True(TellTabs.TakeBack(shown, hidden, made));
+        Assert.Equal(new[] { "gen", ann.Id, "party" }, shown.Select(t => t.Id)); // its old place, not the end
+        Assert.Same(ann, shown[1]); // the saved tab itself, as it was
+        Assert.Equal("Bestie", shown[1].Name);
+        Assert.Equal("Ann Lee@Northwind", shown[1].TellPartner);
+        Assert.False(shown[1].Hidden);
+        Assert.Empty(hidden); // no twin left behind
+
+        // a brand-new tab goes to the end; a saved tab without a world learns it; nothing new changes nothing
+        var bo = TabPresets.TellTab("Bo Ray@Eastmarch");
+        Assert.True(TellTabs.TakeBack(shown, hidden, new[] { bo }));
+        Assert.Same(bo, shown[^1]);
+        var cy = TabPresets.TellTab("Cy Dale");
+        shown.Add(cy);
+        var learned = cy.Clone();
+        learned.TellPartner = "Cy Dale@Westfall";
+        Assert.True(TellTabs.TakeBack(shown, hidden, new[] { learned }));
+        Assert.Equal("Cy Dale@Westfall", cy.TellPartner);
+        Assert.False(TellTabs.TakeBack(shown, hidden, new[] { learned }));
+
+        // the game side makes exactly this call
+        var drain = TestSource.Body(TestSource.Read("Game", "ChatHost.cs"), "private void DrainCreatedTabs()");
+        Assert.Contains("if (!TellTabs.TakeBack(Settings.Tabs, Settings.HiddenTellTabs, createdTabs)) return;", drain);
+        Assert.DoesNotContain("Tabs.Add(", drain);
     }
 }

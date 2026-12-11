@@ -866,29 +866,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         {
             createdTabs.Clear();
             if (!Store.TryTakeCreatedTabs(createdTabs) || createdTabs.Count == 0) return;
-            var s = Settings;
-            foreach (var t in createdTabs)
-            {
-                var have = s.Tabs.Find(x => x.Id == t.Id);
-                if (have == null)
-                {
-                    // a hidden tab the store showed again at a tell: the saved one moves back to its place, as it was
-                    var back = TellTabs.Show(s.Tabs, s.HiddenTellTabs, t.Id);
-                    if (back == null) s.Tabs.Add(t);
-                    else
-                    {
-                        back.TellPartner = t.TellPartner; // it may have learned the world from the line
-                        back.LastTellTarget = t.LastTellTarget;
-                    }
-                }
-                else if (have.TellPartner != null && t.TellPartner != null && have.TellPartner != t.TellPartner
-                         && TellTarget.SamePerson(have.TellPartner, t.TellPartner))
-                {
-                    // a tell tab saved without a world learned its partner's world: keep that in the saved settings
-                    have.TellPartner = t.TellPartner;
-                    have.LastTellTarget = t.LastTellTarget;
-                }
-            }
+            // a hidden tab moves back to its place as it was, a new one goes to the end, a saved one learns its world (Core)
+            if (!TellTabs.TakeBack(Settings.Tabs, Settings.HiddenTellTabs, createdTabs)) return;
         }
         RequestSave();
     }
