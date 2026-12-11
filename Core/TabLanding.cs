@@ -86,8 +86,8 @@ public sealed class TabLanding
             if (IndexOf(row, lastRow[i]) >= 0) return lastRow[i];
         for (var i = Math.Max(lastIndex + 1, 0); i < lastRow.Count; i++)
             if (IndexOf(row, lastRow[i]) >= 0) return lastRow[i];
-        foreach (var t in row)
-            if (t != null) return t.Id;
+        for (var i = 0; i < row.Count; i++)
+            if (row[i] != null) return row[i]!.Id;
         return null;
     }
 

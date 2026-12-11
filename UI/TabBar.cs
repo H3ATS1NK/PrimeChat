@@ -172,7 +172,8 @@ internal sealed class TabBar
         }
         // the tab bar, not ImGui, chooses where to land when the tab on screen leaves the row (Core.TabLanding)
         var current = landing.Frame(shown?.Id, tabs);
-        Current = current == null ? null : tabs.Find(t => t.Id == current);
+        var at = ChatUi.IndexOfTab(tabs, current); // no closure: this runs every frame
+        Current = at < 0 ? null : tabs[at];
 
         if (closeId != null) ui.CloseTellTab(closeId);
         DrawContextMenu();

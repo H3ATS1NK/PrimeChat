@@ -228,11 +228,43 @@ public class TabLandingTests
         Assert.Contains("var flags = landing.Pending == tab.Id ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;", draw);
         Assert.Contains("if (closeId != tab.Id && (ImGui.IsItemActivated() || ImGui.IsItemClicked(ImGuiMouseButton.Left))) landing.Clicked(tab.Id);", draw);
         Assert.Contains("var current = landing.Frame(shown?.Id, tabs);", draw);
-        Assert.Contains("Current = current == null ? null : tabs.Find(t => t.Id == current);", draw);
+        Assert.Contains("var at = ChatUi.IndexOfTab(tabs, current);", draw);
+        Assert.Contains("Current = at < 0 ? null : tabs[at];", draw);
         Assert.DoesNotContain("Current = shown", draw);
 
         var window = TestSource.Read("UI", "ChatWindow.cs");
         Assert.Contains("var picked = shownTabId == null || (tab.Id != shownTabId && Tabs.Landing.TakePick(tab.Id));", window);
         Assert.Contains("var follow = InputAim.FollowsTab(picked, ui.Input.Draft);", window);
+    }
+    [Fact]
+    public void While_ImGui_shows_its_own_tab_for_several_frames_the_window_stays_on_the_landing()
+    {
+        var (row, ann, bo) = Row();
+        var w = new Window();
+        w.Frame("gen", row);
+        w.Pick("party", row);
+        w.Pick(ann.Id, row);
+        w.Draft = "line";
+        TellTabs.Hide(row, new List<TabDefinition>(), ann.Id);
+        for (var i = 0; i < 3; i++)
+        {
+            w.Frame("party", row); // ImGui slow to take the asked-for tab
+            Assert.Equal(bo.Id, w.Landing.Current);
+            Assert.Equal(bo.Id, w.ShownTabId);
+        }
+        w.Frame(bo.Id, row);
+        Assert.Equal(ann.Id, w.AimTab);
+    }
+
+    [Fact]
+    public void An_idle_frame_allocates_nothing()
+    {
+        var (row, _, _) = Row();
+        var l = new TabLanding();
+        l.Frame("gen", row);
+        for (var i = 0; i < 100; i++) l.Frame("gen", row);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 10_000; i++) { l.Frame("gen", row); l.TakePick("gen"); }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 }
