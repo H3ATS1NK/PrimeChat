@@ -100,12 +100,17 @@ internal sealed class LineBlock : TextBlock
             Inlines.Add(new Run(m.PlainText) { Foreground = line.Channel });
             return;
         }
-        foreach (var s in m.Segments)
+        // Discord's marks drawn as styling (Core.TextMarks), the game's own italics too; links keep their underline
+        foreach (var piece in TextMarks.Apply(m.Segments))
         {
-            if (s == null || s.Text.Length == 0) continue;
-            var run = new Run(s.Text) { Foreground = s.Color.HasValue ? SegmentBrush(s.Color.Value) : line.Channel };
-            if (s.Italic) run.FontStyle = FontStyles.Italic;
-            if (s.Link != null) run.TextDecorations = System.Windows.TextDecorations.Underline;
+            var s = piece.Seg;
+            var run = new Run(piece.Text) { Foreground = s.Color.HasValue ? SegmentBrush(s.Color.Value) : line.Channel };
+            if ((piece.Style & MarkStyle.Bold) != 0) run.FontWeight = FontWeights.Bold;
+            if ((piece.Style & MarkStyle.Italic) != 0) run.FontStyle = FontStyles.Italic;
+            var deco = new TextDecorationCollection();
+            if (s.Link != null || (piece.Style & MarkStyle.Underline) != 0) deco.Add(System.Windows.TextDecorations.Underline);
+            if ((piece.Style & MarkStyle.Strike) != 0) deco.Add(System.Windows.TextDecorations.Strikethrough);
+            if (deco.Count > 0) run.TextDecorations = deco;
             Inlines.Add(run);
         }
     }

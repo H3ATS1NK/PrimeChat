@@ -1,0 +1,309 @@
+// 0.2.1 (the owner, 2026-12-11: "the same formatting in our chat as discord"). Pure; display only.
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace PrimeChat.Core;
+
+/// <summary>How a piece of a chat line is drawn. Flags combine (bold italic, underline strikethrough...).</summary>
+[Flags]
+public enum MarkStyle : byte
+{
+    None = 0,
+    Bold = 1,
+    Italic = 2,
+    Underline = 4,
+    Strike = 8,
+    /// <summary>Inside `backticks`: drawn plain, nothing inside is styled.</summary>
+    Code = 16,
+}
+
+/// <summary>
+/// A piece of a chat line ready to draw: Text is a run of consecutive characters of the message's PlainText starting at
+/// RawStart (hidden marks are never inside a piece), from segment Seg, with the style the marks give it.
+/// </summary>
+public readonly record struct MarkPiece(Segment Seg, int RawStart, string Text, MarkStyle Style);
+
+/// <summary>
+/// Discord's text marks, shown as styling. The message itself (store, history, search, copy, what was sent) keeps the
+/// marks: this only decides how a line is drawn.
+///
+/// Rules (Discord's published formatting help, with the owner's words where they differ):
+///  - `code`: contents literal, the backticks hidden. Runs of backticks close with a run of the same length.
+///  - *x*, **x**, ***x***: bold (the owner: one star is bold here). A closer must be the same run length. 4+ stars: as typed.
+///  - _x_ italic, __x__ underline, ~~x~~ strikethrough. A single ~ and 3+ underscores or tildes: as typed.
+///  - An opener is followed by a non-space, a closer follows a non-space: "2 * 3" stays as typed. An underscore inside a
+///    word never counts (snake_case_name).
+///  - The first fitting closer wins; marks of another kind opened in between and not closed print as typed. Different
+///    marks nest (**_x_** is bold italic). Unmatched marks print as typed.
+///  - "x" and “x”: italic, the quotation marks kept (the owner: what a character says). Unclosed: nothing.
+///  - \* (backslash before a mark) shows the mark itself, the backslash hidden.
+///  - Links (items, maps, players, auto-translate, web addresses) end a stretch: no mark pairs into, out of or across one,
+///    and a link's own text is never styled or hidden.
+/// </summary>
+public static class TextMarks
+{
+    private const string Escapable = "*_~`\\\"";
+
+    private enum Kind : byte { Star, Under, Tilde, Quote, CurlyQuote }
+
+    private struct Token
+    {
+        public Kind Kind;
+        public int Pos;
+        public int Len;
+        public bool CanOpen;
+        public bool CanClose;
+    }
+
+    /// <summary>
+    /// The visible pieces of a whole message. A link segment is one piece, unstyled. Consecutive non-link segments are
+    /// parsed together (a colour change inside a line does not stop a mark), then cut back at segment boundaries.
+    /// </summary>
+    public static List<MarkPiece> Apply(IReadOnlyList<Segment>? segments)
+    {
+        var result = new List<MarkPiece>();
+        if (segments == null) return result;
+        var raw = 0;
+        var i = 0;
+        while (i < segments.Count)
+        {
+            var seg = segments[i];
+            if (seg.Link != null)
+            {
+                if (seg.Text.Length > 0) result.Add(new MarkPiece(seg, raw, seg.Text, GameItalic(seg)));
+                raw += seg.Text.Length;
+                i++;
+                continue;
+            }
+            // a stretch of text segments
+            var j = i;
+            var sb = new StringBuilder();
+            while (j < segments.Count && segments[j].Link == null) { sb.Append(segments[j].Text); j++; }
+            var text = sb.ToString();
+            var spans = Parse(text);
+            // cut each span at segment boundaries
+            var segStart = 0;
+            var k = i;
+            foreach (var (start, length, style) in spans)
+            {
+                var pos = start;
+                var end = start + length;
+                while (pos < end)
+                {
+                    while (k < j && segStart + segments[k].Text.Length <= pos) { segStart += segments[k].Text.Length; k++; }
+                    if (k >= j) break;
+                    var segEnd = segStart + segments[k].Text.Length;
+                    var take = Math.Min(end, segEnd) - pos;
+                    result.Add(new MarkPiece(segments[k], raw + pos, text.Substring(pos, take), style | GameItalic(segments[k])));
+                    pos += take;
+                }
+            }
+            raw += text.Length;
+            i = j;
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Parses one stretch of plain text. Returns the visible spans (start, length in the text, style) in order; hidden
+    /// marks are the gaps between them. A text without marks returns one span with MarkStyle.None.
+    /// </summary>
+    public static List<(int Start, int Length, MarkStyle Style)> Parse(string? text)
+    {
+        var spans = new List<(int, int, MarkStyle)>();
+        if (string.IsNullOrEmpty(text)) return spans;
+        var n = text.Length;
+        if (text.IndexOfAny(MarkChars) < 0) { spans.Add((0, n, MarkStyle.None)); return spans; }
+
+        var hidden = new bool[n];
+        var literal = new bool[n]; // escaped or inside code: never a mark
+        var style = new MarkStyle[n];
+
+        // 1. code spans and escapes, left to right
+        for (var i = 0; i < n; i++)
+        {
+            var c = text[i];
+            if (literal[i]) continue;
+            if (c == '\\' && i + 1 < n && Escapable.IndexOf(text[i + 1]) >= 0)
+            {
+                hidden[i] = true;
+                literal[i] = true;
+                literal[i + 1] = true;
+                i++;
+                continue;
+            }
+            if (c == '`')
+            {
+                var run = RunLength(text, i, '`');
+                var close = FindBacktickRun(text, i + run, run);
+                if (close > i + run)
+                {
+                    for (var p = i; p < i + run; p++) { hidden[p] = true; literal[p] = true; }
+                    for (var p = close; p < close + run; p++) { hidden[p] = true; literal[p] = true; }
+                    for (var p = i + run; p < close; p++) { literal[p] = true; style[p] |= MarkStyle.Code; }
+                    i = close + run - 1;
+                }
+                else
+                {
+                    for (var p = i; p < i + run; p++) literal[p] = true; // unmatched backticks print as typed
+                    i += run - 1;
+                }
+            }
+        }
+
+        // 2. delimiter tokens
+        var tokens = new List<Token>();
+        for (var i = 0; i < n; i++)
+        {
+            if (literal[i]) continue;
+            var c = text[i];
+            if (c == '*' || c == '_' || c == '~')
+            {
+                var run = 1;
+                while (i + run < n && text[i + run] == c && !literal[i + run]) run++;
+                var ok = c switch { '*' => run <= 3, '_' => run <= 2, _ => run == 2 };
+                if (ok)
+                {
+                    var prev = i > 0 ? text[i - 1] : ' ';
+                    var next = i + run < n ? text[i + run] : ' ';
+                    var canOpen = i + run < n && !char.IsWhiteSpace(next);
+                    var canClose = i > 0 && !char.IsWhiteSpace(prev);
+                    if (c == '_')
+                    {
+                        // never inside a word (snake_case_name)
+                        if (char.IsLetterOrDigit(prev) && i > 0) canOpen = false;
+                        if (char.IsLetterOrDigit(next) && i + run < n) canClose = false;
+                    }
+                    if (canOpen || canClose)
+                        tokens.Add(new Token { Kind = c == '*' ? Kind.Star : c == '_' ? Kind.Under : Kind.Tilde, Pos = i, Len = run, CanOpen = canOpen, CanClose = canClose });
+                }
+                i += run - 1;
+                continue;
+            }
+            if (c == '"')
+            {
+                var prev = i > 0 ? text[i - 1] : ' ';
+                var next = i + 1 < n ? text[i + 1] : ' ';
+                var canOpen = i + 1 < n && !char.IsWhiteSpace(next) && !char.IsLetterOrDigit(prev);
+                var canClose = i > 0 && !char.IsWhiteSpace(prev) && !char.IsLetterOrDigit(next);
+                if (canOpen || canClose) tokens.Add(new Token { Kind = Kind.Quote, Pos = i, Len = 1, CanOpen = canOpen, CanClose = canClose });
+                continue;
+            }
+            if (c == '“' && i + 1 < n && !char.IsWhiteSpace(text[i + 1]))
+                tokens.Add(new Token { Kind = Kind.CurlyQuote, Pos = i, Len = 1, CanOpen = true });
+            else if (c == '”' && i > 0 && !char.IsWhiteSpace(text[i - 1]))
+                tokens.Add(new Token { Kind = Kind.CurlyQuote, Pos = i, Len = 1, CanClose = true });
+        }
+
+        // 3. pair them: a closer takes the nearest open token of its kind and length; openers above it are dropped
+        var stack = new List<Token>();
+        foreach (var t in tokens)
+        {
+            if (t.CanClose)
+            {
+                var found = -1;
+                for (var s = stack.Count - 1; s >= 0; s--)
+                {
+                    var o = stack[s];
+                    if (o.Kind == t.Kind && o.Len == t.Len && t.Pos > o.Pos + o.Len) { found = s; break; }
+                }
+                if (found >= 0)
+                {
+                    var o = stack[found];
+                    stack.RemoveRange(found, stack.Count - found);
+                    Mark(o, t, hidden, style);
+                    continue;
+                }
+            }
+            if (t.CanOpen) stack.Add(t);
+        }
+
+        // 4. visible spans
+        var startIdx = -1;
+        var cur = MarkStyle.None;
+        for (var i = 0; i < n; i++)
+        {
+            if (hidden[i])
+            {
+                if (startIdx >= 0) { spans.Add((startIdx, i - startIdx, cur)); startIdx = -1; }
+                continue;
+            }
+            if (startIdx >= 0 && style[i] != cur) { spans.Add((startIdx, i - startIdx, cur)); startIdx = -1; }
+            if (startIdx < 0) { startIdx = i; cur = style[i]; }
+        }
+        if (startIdx >= 0) spans.Add((startIdx, n - startIdx, cur));
+        return spans;
+    }
+
+    /// <summary>The game's own italics (EmphasisItalic in the message), drawn the same way as _italic_.</summary>
+    private static MarkStyle GameItalic(Segment s) => s.Italic ? MarkStyle.Italic : MarkStyle.None;
+
+    /// <summary>The message as typed, marks and all: one piece per segment (the "text marks" setting off).</summary>
+    public static List<MarkPiece> AsTyped(IReadOnlyList<Segment>? segments)
+    {
+        var result = new List<MarkPiece>();
+        if (segments == null) return result;
+        var raw = 0;
+        foreach (var s in segments)
+        {
+            if (s.Text.Length > 0) result.Add(new MarkPiece(s, raw, s.Text, GameItalic(s)));
+            raw += s.Text.Length;
+        }
+        return result;
+    }
+
+    private static readonly char[] MarkChars = { '*', '_', '~', '`', '\\', '"', '“', '”' };
+
+    private static void Mark(Token open, Token close, bool[] hidden, MarkStyle[] style)
+    {
+        var add = open.Kind switch
+        {
+            Kind.Star => MarkStyle.Bold,
+            Kind.Under => open.Len == 2 ? MarkStyle.Underline : MarkStyle.Italic,
+            Kind.Tilde => MarkStyle.Strike,
+            _ => MarkStyle.Italic,
+        };
+        if (open.Kind is Kind.Quote or Kind.CurlyQuote)
+        {
+            // speech: the quotation marks stay and are italic with the words
+            for (var p = open.Pos; p <= close.Pos; p++) style[p] |= add;
+            return;
+        }
+        for (var p = open.Pos; p < open.Pos + open.Len; p++) hidden[p] = true;
+        for (var p = close.Pos; p < close.Pos + close.Len; p++) hidden[p] = true;
+        for (var p = open.Pos + open.Len; p < close.Pos; p++) style[p] |= add;
+    }
+
+    private static int RunLength(string s, int i, char c)
+    {
+        var r = 0;
+        while (i + r < s.Length && s[i + r] == c) r++;
+        return r;
+    }
+
+    /// <summary>Start of the next run of exactly 'len' backticks at or after 'from', or -1.</summary>
+    private static int FindBacktickRun(string s, int from, int len)
+    {
+        var i = from;
+        while (i < s.Length)
+        {
+            if (s[i] == '`')
+            {
+                var r = RunLength(s, i, '`');
+                if (r == len) return i;
+                i += r;
+            }
+            else i++;
+        }
+        return -1;
+    }
+
+    /// <summary>The visible text of a stretch (what a reader sees once the marks are hidden). For tests and plain copies of the look.</summary>
+    public static string Visible(string text)
+    {
+        var sb = new StringBuilder();
+        foreach (var (s, l, _) in Parse(text)) sb.Append(text, s, l);
+        return sb.ToString();
+    }
+}

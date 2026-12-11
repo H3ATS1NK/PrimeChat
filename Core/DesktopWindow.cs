@@ -104,6 +104,8 @@ public sealed class DesktopFeedStyle
     public bool ShowTimestamps { get; init; } = true;
     public bool Use24HourClock { get; init; } = true;
     public bool ShowSeconds { get; init; }
+    /// <summary>Discord's text marks drawn as styling (bold, italic, underline, strikethrough), like the chat window.</summary>
+    public bool TextMarks { get; init; } = true;
     public IReadOnlyDictionary<ChatChannel, uint>? ColourOverrides { get; init; }
 }
 
@@ -206,30 +208,39 @@ public static class DesktopRtf
                     }
                     else
                     {
-                        var italic = false;
+                        // Discord's marks as RTF styling (Core.TextMarks); the game's own italics too
+                        var on = MarkStyle.None;
                         var lastColId = -1;
-                        foreach (var seg in m.Segments)
+                        var pieces = style.TextMarks ? TextMarks.Apply(m.Segments) : TextMarks.AsTyped(m.Segments);
+                        foreach (var piece in pieces)
                         {
-                            if (string.IsNullOrEmpty(seg.Text)) continue;
+                            var seg = piece.Seg;
+                            if (string.IsNullOrEmpty(piece.Text)) continue;
                             var segColId = seg.Color.HasValue && (seg.Color.Value & 0xFFu) > 0 ? ColorId(seg.Color.Value) : chColId;
-                            var wroteCol = segColId != lastColId;
-                            if (wroteCol)
+                            var wrote = false;
+                            if (segColId != lastColId)
                             {
                                 body.Append(@"\cf").Append(segColId.ToString(CultureInfo.InvariantCulture));
                                 lastColId = segColId;
+                                wrote = true;
                             }
-                            if (seg.Italic != italic)
+                            var want = piece.Style & (MarkStyle.Bold | MarkStyle.Italic | MarkStyle.Underline | MarkStyle.Strike);
+                            if (want != on)
                             {
-                                body.Append(seg.Italic ? @"\i " : @"\i0 ");
-                                italic = seg.Italic;
+                                if ((want & MarkStyle.Bold) != (on & MarkStyle.Bold)) body.Append((want & MarkStyle.Bold) != 0 ? @"\b" : @"\b0");
+                                if ((want & MarkStyle.Italic) != (on & MarkStyle.Italic)) body.Append((want & MarkStyle.Italic) != 0 ? @"\i" : @"\i0");
+                                if ((want & MarkStyle.Underline) != (on & MarkStyle.Underline)) body.Append((want & MarkStyle.Underline) != 0 ? @"\ul" : @"\ul0");
+                                if ((want & MarkStyle.Strike) != (on & MarkStyle.Strike)) body.Append((want & MarkStyle.Strike) != 0 ? @"\strike" : @"\strike0");
+                                on = want;
+                                wrote = true;
                             }
-                            else if (wroteCol)
-                            {
-                                body.Append(' ');
-                            }
-                            body.Append(Escape(seg.Text));
+                            if (wrote) body.Append(' ');
+                            body.Append(Escape(piece.Text));
                         }
-                        if (italic) body.Append(@"\i0");
+                        if ((on & MarkStyle.Bold) != 0) body.Append(@"\b0");
+                        if ((on & MarkStyle.Italic) != 0) body.Append(@"\i0");
+                        if ((on & MarkStyle.Underline) != 0) body.Append(@"\ul0");
+                        if ((on & MarkStyle.Strike) != 0) body.Append(@"\strike0");
                     }
                     body.Append(@"\par ");
                     break;

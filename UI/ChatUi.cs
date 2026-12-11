@@ -278,6 +278,7 @@ public sealed class ChatUi : IChatUi
         Style.H24 = s.Use24HourClock;
         Style.Seconds = s.ShowSeconds;
         Style.BoldSenders = s.BoldSenders;
+        Style.TextMarks = s.TextMarks;
         if (PrimeTheme.Fonts != null && PrimeTheme.Fonts.Enabled != s.GameFontForUi) PrimeTheme.Fonts.Enabled = s.GameFontForUi;
     }
 

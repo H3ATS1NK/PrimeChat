@@ -30,6 +30,8 @@ internal struct Run
     public LinkInfo? Link;
     /// <summary>Part of a search match (drawn with a background).</summary>
     public bool Match;
+    /// <summary>Discord-mark style of a body run (bold is already in Font; italic, underline and strikethrough are drawn).</summary>
+    public MarkStyle Style;
 }
 
 /// <summary>A message laid out into visual lines for one width / font generation / settings version.</summary>
@@ -70,13 +72,13 @@ internal struct FontSet
 /// <summary>Display settings that change how a message is laid out (snapshot per frame, no allocation).</summary>
 internal struct LayoutStyle
 {
-    public bool Timestamps, H24, Seconds, BoldSenders;
+    public bool Timestamps, H24, Seconds, BoldSenders, TextMarks;
     /// <summary>Which lines mention the player (first name, last name, keywords); null = none.</summary>
     public MentionMatcher? Mentions;
     /// <summary>Mentions.Key, for the layout cache key.</summary>
     public string MentionKey;
     /// <summary>The flags that change wrapping, as one number for the layout cache key (a setting that is not here never re-measures the feed).</summary>
-    public readonly int FlagsKey => (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0);
+    public readonly int FlagsKey => (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0);
 }
 
 /// <summary>
@@ -91,6 +93,7 @@ internal sealed class LineLayout
     private float x;
     private float indent;
     private float width;
+    private MarkStyle mark;
 
     /// <summary>Builds the layout. matchStart/matchLength mark a search hit in PlainText (-1 = none).</summary>
     public MessageLayout Build(ChatMessage m, bool header, bool tag, bool longDate, in LayoutStyle style, in FontSet f,
@@ -103,6 +106,7 @@ internal sealed class LineLayout
         lineStarts.Add(0);
         x = 0;
         indent = 0;
+        mark = MarkStyle.None;
 
         var mention = style.Mentions != null && style.Mentions.Matches(m);
         var timeWidth = 0f;
@@ -152,30 +156,35 @@ internal sealed class LineLayout
             x = indent;
         }
 
-        // body
-        var offset = 0;
+        // body: pieces of the message's text with the style Discord's marks give them (Core.TextMarks), or one piece per
+        // segment when the marks are switched off. Offsets are PlainText offsets, so a search hit lands on the right letters.
         var matchEnd = matchStart >= 0 ? matchStart + matchLength : -1;
-        foreach (var seg in m.Segments)
+        var pieces = style.TextMarks ? TextMarks.Apply(m.Segments) : TextMarks.AsTyped(m.Segments);
+        foreach (var piece in pieces)
         {
-            var text = seg.Text;
+            var seg = piece.Seg;
+            var text = piece.Text;
             if (string.IsNullOrEmpty(text)) continue;
             var ck = seg.Color.HasValue ? RunColour.Explicit : RunColour.Channel;
             var col = seg.Color.HasValue ? Theme.PackRgba(seg.Color.Value | 0xFF) : 0u;
+            var font = (piece.Style & MarkStyle.Bold) != 0 ? FontRole.Bold : FontRole.Regular;
+            mark = piece.Style;
+            var offset = piece.RawStart;
             var segEnd = offset + text.Length;
             if (matchStart >= 0 && matchLength > 0 && matchStart < segEnd && matchEnd > offset)
             {
                 var a = Math.Max(matchStart, offset) - offset;
                 var b = Math.Min(matchEnd, segEnd) - offset;
-                if (a > 0) AddPiece(text.Substring(0, a), FontRole.Regular, ck, col, seg.Link, false, false);
-                AddPiece(text.Substring(a, b - a), FontRole.Regular, ck, col, seg.Link, true, false);
-                if (b < text.Length) AddPiece(text.Substring(b), FontRole.Regular, ck, col, seg.Link, false, false);
+                if (a > 0) AddPiece(text.Substring(0, a), font, ck, col, seg.Link, false, false);
+                AddPiece(text.Substring(a, b - a), font, ck, col, seg.Link, true, false);
+                if (b < text.Length) AddPiece(text.Substring(b), font, ck, col, seg.Link, false, false);
             }
             else
             {
-                AddPiece(text, FontRole.Regular, ck, col, seg.Link, false, false);
+                AddPiece(text, font, ck, col, seg.Link, false, false);
             }
-            offset = segEnd;
         }
+        mark = MarkStyle.None;
 
         lineStarts.Add(runs.Count);
         var layout = new MessageLayout
@@ -222,7 +231,7 @@ internal sealed class LineLayout
                 runs.Add(new Run
                 {
                     Text = runStart == 0 && end == n ? text : text.Substring(runStart, end - runStart),
-                    X = runX, W = x - runX, Colour = col, ColourKind = ck, Font = font, Link = link, Match = match,
+                    X = runX, W = x - runX, Colour = col, ColourKind = ck, Font = font, Link = link, Match = match, Style = mark,
                 });
             }
             runStart = end;

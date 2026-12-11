@@ -7,6 +7,10 @@
   Pin a tab (right-click it) to keep it.
 - **Plain tab names, each as wide as its name.** The default tabs are General, Party, FC, LS, Tell and Sys. Tabs you
   renamed keep your names. The unread count sits on the tab's corner, so tabs never move when lines arrive.
+- **Discord's text marks.** `*bold*` and `**bold**`, `_italic_`, `__underline__`, `~~strikethrough~~` and `` `as typed` ``
+  show as styling, and "speech in quotation marks" shows in italics. Item, map and player links are never touched.
+  Only the look changes: the line you send is what you typed, so players without Prime Chat see the marks.
+  Switch it off in Settings > Appearance.
 
 ## 0.2.0.0
 

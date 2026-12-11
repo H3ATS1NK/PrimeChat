@@ -25,6 +25,9 @@ public sealed class ChatSettings
     public bool Use24HourClock { get; set; } = true;
     public bool ShowSeconds { get; set; }
     public bool BoldSenders { get; set; } = true;
+    /// <summary>2026-12-11: Discord's text marks (*bold*, _italic_, "speech"...) are drawn as styling (<see cref="Core.TextMarks"/>).
+    /// Display only: the message and what is sent keep the marks.</summary>
+    public bool TextMarks { get; set; } = true;
     public bool GroupConsecutive { get; set; } = true;
     public int GroupWindowSeconds { get; set; } = 180;
     public bool DayDividers { get; set; } = true;

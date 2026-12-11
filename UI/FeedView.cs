@@ -197,7 +197,9 @@ internal sealed class LinePainter
             col = Theme.MulAlpha(col, alpha);
             var pos = new Vector2(p.X + run.X, p.Y + fonts.YOffset(run.Font));
             if (run.Match) dl.AddRectFilled(new Vector2(p.X + run.X, p.Y), new Vector2(p.X + run.X + run.W, p.Y + lineH), Theme.MatchBg);
+            var vtx = run.Style != MarkStyle.None ? MarkDraw.VertexCount(dl) : 0;
             ImGui.AddText(dl, fonts.Font(run.Font), fonts.Size(run.Font), pos, col, run.Text);
+            if (run.Style != MarkStyle.None) MarkDraw.After(dl, vtx, run.Style, pos, fonts.Size(run.Font), TrimmedWidth(run, fonts), col);
             if (run.Link != null && ReferenceEquals(run.Link, hoveredLink))
             {
                 var uy = p.Y + fonts.YOffset(run.Font) + fonts.Size(run.Font) + 1f;
