@@ -67,7 +67,7 @@ public class InputAimTests
         Assert.Contains("ui.Input.LoadTab(tab, follow);", window);
         Assert.Equal(1, Count(window, ".LoadTab("));
         var load = TestSource.Body(TestSource.Read("UI", "InputBar.cs"), "public void LoadTab(TabDefinition tab, bool follow = true)");
-        Assert.True(load.IndexOf("if (!follow) return;", StringComparison.Ordinal) < load.IndexOf("channel =", StringComparison.Ordinal));
+        Before(load, "if (!keep.TabChanged(follow)) return;", "channel =");
         var close = TestSource.Body(TestSource.Read("UI", "ChatUi.cs"), "internal void CloseTellTab(");
         Assert.Contains("TellTabs.Hide(s.Tabs, s.HiddenTellTabs, tabId)", close);
     }
@@ -103,7 +103,10 @@ public class InputAimTests
         // every other automatic change: a tab change goes through LoadTab's follow flag; the automatic channel only
         // while the box is empty (BoxBusy counts the typed text)
         var load = TestSource.Body(input, "public void LoadTab(TabDefinition tab, bool follow = true)");
-        Assert.True(load.IndexOf("if (!keep.TabChanged(follow)) return;", StringComparison.Ordinal) < load.IndexOf("tellTarget =", StringComparison.Ordinal));
+        var gate = load.IndexOf("if (!keep.TabChanged(follow)) return;", StringComparison.Ordinal);
+        Assert.True(gate > 0, "LoadTab returns before it touches the channel or person when the line is kept");
+        Assert.True(gate < load.IndexOf("channel =", StringComparison.Ordinal));
+        Assert.True(gate < load.IndexOf("tellTarget =", StringComparison.Ordinal));
         Assert.Contains("AutoChannelDriver.BoxBusy(text.Length,", TestSource.Body(input, "private void StepAutoChannel()"));
         Assert.True(AutoChannelDriver.BoxBusy(5, 0, false, false, false));
     }
@@ -129,8 +132,7 @@ public class InputAimTests
         // in the box: RefreshPartner runs every frame for the tab on screen and re-aims to it when the keep ends
         var input = TestSource.Read("UI", "InputBar.cs");
         var refresh = TestSource.Body(input, "public void RefreshPartner(TabDefinition tab)");
-        Assert.True(refresh.IndexOf("if (!keep.ReleaseIfEmpty(text)) return;", StringComparison.Ordinal)
-            < refresh.IndexOf("LoadTab(tab);", StringComparison.Ordinal));
+        Before(refresh, "if (!keep.ReleaseIfEmpty(text)) return;", "LoadTab(tab);");
         Assert.Contains("else ui.Input.RefreshPartner(tab);", TestSource.Read("UI", "ChatWindow.cs"));
     }
 
@@ -152,10 +154,10 @@ public class InputAimTests
                 Assert.Contains("keep.HandPick();", TestSource.Body(input, "public void SetChannel(SendChannel c, string? target, bool focus)")); // menus, StartTell
         Assert.Contains("keep.HandPick();", TestSource.Body(input, "public void CycleChannel(int dir)")); // Ctrl+Up / Ctrl+Down
         var picker = TestSource.Body(input, "private void DrawChannelPicker()");
-        Assert.True(picker.IndexOf("channel = c;", StringComparison.Ordinal) < picker.IndexOf("keep.HandPick();", StringComparison.Ordinal));
+        Before(picker, "channel = c;", "keep.HandPick();");
         var person = TestSource.Body(input, "private void DrawTellTarget()");
         Assert.Contains("if (ImGui.IsItemEdited()) keep.HandPick();", person); // typing a person
-        Assert.True(person.IndexOf("tellTarget = partner;", StringComparison.Ordinal) < person.IndexOf("keep.HandPick(); // the player's pick", StringComparison.Ordinal));
+        Before(person, "tellTarget = partner;", "keep.HandPick(); // the player's pick");
         // the keep is only ever changed through AimKeep
         Assert.DoesNotContain("aimKept", input);
     }
@@ -168,6 +170,15 @@ public class InputAimTests
         Assert.True(keep.Sent());
         Assert.False(keep.Kept);
         var send = TestSource.Body(TestSource.Read("UI", "InputBar.cs"), "private void TrySend()");
-        Assert.True(send.IndexOf("if (keep.Sent())", StringComparison.Ordinal) < send.IndexOf("if (shown != null) LoadTab(shown);", StringComparison.Ordinal));
+        Before(send, "if (keep.Sent())", "if (shown != null) LoadTab(shown);");
+    }
+    /// <summary>Both texts are in src, a first.</summary>
+    private static void Before(string src, string a, string b)
+    {
+        var i = src.IndexOf(a, StringComparison.Ordinal);
+        var j = src.IndexOf(b, StringComparison.Ordinal);
+        Assert.True(i >= 0, "not found: " + a);
+        Assert.True(j >= 0, "not found: " + b);
+        Assert.True(i < j, a + " comes after " + b);
     }
 }
