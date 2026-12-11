@@ -284,12 +284,17 @@ public static class RowBuilder
     internal static bool SameGroup(ChatMessage a, ChatMessage b, TimeSpan window)
     {
         if (a.Channel != b.Channel) return false;
+        // an emote reads "Name text" and an action line carries its speaker at the end: neither folds into a group
+        if (IsEmoteLike(a) || IsEmoteLike(b)) return false;
         if (b.SenderName.Length == 0 || !string.Equals(a.SenderName, b.SenderName, StringComparison.OrdinalIgnoreCase)) return false;
         if (a.SenderWorldId != b.SenderWorldId) return false;
         if (!string.Equals(a.SenderWorld, b.SenderWorld, StringComparison.OrdinalIgnoreCase)) return false;
         var gap = b.Time - a.Time;
         return gap >= TimeSpan.Zero && gap <= window;
     }
+
+    private static bool IsEmoteLike(ChatMessage m) =>
+        m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote || m.IsActionLine;
 
     internal static DateOnly DayOf(ChatMessage m, TimeZoneInfo tz)
     {

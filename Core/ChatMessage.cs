@@ -52,6 +52,18 @@ public sealed class ChatMessage
     public IReadOnlyList<Segment> Segments { get; init; } = Array.Empty<Segment>();
 
     private string? plain;
+    private int action; // 0 not yet known, 1 no, 2 yes (an int: safe to read from another thread)
+
+    /// <summary>Wholly one star span ("*waves*"): drawn as an emote with the speaker at the end (<see cref="ActionLines"/>). Cached.</summary>
+    public bool IsActionLine
+    {
+        get
+        {
+            var a = action;
+            if (a == 0) action = a = ActionLines.IsAction(this) ? 2 : 1;
+            return a == 2;
+        }
+    }
 
     /// <summary>Concatenated segment text (what search, filters and "copy text" use). Cached.</summary>
     public string PlainText => plain ??= BuildPlain();

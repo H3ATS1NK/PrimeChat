@@ -11,6 +11,9 @@
   show as styling, and "speech in quotation marks" shows in italics. Item, map and player links are never touched.
   Only the look changes: the line you send is what you typed, so players without Prime Chat see the marks.
   Switch it off in Settings > Appearance.
+- **Emotes read as prose.** `/me waves` is sent as the game's `/em waves`. A say, party, FC, linkshell or tell line that is
+  wholly `*...*` shows as an action: the words in bold, the speaker small at the end of the line. Emote and action
+  lines always show who did them.
 
 ## 0.2.0.0
 

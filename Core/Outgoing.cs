@@ -196,8 +196,23 @@ public static class OutgoingBuilder
         typed ??= "";
         target = channel == SendChannel.Tell ? (tellTarget ?? "").Trim() : null;
         if (target != null) target = TellTarget.WithWorld(target, knownWorld, localWorld);
-        if (typed.TrimStart().StartsWith('/')) typed = TellTarget.CompleteCommand(typed, knownWorld, localWorld);
+        if (typed.TrimStart().StartsWith('/')) typed = TellTarget.CompleteCommand(MeToEmote(typed), knownWorld, localWorld);
         return typed;
+    }
+
+    /// <summary>
+    /// 2026-12-11 (the owner: "/me do: character name (insert text after /me)"). "/me text" is sent as the game's custom
+    /// emote command "/em text": only the command word changes, the text after it is sent as typed. "/me" must be the
+    /// whole first word ("/meow" is left alone). Any case.
+    /// </summary>
+    public static string MeToEmote(string typed)
+    {
+        if (string.IsNullOrEmpty(typed)) return typed ?? "";
+        var lead = 0;
+        while (lead < typed.Length && char.IsWhiteSpace(typed[lead])) lead++;
+        if (typed.Length - lead < 3 || string.Compare(typed, lead, "/me", 0, 3, StringComparison.OrdinalIgnoreCase) != 0) return typed;
+        if (lead + 3 < typed.Length && !char.IsWhiteSpace(typed[lead + 3])) return typed;
+        return typed.Substring(0, lead) + "/em" + typed.Substring(lead + 3);
     }
 
     public static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links)

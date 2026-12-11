@@ -84,7 +84,8 @@ internal sealed class LineBlock : TextBlock
         Inlines.Add(new Run(time) { Foreground = TimeBrush, FontSize = FontSize * 0.86 });
         if (line.ShowTag)
             Inlines.Add(new Run("[" + Channels.ShortTag(m.Channel) + "] ") { Foreground = line.Channel });
-        if (m.SenderName.Length > 0)
+        var action = m.IsActionLine; // "*She would walk away*": an emote, the speaker small at the end
+        if (m.SenderName.Length > 0 && !action)
         {
             // like the game: "Name >> text" for a tell you got, ">> Name: text" for one you sent
             var who = m.Channel switch
@@ -113,5 +114,7 @@ internal sealed class LineBlock : TextBlock
             if (deco.Count > 0) run.TextDecorations = deco;
             Inlines.Add(run);
         }
+        if (action)
+            Inlines.Add(new Run("  " + (m.Channel == ChatChannel.TellOutgoing ? ">> " : "") + m.SenderDisplay) { Foreground = TimeBrush, FontSize = FontSize * 0.86 });
     }
 }

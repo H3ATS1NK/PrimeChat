@@ -307,3 +307,33 @@ public static class TextMarks
         return sb.ToString();
     }
 }
+
+/// <summary>
+/// 2026-12-11 (the owner: "* would indicate an emote without character name first"). An action line is a player's say,
+/// party, alliance, FC, linkshell, novice or tell line that is wholly one star span ("*She would walk away*"): Prime
+/// Chat draws it as an emote, the text bold and the speaker small at the end of the line, never folded under an earlier
+/// line. A custom emote (/em) is not an action line: it already reads "Name text".
+/// </summary>
+public static class ActionLines
+{
+    public static bool IsAction(ChatMessage? m)
+    {
+        if (m == null || m.SenderName.Length == 0) return false;
+        if (m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote || !Channels.IsPlayerChat(m.Channel)) return false;
+        foreach (var s in m.Segments) if (s.Link != null) return false;
+        return IsActionText(m.PlainText);
+    }
+
+    /// <summary>True when the trimmed text is wholly one star span: every visible letter bold, the first and last star hidden.</summary>
+    public static bool IsActionText(string? text)
+    {
+        var t = (text ?? "").Trim();
+        if (t.Length < 3 || t[0] != '*' || t[^1] != '*') return false;
+        var spans = TextMarks.Parse(t);
+        if (spans.Count == 0) return false;
+        foreach (var (_, _, style) in spans) if ((style & MarkStyle.Bold) == 0) return false;
+        var (s0, _, _) = spans[0];
+        var (sl, ll, _) = spans[^1];
+        return s0 > 0 && sl + ll < t.Length;
+    }
+}

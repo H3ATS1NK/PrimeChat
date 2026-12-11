@@ -1,0 +1,88 @@
+// 0.2.1 chat format, part 3: /me and action lines (the owner, 2026-12-11). Invented names only.
+using PrimeChat.Core;
+using Xunit;
+
+public class EmoteLineTests
+{
+    [Theory]
+    [InlineData("/me waves", "/em waves")]
+    [InlineData("/ME waves", "/em waves")]
+    [InlineData("  /me  *bows deeply*", "  /em  *bows deeply*")]
+    [InlineData("/me", "/em")]
+    [InlineData("/meow", "/meow")]
+    [InlineData("/em waves", "/em waves")]
+    [InlineData("hello /me there", "hello /me there")]
+    [InlineData("/mes", "/mes")]
+    public void MeBecomesTheGamesEmoteCommand(string typed, string expected) => Assert.Equal(expected, OutgoingBuilder.MeToEmote(typed));
+
+    [Fact]
+    public void MeIsSentAsEmoteWithTheTextAsTyped()
+    {
+        var line = OutgoingBuilder.Prepare("/me *She would walk away*", SendChannel.Say, null, null, null, null);
+        Assert.Equal(SendRejectReason.None, line.Reject);
+        Assert.Equal("/em *She would walk away*", string.Concat(line.Parts.Select(p => p.Text)));
+    }
+
+    [Theory]
+    [InlineData("*She would walk away*", true)]
+    [InlineData("**She would walk away**", true)]
+    [InlineData("  *waves*  ", true)]
+    [InlineData("*waves _slowly_*", true)]
+    [InlineData("*waves* hello", false)]
+    [InlineData("hello *waves*", false)]
+    [InlineData("*a* *b*", false)]
+    [InlineData("*unclosed", false)]
+    [InlineData("**", false)]
+    [InlineData("* spaced *", false)]
+    [InlineData("plain", false)]
+    public void ActionText(string text, bool expected) => Assert.Equal(expected, ActionLines.IsActionText(text));
+
+    [Fact]
+    public void ActionLinesKeepTheSpeakerAndOnlySpeechChannelsCount()
+    {
+        var say = TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*");
+        Assert.True(say.IsActionLine);
+        Assert.Equal("Ann Fenwick", say.SenderName); // the speaker stays on the message (drawn at the line's end)
+        Assert.True(TestUtil.Msg(ChatChannel.TellIncoming, "Ann Fenwick", "*hugs*").IsActionLine);
+        Assert.True(TestUtil.Msg(ChatChannel.Party, "Ann Fenwick", "*hugs*").IsActionLine);
+        Assert.False(TestUtil.Msg(ChatChannel.CustomEmote, "Ann Fenwick", "*hugs*").IsActionLine); // /em already reads "Name text"
+        Assert.False(TestUtil.Msg(ChatChannel.SystemMessage, "", "*hugs*").IsActionLine);
+        Assert.False(TestUtil.Msg(ChatChannel.Echo, "Ann Fenwick", "*hugs*").IsActionLine);
+        var withLink = new ChatMessage
+        {
+            Channel = ChatChannel.Say, SenderName = "Ann Fenwick", Time = TestUtil.T0,
+            Segments = new[] { Segment.Plain("*gives "), new Segment { Text = "Potion", Link = LinkInfo.ForItem(4551, false) }, Segment.Plain("*") },
+        };
+        Assert.False(withLink.IsActionLine);
+    }
+
+    [Fact]
+    public void EmoteAndActionLinesNeverFoldUnderTheSpeakersEarlierLine()
+    {
+        var w = TimeSpan.FromMinutes(3);
+        var a = TestUtil.At(0, ChatChannel.Say, "Ann Fenwick", "hello");
+        var act = TestUtil.At(5, ChatChannel.Say, "Ann Fenwick", "*waves*");
+        var b = TestUtil.At(10, ChatChannel.Say, "Ann Fenwick", "again");
+        Assert.False(RowBuilder.SameGroup(a, act, w));
+        Assert.False(RowBuilder.SameGroup(act, b, w));
+        var e1 = TestUtil.At(0, ChatChannel.CustomEmote, "Ann Fenwick", "waves.");
+        var e2 = TestUtil.At(5, ChatChannel.CustomEmote, "Ann Fenwick", "bows.");
+        Assert.False(RowBuilder.SameGroup(e1, e2, w));
+        Assert.True(RowBuilder.SameGroup(a, b, w)); // ordinary lines still group
+    }
+
+    [Fact]
+    public void DesktopFeedDrawsActionLinesWithTheSpeakerAtTheEnd()
+    {
+        var m = TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*");
+        m.Id = 1;
+        var msgs = new List<ChatMessage> { m };
+        var rows = new List<DisplayRow>();
+        RowBuilder.Build(msgs, new DisplayOptions(), 0, new HashSet<long>(), rows);
+        var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle());
+        var text = rtf.IndexOf("She would walk away", StringComparison.Ordinal);
+        var name = rtf.LastIndexOf("Ann Fenwick", StringComparison.Ordinal);
+        Assert.True(text >= 0 && name > text, rtf);
+        Assert.DoesNotContain("Ann Fenwick: ", rtf);
+    }
+}

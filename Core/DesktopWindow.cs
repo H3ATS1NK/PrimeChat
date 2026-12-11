@@ -183,7 +183,7 @@ public static class DesktopRtf
                             body.Append(@"\cf1 ").Append(Escape(m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture))).Append(' ');
                         if (style.ShowTags)
                             body.Append(@"\cf4 [").Append(Escape(Channels.ShortTag(m.Channel))).Append("] ");
-                        if (m.SenderName.Length > 0)
+                        if (m.SenderName.Length > 0 && !(style.TextMarks && m.IsActionLine))
                         {
                             var who = Escape(m.SenderDisplay);
                             if (m.Channel == ChatChannel.TellOutgoing)
@@ -241,6 +241,13 @@ public static class DesktopRtf
                         if ((on & MarkStyle.Italic) != 0) body.Append(@"\i0");
                         if ((on & MarkStyle.Underline) != 0) body.Append(@"\ul0");
                         if ((on & MarkStyle.Strike) != 0) body.Append(@"\strike0");
+                        if (style.TextMarks && m.IsActionLine)
+                        {
+                            // an action line ("*waves*"): the speaker small at the end
+                            var small = Math.Max(8, halfPt * 86 / 100).ToString(CultureInfo.InvariantCulture);
+                            body.Append(@"\cf1\fs").Append(small).Append("  ").Append(m.Channel == ChatChannel.TellOutgoing ? ">> " : "")
+                                .Append(Escape(m.SenderDisplay)).Append(@"\fs").Append(halfPt.ToString(CultureInfo.InvariantCulture)).Append(' ');
+                        }
                     }
                     body.Append(@"\par ");
                     break;
