@@ -11,7 +11,7 @@
 - **Discord's text marks.** `*bold*` and `**bold**`, `_italic_`, `__underline__` and `~~strikethrough~~` show as
   styling, and "speech in quotation marks" shows in italics. Text in `` `backticks` `` shows as typed, and faces such
   as `>_<` and `¯\_(ツ)_/¯` keep every character. Item, map and player links are never touched.
-  Only the look changes: the line you send is what you typed, so players without Prime Chat see the marks.
+  Only the look changes: marks are sent as you typed them, so players without Prime Chat see them.
   Switch it off in Settings > Appearance.
 - **Emotes read as prose.** In say, `/me waves` is sent as the game's `/em waves`. In a tell, party, FC or linkshell it
   is sent there as `*waves*`, so it stays in that conversation. `/me` alone and `/me motion` are still the game's own

@@ -155,7 +155,7 @@ internal sealed class SettingsWindow : Window
         Check("Bold sender names", s.BoldSenders, v => s.BoldSenders = v);
         Check("Show Discord text marks as styling", s.TextMarks, v => s.TextMarks = v);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("*bold* or **bold**, _italic_, __underline__, ~~strikethrough~~; \"speech\" in italics; `backticks` stay as typed.\nOnly how lines look here: what you send is what you typed.");
+            ImGui.SetTooltip("*bold* or **bold**, _italic_, __underline__, ~~strikethrough~~; \"speech\" in italics; `backticks` stay as typed.\nMarks change only how lines look here: they are sent as you typed them.");
         Check("Group messages from the same sender", s.GroupConsecutive, v => s.GroupConsecutive = v);
         if (s.GroupConsecutive)
         {

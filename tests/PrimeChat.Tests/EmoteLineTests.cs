@@ -33,6 +33,8 @@ public class EmoteLineTests
     [Theory]
     [InlineData(SendChannel.Say, "/em hugs you")]
     [InlineData(SendChannel.Shout, "/em hugs you")]
+    [InlineData(SendChannel.Yell, "/em hugs you")]
+    [InlineData(SendChannel.Emote, "/em hugs you")]
     [InlineData(SendChannel.Party, "/p *hugs you*")]
     [InlineData(SendChannel.FreeCompany, "/fc *hugs you*")]
     [InlineData(SendChannel.Ls1, "/l1 *hugs you*")]

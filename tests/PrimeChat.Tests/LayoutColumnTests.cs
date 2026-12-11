@@ -28,6 +28,21 @@ public class LayoutColumnTests
         Assert.True(column - widest <= (h24 ? 4f : 12f) * (seconds ? 3 : 2), "the column is not much wider than a real time");
     }
 
+    [Theory]
+    [InlineData('0')] [InlineData('1')] [InlineData('2')] [InlineData('3')] [InlineData('4')]
+    [InlineData('5')] [InlineData('6')] [InlineData('7')] [InlineData('8')] [InlineData('9')]
+    public void Whichever_digit_is_widest_in_the_font_the_column_holds_every_time(char widest)
+    {
+        var measure = Font(new Dictionary<char, float> { [widest] = 11f, [':'] = 2f, [' '] = 3f });
+        foreach (var h24 in new[] { true, false })
+        {
+            var column = TimeColumn.Width(h24, false, measure);
+            var day = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            for (var t = day; t < day.AddDays(1); t = t.AddMinutes(1))
+                Assert.True(measure(TimeColumn.Text(t, h24, false) + " ") <= column, TimeColumn.Text(t, h24, false));
+        }
+    }
+
     [Fact]
     public void The_twelve_hour_column_takes_the_wider_of_AM_and_PM()
     {
