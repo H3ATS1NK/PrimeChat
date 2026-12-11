@@ -205,7 +205,7 @@ public class TabRuleTests
         Assert.False(sys.FoldSpam); Assert.False(sys.CountUnread);
         var cbt = TabPresets.Create(TabPresets.Combat);
         Assert.False(cbt.FoldSpam); Assert.False(cbt.CountUnread); Assert.False(cbt.ShowChannelTag);
-        Assert.Equal("Linkshells / CWLS", TabPresets.Create(TabPresets.Linkshells).Name);
+        Assert.Equal("LS", TabPresets.Create(TabPresets.Linkshells).Name);
         Assert.Equal(TabPresets.Combat, cbt.PresetKey);
 
         var unknown = TabPresets.Create("nope");
@@ -214,7 +214,7 @@ public class TabRuleTests
         Assert.Null(unknown.PresetKey);
 
         var defaults = TabPresets.Defaults();
-        Assert.Equal(new[] { "General", "Party", "Free Company", "Linkshells / CWLS", "Tells", "System / Loot" }, defaults.Select(t => t.Name));
+        Assert.Equal(new[] { "General", "Party", "FC", "LS", "Tell", "Sys" }, defaults.Select(t => t.Name));
         Assert.Equal(defaults.Count, defaults.Select(t => t.Id).Distinct().Count());
     }
 

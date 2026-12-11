@@ -233,7 +233,7 @@ public sealed class ChatSettings
 public static class ConfigMigration
 {
     /// <summary>The config version this build writes.</summary>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     /// <summary>Applies every step newer than version and raises version to CurrentVersion. True when anything ran.</summary>
     public static bool Apply(ref int version, ChatSettings? s)
@@ -256,6 +256,12 @@ public static class ConfigMigration
             // v4 (0.2.0, first release with it): moving the game's own HUD parts (and tooltips) is opt-in. It was on by default
             // in the 0.1.8 test builds; turn it off once, the player can switch it back on.
             s.ScootHudUnderChat = false;
+        }
+        if (version < 5)
+        {
+            // v5 (0.2.1, the owner 2026-12-11): the default tabs are named "General", "Party", "FC", "LS", "Tell", "Sys". A tab
+            // still carrying its old default name gets the new one; a name the player chose stays.
+            TabPresets.RenameOldDefaults(s.Tabs);
         }
         version = CurrentVersion;
         return true;

@@ -12,8 +12,8 @@ namespace PrimeChat.UI;
 
 /// <summary>
 /// The tab strip, styled like the game's tabs (amber underline under the selected one). Order = ChatSettings.Tabs
-/// (reordered with Move left/right, not ImGui drag). A tab that counts unread lines reserves a fixed space after its
-/// name, and the count is drawn there as a small badge: the strip never reflows while counts change. The label is
+/// (reordered with Move left/right, not ImGui drag). A tab is its name plus equal padding, always; the unread count is a
+/// small badge drawn on its corner, so the strip never moves while counts change. The label is
 /// cached per tab ("Name   ###id": the ### part keeps the ImGui id stable). Tell tabs with unread lines are drawn in the
 /// accent colour (steady, no blinking).
 /// </summary>
@@ -31,7 +31,7 @@ internal sealed class TabBar
     private bool openMore;
 
     /// <summary>A tab's two labels ("Name   ###id" / "Nm   ###id") and their widths on the strip, at one font size.</summary>
-    private sealed record TabLabels(string Name, bool Badge, bool Tell, bool Pin, string Short, string FullText, string ShortText, string FullLabel, string ShortLabel, float FullW, float ShortW);
+    private sealed record TabLabels(string Name, bool Tell, bool Pin, string Short, string FullText, string ShortText, string FullLabel, string ShortLabel, float FullW, float ShortW);
     private string pinPad = "";
     private float pinIconW;
     private readonly Dictionary<int, string> badgeText = new();
@@ -44,7 +44,6 @@ internal sealed class TabBar
     private bool confirmRemove;
     private float padFontSize = -1;
     private float padFrameX = -1;
-    private string badgePad = "";
 
     public TabBar(ChatUi ui) => this.ui = ui;
 
@@ -119,7 +118,7 @@ internal sealed class TabBar
                         if (tab.TellPartner != null && unread > 0) hiddenTell = true;
                         continue;
                     }
-                    var l = Labels(tab);
+                    var l = Labels(tab, unread);
                     var label = layout.Short ? l.ShortLabel : l.FullLabel;
                     var flags = pendingSelect == tab.Id ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
                     var tellUnread = tab.TellPartner != null && unread > 0;
@@ -214,7 +213,7 @@ internal sealed class TabBar
 
     // ------------------------------------------------------------------ labels and badges
 
-    /// <summary>Spaces that reserve room for a badge after the name ("99+" plus padding) at the current font size.</summary>
+    /// <summary>Font-size dependent room for the pin of a pinned tell tab; clears the label cache.</summary>
     private void UpdateBadgePad()
     {
         var fs = ImGui.GetFontSize();
@@ -223,8 +222,6 @@ internal sealed class TabBar
         padFontSize = fs;
         padFrameX = fx;
         var space = Math.Max(1f, ImGui.CalcTextSize(" ").X);
-        var need = BadgeWidth("99+") + 4f * Theme.Scale;
-        badgePad = new string(' ', Math.Clamp((int)MathF.Ceiling(need / space), 2, 24));
         ImGui.PushFont(UiBuilder.IconFont);
         try { pinIconW = ImGui.CalcTextSize(FontAwesomeIcon.Thumbtack.ToIconString()).X * BadgeScale; }
         finally { ImGui.PopFont(); }
@@ -234,24 +231,21 @@ internal sealed class TabBar
 
     private static float BadgeScale => 0.78f;
 
-    private static float BadgeWidth(string text) =>
-        ImGui.CalcTextSize(text).X * BadgeScale + 10f * Theme.Scale;
-
-    private TabLabels Labels(TabDefinition tab)
+    /// <summary>A tab's labels and widths. The width comes from the name alone (Core.TabStrip.TabWidth): the unread count
+    /// is drawn on the tab's corner (DrawBadge), so a tab never moves when lines arrive or are read.</summary>
+    private TabLabels Labels(TabDefinition tab, int unread)
     {
-        var badge = tab.CountUnread;
         var tell = tab.TellPartner != null;
         var pin = tell && tab.Pinned;
-        if (labels.TryGetValue(tab.Id, out var c) && c.Badge == badge && c.Tell == tell && c.Pin == pin && ReferenceEquals(c.Name, tab.Name)) return c;
+        if (labels.TryGetValue(tab.Id, out var c) && c.Tell == tell && c.Pin == pin && ReferenceEquals(c.Name, tab.Name)) return c;
         var lead = pin ? pinPad : ""; // room for the pin drawn before the name
         var shortName = TabStrip.ShortName(tab.Name, tell);
-        var pad = badge ? badgePad : "";
         var style = ImGui.GetStyle();
-        // ImGui's tab width: label + frame padding on both sides (+ the close button of a tell tab)
-        var extra = style.FramePadding.X * 2 + 1f + (tell ? style.ItemInnerSpacing.X + ImGui.GetFontSize() : 0);
-        c = new TabLabels(tab.Name, badge, tell, pin, shortName, lead + tab.Name, lead + shortName,
-            lead + tab.Name + pad + "###" + tab.Id, lead + shortName + pad + "###" + tab.Id,
-            ImGui.CalcTextSize(lead + tab.Name + pad).X + extra, ImGui.CalcTextSize(lead + shortName + pad).X + extra);
+        var closeW = style.ItemInnerSpacing.X + ImGui.GetFontSize(); // ImGui's close button on a tell tab
+        c = new TabLabels(tab.Name, tell, pin, shortName, lead + tab.Name, lead + shortName,
+            lead + tab.Name + "###" + tab.Id, lead + shortName + "###" + tab.Id,
+            TabStrip.TabWidth(ImGui.CalcTextSize(lead + tab.Name).X, style.FramePadding.X, tell, closeW, tab.CountUnread, unread),
+            TabStrip.TabWidth(ImGui.CalcTextSize(lead + shortName).X, style.FramePadding.X, tell, closeW, tab.CountUnread, unread));
         if (labels.Count > 200) labels.Clear();
         labels[tab.Id] = c;
         return c;
@@ -265,7 +259,7 @@ internal sealed class TabBar
         shortW.Clear();
         foreach (var t in tabs)
         {
-            var l = Labels(t);
+            var l = Labels(t, t.CountUnread ? ui.Host.Store.UnreadCount(t.Id) : 0);
             fullW.Add(l.FullW);
             shortW.Add(l.ShortW);
         }
@@ -354,28 +348,34 @@ internal sealed class TabBar
         if (n > 99) n = 100;
         if (!badgeText.TryGetValue(n, out var s))
         {
-            s = n >= 100 ? "99+" : n.ToString(CultureInfo.InvariantCulture);
+            s = TabStrip.BadgeText(n);
             badgeText[n] = s;
         }
         return s;
     }
 
-    /// <summary>The unread count as a small pill in the space the label reserved after the name.</summary>
+    /// <summary>
+    /// The unread count as a small pill on the tab's top-right corner, drawn over the tab: it takes no width, so the strip
+    /// never moves when the count changes. On a tell tab it sits left of the close button.
+    /// </summary>
     private void DrawBadge(TabDefinition tab, string shownName, int unread, Vector2 min, Vector2 max)
     {
+        _ = shownName;
         var text = BadgeText(unread);
         var font = ImGui.GetFont();
-        var size = ImGui.GetFontSize() * BadgeScale;
+        var size = ImGui.GetFontSize() * 0.62f;
         var ts = ImGui.CalcTextSizeA(font, size, float.MaxValue, 0, text, out _);
-        var pad = new Vector2(5f, 1f) * Theme.Scale;
-        var x = min.X + ImGui.GetStyle().FramePadding.X + ImGui.CalcTextSize(shownName).X + 3f * Theme.Scale;
+        var pad = new Vector2(3f, 0f) * Theme.Scale;
+        var right = max.X - 1f;
+        if (tab.TellPartner != null) right -= ImGui.GetStyle().ItemInnerSpacing.X + ImGui.GetFontSize();
+        var w = ts.X + pad.X * 2;
         var h = ts.Y + pad.Y * 2;
-        var y = (min.Y + max.Y) * 0.5f - h * 0.5f;
+        var p0 = new Vector2(Math.Max(min.X + 1f, right - w), min.Y + 1f);
+        var p1 = new Vector2(p0.X + w, p0.Y + h);
         var bg = tab.TellPartner != null ? PrimeColors.Accent : PrimeColors.Orange;
         var dl = ImGui.GetWindowDrawList();
-        var p0 = new Vector2(x, y);
-        var p1 = new Vector2(x + ts.X + pad.X * 2, y + h);
-        dl.AddRectFilled(p0, p1, Theme.Pack(PrimeColors.WithAlpha(bg, 0.9f)), h * 0.5f);
+        dl.AddRectFilled(p0 - Vector2.One, p1 + Vector2.One, Theme.Pack(PrimeColors.Ink), h * 0.5f + 1f); // a dark rim keeps it readable over the name
+        dl.AddRectFilled(p0, p1, Theme.Pack(PrimeColors.WithAlpha(bg, 0.95f)), h * 0.5f);
         dl.AddText(font, size, p0 + pad, Theme.Pack(PrimeColors.Ink), text);
     }
 

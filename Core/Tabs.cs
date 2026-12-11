@@ -311,10 +311,46 @@ public static class TabPresets
         return s;
     }
 
+    /// <summary>
+    /// 2026-12-11 (the owner): the name a new preset tab gets on the strip: "General", "Party", "FC", "LS", "Tell", "Sys".
+    /// Short plain names, so every default tab is shown with its whole name. The "Add tab" buttons keep the long names
+    /// of <see cref="All"/>. Null for an unknown key.
+    /// </summary>
+    public static string? TabNameOf(string? key) => key switch
+    {
+        FreeCompany => "FC",
+        Linkshells => "LS",
+        Tells => "Tell",
+        SystemLoot => "Sys",
+        _ => NameOf(key),
+    };
+
+    /// <summary>
+    /// Config v5: a preset tab whose name is still the default it was made with before 0.2.1 ("Free Company",
+    /// "Linkshells / CWLS", "Tells", "System / Loot") gets the new default name. A name the player chose is kept, and so is
+    /// any tab without a preset key or with a tell partner. Returns how many tabs were renamed.
+    /// </summary>
+    public static int RenameOldDefaults(IEnumerable<TabDefinition?>? tabs)
+    {
+        if (tabs == null) return 0;
+        var n = 0;
+        foreach (var t in tabs)
+        {
+            if (t == null || t.TellPartner != null || t.PresetKey == null) continue;
+            var oldName = NameOf(t.PresetKey);
+            var newName = TabNameOf(t.PresetKey);
+            if (oldName == null || newName == null || oldName == newName) continue;
+            if (!string.Equals(t.Name, oldName, StringComparison.Ordinal)) continue;
+            t.Name = newName;
+            n++;
+        }
+        return n;
+    }
+
     /// <summary>A fresh tab for a preset key (new Id). Unknown key -> an empty "Tab".</summary>
     public static TabDefinition Create(string key)
     {
-        var name = NameOf(key);
+        var name = TabNameOf(key);
         if (name == null) return new TabDefinition { Name = "Tab" };
         var t = new TabDefinition { Name = name, PresetKey = key, Channels = ChannelsOf(key) };
         switch (key)
@@ -356,7 +392,7 @@ public static class TabPresets
         return null;
     }
 
-    /// <summary>The first-run tab set: General, Party, FC, Linkshells/CWLS, Tells, System/Loot.</summary>
+    /// <summary>The first-run tab set: General, Party, FC, LS, Tell, Sys.</summary>
     public static List<TabDefinition> Defaults() => new()
     {
         Create(General), Create(Party), Create(FreeCompany), Create(Linkshells), Create(Tells), Create(SystemLoot),

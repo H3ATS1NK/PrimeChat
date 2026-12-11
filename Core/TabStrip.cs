@@ -66,6 +66,25 @@ public static class TabStrip
         return s.Length < n.Length ? s : n;
     }
 
+    /// <summary>The unread badge text: "1".."99", "99+" above.</summary>
+    public static string BadgeText(int unread) => unread > 99 ? "99+" : unread.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// 2026-12-11 (the owner: "Pty is so much bigger than Sys even though they're both 3 letters"). A tab's width on the
+    /// strip: its label (the name, plus the pin of a pinned tell tab) and equal frame padding on both sides, plus the close
+    /// button of a tell tab. Nothing else: the unread count is drawn on the tab's corner and takes no width, so a tab
+    /// never changes width when a line arrives or is read, and tabs to its right never move.
+    /// Until 0.2.1 every tab that counted unread lines kept an empty "99+" slot after its name, so Party was wider than
+    /// System / Loot (which does not count) with the same three letters.
+    /// The unread arguments are taken, and ignored, so the contract is visible where the width is worked out.
+    /// </summary>
+    public static float TabWidth(float labelW, float framePadX, bool tell, float closeW, bool countUnread, int unread)
+    {
+        _ = countUnread;
+        _ = unread;
+        return labelW + framePadX * 2 + 1f + (tell ? closeW : 0f);
+    }
+
     /// <summary>The result: Short = use short names; Visible[i] = tab i is on the strip (else in the "»" menu).</summary>
     public readonly record struct Result(bool Short, bool[] Visible, int Hidden);
 
