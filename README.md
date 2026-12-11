@@ -22,6 +22,12 @@ instructions with troubleshooting, see the
   - Each channel has its own colour. By default these are the colours from the game's Log Window settings, and you can
     change any of them.
   - Sender names are bold and coloured. Timestamps are optional (24 h, seconds optional).
+  - Discord's text marks show as styling: `*bold*`, `_italic_`, `__underline__`, `~~strikethrough~~`, and "speech in
+    quotation marks" in italics. Links are never touched, and the line you send is what you typed. Switch it off in
+    Settings > Appearance.
+  - A line that is wholly `*...*` shows as an action: the words in bold, the speaker small at the end of the line.
+  - Pick a colour for your own say and tell lines (Settings > Colours) and one for each tell partner (right-click their
+    tell tab).
   - Lines in a row from the same sender are grouped, with date lines between days.
   - Spam control per category (loot, loot rolls, combat, crafting, gathering, progress, emotes, NPC, login/logout,
     recruitment): show it, fold it into one "12 loot messages" line (click to expand) or hide it.
@@ -29,7 +35,8 @@ instructions with troubleshooting, see the
   - The feed scrolls by itself until you scroll up. A "Newest (N)" button then takes you back to the newest line.
   - The window can dim when idle.
 - **Tabs and filters**
-  - One-click preset tabs: General, Party, Free Company, Linkshells / CWLS, Tells, System / Loot, Combat.
+  - One-click preset tabs: General, Party, Alliance, Raid, Free Company, Linkshells / CWLS, Tells, System / Loot,
+    Combat. The default tabs are General, Party, FC, LS, Tell and Sys, each as wide as its name.
   - Each tab is a set of channels plus optional include or exclude rules on the text or the sender (plain text or
     regex).
   - Tabs show unread counts and can be reordered.
@@ -56,6 +63,8 @@ instructions with troubleshooting, see the
   - The input box sends exactly what you typed, through the game's own chat processing: `/commands`, `/tell`, `/p`,
     `/fc`, `/l1`, `/cwl1` and so on.
   - It has a channel picker, a tell target, input history (Up / Down), and remembers the last channel used in each tab.
+  - `/me waves` in say is sent as the game's `/em waves`. In a tell, party, FC or linkshell it is sent there as
+    `*waves*`, so it stays in that conversation.
 - **The game's chat window is hidden while Prime Chat is open** (on by default; you can turn it off in the settings).
   - Optional, off by default: **Scoot HUD elements beneath Prime Chat** (Settings > Input & controller, under Native chat) moves the game's
     HUD parts, corner prompts and tooltips that sit under Prime Chat to the other side of the screen, and puts them
@@ -90,7 +99,7 @@ instructions with troubleshooting, see the
   want it over the game, choose the channel at the bottom left, type and press Enter. Closing it never affects the
   game, and it remembers its position, size, and **Always on top** state across reloads (`Ctrl+Tab`, `Alt+1..9`,
   `Ctrl+R`, `Up`/`Down` history, and `Ctrl+Up`/`Ctrl+Down` channel cycling work there too). On a tell tab, the × beside
-  the tab picker, or `Ctrl+W` while the input box is empty, closes it; right-click the picker to pin or close it.
+  the tab picker or `Ctrl+W` closes it; right-click the picker to pin or close it.
 
 ## Install
 

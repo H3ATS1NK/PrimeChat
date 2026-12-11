@@ -121,8 +121,8 @@ public class DesktopTellTabsWiringTests
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(form, @"target\.Text\s*=(?!=)").Count);
         // W released while the tab menu had the keys arms Ctrl+W again
         Assert.Contains("tabMenu.Closed += (_, _) => picker.CloseKeyUp();", form);
-        // the README says Ctrl+W needs an empty input box
-        Assert.Contains("`Ctrl+W` while the input box is empty", Src("README.md"));
+        // the README says once, in the key table, that Ctrl+W needs an empty input box
+        Assert.Contains("| Ctrl+W | Close the tell tab on screen (input box empty) |", Src("README.md"));
     }
 
     [Fact]
