@@ -842,8 +842,20 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             sender.Clear();
             colours.MarkDirty();
             RefreshIdentity();
+            EndTellSession();
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "logout"); }
+    }
+
+    /// <summary>Logout ends the game session: unpinned per-person tell tabs are put away (TellTabs), saved, and the store
+    /// gets the new tab set. Their lines stay in the store and the history. Framework thread (the UI draws on it too).</summary>
+    private void EndTellSession()
+    {
+        DrainCreatedTabs(); // a tab made a moment ago is in the settings first, so it is put away too
+        var n = TellTabs.EndSession(Settings.Tabs);
+        if (n == 0) return;
+        SettingsChanged(tabsChanged: true);
+        Ui?.ReportInfo(TellTabs.PutAwayNote(n));
     }
 
     private void DrainCreatedTabs()

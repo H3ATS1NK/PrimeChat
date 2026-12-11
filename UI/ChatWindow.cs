@@ -842,6 +842,7 @@ internal sealed class ChatWindow : Window
         if (ctrl && ImGui.IsKeyPressed(ImGuiKey.F, false)) ui.Search.Toggle();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.U, false)) JumpToNew();
+        if (ctrl && !alt && !shift && ImGui.IsKeyPressed(ImGuiKey.W, false)) ui.CloseCurrentTellTab();
         if (alt && !ctrl)
         {
             for (var k = 0; k < 9; k++)

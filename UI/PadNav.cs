@@ -8,13 +8,13 @@ namespace PrimeChat.UI;
 
 /// <summary>
 /// Controller mode is optional: keyboard and mouse always work. While it is on, Dalamud's ImGui gamepad navigation
-/// does D-pad / A / B / Y; this adds L1/R1 tabs, L2 next tab with unread lines, right stick scroll, R3 newest, Select = context menu,
+/// does D-pad / A / B / Y; this adds L1/R1 tabs, L2 next tab with unread lines, R2 close the tell tab on screen, right stick scroll, R3 newest, Select = context menu,
 /// Start = leave.
 /// Every binding is a single press (no double-taps, no required chords).
 /// </summary>
 internal sealed class PadNav
 {
-    public const string Hints = "Controller: D-pad move · A open · B back · L1/R1 tabs · L2 next unread · R-stick scroll · R3 newest · Select menu · Start leave";
+    public const string Hints = "Controller: D-pad move · A open · B back · L1/R1 tabs · L2 next unread · R2 close tell tab · R-stick scroll · R3 newest · Select menu · Start leave";
     public const string Unavailable = "Turn on plugin gamepad input in Dalamud's settings to use controller mode.";
 
     private readonly ChatUi ui;
@@ -75,6 +75,7 @@ internal sealed class PadNav
         if (Has(p, GamepadButtons.L1)) tabs.Step(-1);
         if (Has(p, GamepadButtons.R1)) tabs.Step(+1);
         if (Has(p, GamepadButtons.L2)) tabs.NextUnread();
+        if (Has(p, GamepadButtons.R2)) ui.CloseCurrentTellTab();
         if (Has(p, GamepadButtons.R3)) feed.ScrollBottom();
         if (Has(p, GamepadButtons.Start)) { Off(); ui.SetStatus("Controller mode off: the pad controls the game again.", StatusKind.Info); }
 

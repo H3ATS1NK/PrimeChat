@@ -500,7 +500,7 @@ internal sealed class SettingsWindow : Window
         ImGui.SameLine();
         if (tab.TellPartner != null)
         {
-            if (PrimeTheme.SecondaryButton("Close tell tab")) { ui.RemoveTab(tab.Id); return; }
+            if (PrimeTheme.SecondaryButton("Close tell tab")) { ui.CloseTellTab(tab.Id); return; }
         }
         else if (!confirmDelete)
         {
@@ -870,6 +870,7 @@ internal sealed class SettingsWindow : Window
             ("Ctrl+R", "Reply to the last tell (fills in the input; you still press Enter)"),
             ("Alt+U", "Next tab with unread lines"),
             ("Ctrl+U", "Back to the \"New\" marker"),
+            ("Ctrl+W", "Close the tell tab on screen (it comes back with its lines at the next tell)"),
             ("/", "Start typing a command"),
             ("Menu key or Shift+F10", "Menu of the focused message or link"),
             ("Mouse", "Wheel scrolls, hover shows details, click opens, right-click shows a menu"),
@@ -887,6 +888,7 @@ internal sealed class SettingsWindow : Window
             ("Y / Triangle", "Edit the focused text field"),
             ("L1 / R1", "Previous / next tab"),
             ("L2", "Next tab with unread lines"),
+            ("R2", "Close the tell tab on screen (it comes back with its lines at the next tell)"),
             ("Right stick", "Scroll"),
             ("R3", "Jump to the newest message"),
             ("Select", "Menu of the focused message or link"),

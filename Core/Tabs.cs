@@ -39,6 +39,9 @@ public sealed class TabDefinition
 
     /// <summary>Per-person tell tab: "Name@World" (or "Name" for same world). Null for normal tabs.</summary>
     public string? TellPartner { get; set; }
+    /// <summary>A per-person tell tab the player pinned: it stays open after the game session ends (see TellTabs).
+    /// Unpinned tell tabs are put away at logout and come back, with their lines, at the next tell.</summary>
+    public bool Pinned { get; set; }
 
     /// <summary>Count unread for this tab (badge). Combat/system tabs default to false.</summary>
     public bool CountUnread { get; set; } = true;

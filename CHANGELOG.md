@@ -1,5 +1,11 @@
 # Changelog
 
+## Next (0.2.1)
+
+- **Tell tabs tidy themselves.** Close a tell tab with its ×, Ctrl+W, or R2 in controller mode. At logout the tell
+  tabs are put away. The next tell with that person, sent or received, brings the tab back with its earlier lines.
+  Pin a tab (right-click it) to keep it.
+
 ## 0.2.0.0
 
 Everything new since 0.1.2, the last public version:

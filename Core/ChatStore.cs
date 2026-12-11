@@ -149,6 +149,7 @@ public sealed class ChatStore
                     {
                         var def = TabPresets.TellTab(partner);
                         var state = NewState(def);
+                        FillFromLogs(state); // a tab made again (closed, or put away at the last logout) shows the earlier lines
                         tabs.Add(state);
                         created.Add(def.Clone());
                         refusedPartners.Remove(partner);
@@ -192,6 +193,30 @@ public sealed class ChatStore
         var s = new TabState(def);
         s.Version = s.Epoch = ++stamp;
         return s;
+    }
+
+    /// <summary>
+    /// A new tab's feed from both logs (Id order, capped), never unread. Lines of the "no tab" log that it shows move to
+    /// the main log, as in SetTabs, so later spam cannot push them out. Under the lock; O(lines in memory), once per new tab.
+    /// </summary>
+    private void FillFromLogs(TabState state)
+    {
+        var fromAll = new List<ChatMessage>();
+        var fromUnrouted = new List<ChatMessage>();
+        foreach (var m in all) if (state.Matcher.Matches(m)) fromAll.Add(m);
+        foreach (var m in unrouted) if (state.Matcher.Matches(m)) fromUnrouted.Add(m);
+        if (fromAll.Count == 0 && fromUnrouted.Count == 0) return;
+        MergeById(fromAll, fromUnrouted, null, state.Feed);
+        TrimTo(state.Feed, Capacity);
+        state.Version = state.Epoch = ++stamp;
+        if (fromUnrouted.Count == 0) return;
+        var moved = new HashSet<ChatMessage>(fromUnrouted);
+        unrouted.RemoveAll(moved.Contains);
+        var merged = new List<ChatMessage>(all.Count + fromUnrouted.Count);
+        MergeById(all, fromUnrouted, null, merged);
+        all.Clear();
+        all.AddRange(merged);
+        TrimTo(all, Capacity);
     }
 
     private void Route(TabState t, ChatMessage message, ref int quiet)

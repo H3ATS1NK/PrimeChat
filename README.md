@@ -79,6 +79,8 @@ instructions with troubleshooting, see the
   - An incoming tell shows "Tell from ..." with Reply and Seen buttons under the chat until you have seen it, with an
     optional sound. It gets its own row, so it never hides an error or a hint.
   - When the tell tab limit is reached, a short notice says so once per person.
+  - Close a tell tab with its ×, Ctrl+W, or R2 in controller mode. Tell tabs are put away when you log out. The next
+    tell with that person brings the tab back with its earlier lines. Pin a tab (right-click it) to keep it.
 - **Pop out**: with two or more monitors and Dalamud's multi-monitor windows on, Prime Chat can get its own window that
   you can drag anywhere, also to another monitor. It remembers where it was in both places. If multi-monitor windows are turned off while it
   is popped out, it moves back into the game window by itself.
@@ -140,6 +142,7 @@ The window remembers whether it was open and opens again at the next start.
 | Ctrl+R | Reply to the last tell |
 | Alt+U | Next tab with unread lines |
 | Ctrl+U | Back to the "New" marker |
+| Ctrl+W | Close the tell tab on screen |
 | Menu key or Shift+F10 | Menu of the focused message or link |
 | Mouse | The wheel scrolls, hover shows details, click opens, right-click shows a menu |
 
@@ -177,6 +180,7 @@ settings. It needs "plugin gamepad input" turned on in Dalamud's settings. While
 | B | Back |
 | L1 / R1 | Previous / next tab |
 | L2 | Next tab with unread lines |
+| R2 | Close the tell tab on screen |
 | Right stick | Scroll |
 | R3 | Newest line |
 | Select | Menu of the focused message or link |

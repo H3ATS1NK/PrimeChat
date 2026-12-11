@@ -31,7 +31,9 @@ internal sealed class TabBar
     private bool openMore;
 
     /// <summary>A tab's two labels ("Name   ###id" / "Nm   ###id") and their widths on the strip, at one font size.</summary>
-    private sealed record TabLabels(string Name, bool Badge, bool Tell, string Short, string FullLabel, string ShortLabel, float FullW, float ShortW);
+    private sealed record TabLabels(string Name, bool Badge, bool Tell, bool Pin, string Short, string FullText, string ShortText, string FullLabel, string ShortLabel, float FullW, float ShortW);
+    private string pinPad = "";
+    private float pinIconW;
     private readonly Dictionary<int, string> badgeText = new();
     private string? pendingSelect;
     private string? ctxTabId;
@@ -144,7 +146,8 @@ internal sealed class TabBar
                         shown = tab;
                         ImGui.EndTabItem();
                     }
-                    if (unread > 0 && tab.CountUnread) DrawBadge(tab, layout.Short ? l.Short : tab.Name, unread, min, max);
+                    if (l.Pin) DrawPin(min, max, tellUnread);
+                    if (unread > 0 && tab.CountUnread) DrawBadge(tab, layout.Short ? l.ShortText : l.FullText, unread, min, max);
                     if (rightClicked || (focused && ui.ContextPressed))
                     {
                         ctxTabId = tab.Id;
@@ -166,7 +169,7 @@ internal sealed class TabBar
         Current = shown ?? Current;
         if (Current != null && ChatUi.IndexOfTab(tabs, Current.Id) < 0) Current = tabs.Count > 0 ? tabs[0] : null;
 
-        if (closeId != null) RemoveTab(closeId);
+        if (closeId != null) ui.CloseTellTab(closeId);
         DrawContextMenu();
         DrawAddMenu();
         DrawMoreMenu();
@@ -222,6 +225,10 @@ internal sealed class TabBar
         var space = Math.Max(1f, ImGui.CalcTextSize(" ").X);
         var need = BadgeWidth("99+") + 4f * Theme.Scale;
         badgePad = new string(' ', Math.Clamp((int)MathF.Ceiling(need / space), 2, 24));
+        ImGui.PushFont(UiBuilder.IconFont);
+        try { pinIconW = ImGui.CalcTextSize(FontAwesomeIcon.Thumbtack.ToIconString()).X * BadgeScale; }
+        finally { ImGui.PopFont(); }
+        pinPad = new string(' ', Math.Clamp((int)MathF.Ceiling((pinIconW + 3f * Theme.Scale) / space), 1, 12));
         labels.Clear();
     }
 
@@ -234,15 +241,17 @@ internal sealed class TabBar
     {
         var badge = tab.CountUnread;
         var tell = tab.TellPartner != null;
-        if (labels.TryGetValue(tab.Id, out var c) && c.Badge == badge && c.Tell == tell && ReferenceEquals(c.Name, tab.Name)) return c;
+        var pin = tell && tab.Pinned;
+        if (labels.TryGetValue(tab.Id, out var c) && c.Badge == badge && c.Tell == tell && c.Pin == pin && ReferenceEquals(c.Name, tab.Name)) return c;
+        var lead = pin ? pinPad : ""; // room for the pin drawn before the name
         var shortName = TabStrip.ShortName(tab.Name, tell);
         var pad = badge ? badgePad : "";
         var style = ImGui.GetStyle();
         // ImGui's tab width: label + frame padding on both sides (+ the close button of a tell tab)
         var extra = style.FramePadding.X * 2 + 1f + (tell ? style.ItemInnerSpacing.X + ImGui.GetFontSize() : 0);
-        c = new TabLabels(tab.Name, badge, tell, shortName,
-            tab.Name + pad + "###" + tab.Id, shortName + pad + "###" + tab.Id,
-            ImGui.CalcTextSize(tab.Name + pad).X + extra, ImGui.CalcTextSize(shortName + pad).X + extra);
+        c = new TabLabels(tab.Name, badge, tell, pin, shortName, lead + tab.Name, lead + shortName,
+            lead + tab.Name + pad + "###" + tab.Id, lead + shortName + pad + "###" + tab.Id,
+            ImGui.CalcTextSize(lead + tab.Name + pad).X + extra, ImGui.CalcTextSize(lead + shortName + pad).X + extra);
         if (labels.Count > 200) labels.Clear();
         labels[tab.Id] = c;
         return c;
@@ -370,11 +379,26 @@ internal sealed class TabBar
         dl.AddText(font, size, p0 + pad, Theme.Pack(PrimeColors.Ink), text);
     }
 
+    /// <summary>The pin of a pinned tell tab, before its name (in the room Labels left for it).</summary>
+    private void DrawPin(Vector2 min, Vector2 max, bool accent)
+    {
+        var font = UiBuilder.IconFont;
+        var size = ImGui.GetFontSize() * BadgeScale;
+        var x = min.X + ImGui.GetStyle().FramePadding.X;
+        var y = (min.Y + max.Y) * 0.5f - size * 0.5f;
+        var col = accent ? PrimeColors.Accent : PrimeColors.WithAlpha(PrimeColors.Accent, 0.85f);
+        ImGui.GetWindowDrawList().AddText(font, size, new Vector2(x, y), Theme.Pack(col), FontAwesomeIcon.Thumbtack.ToIconString());
+    }
+
     private static string TabTooltip(TabDefinition tab, int unread)
     {
         var s = tab.TellPartner != null ? "Tells with " + tab.TellPartner : tab.Name;
         if (unread > 0) s += "\n" + unread.ToString(CultureInfo.InvariantCulture) + " unread";
-        return s + "\nRight-click (or Select on the pad): move, rename, options";
+        if (tab.TellPartner != null)
+            s += tab.Pinned ? "\nPinned: stays after you log out." : "\nPut away when you log out; back with its lines at the next tell.";
+        s += "\nRight-click (or Select on the pad): move, rename, options";
+        if (tab.TellPartner != null) s += "\nClose: ×, Ctrl+W, or R2 in controller mode";
+        return s;
     }
 
     // ------------------------------------------------------------------ presets
@@ -466,7 +490,9 @@ internal sealed class TabBar
             ImGui.Separator();
             if (tab.TellPartner != null)
             {
-                if (ImGui.MenuItem("Close tell tab")) { RemoveTab(tab.Id); ImGui.CloseCurrentPopup(); }
+                var pinned = tab.Pinned;
+                if (ImGui.MenuItem("Pin (stays after you log out)", "", ref pinned)) ui.SetPinned(tab.Id, pinned);
+                if (ImGui.MenuItem("Close tell tab", "Ctrl+W")) { ui.CloseTellTab(tab.Id); ImGui.CloseCurrentPopup(); }
             }
             else if (!confirmRemove)
             {
