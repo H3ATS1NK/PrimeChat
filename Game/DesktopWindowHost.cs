@@ -442,7 +442,7 @@ internal sealed class DesktopForm : Form
         input.TextChanged += (_, _) => Guard(() =>
         {
             if (!recallingHistory) history.ResetCursor();
-            if (!DesktopTabs.HasDraft(input.Text)) { picker.InputEmptied(); ApplyTabChannel(); } // sent or cleared: a kept box follows the tab again
+            if (picker.InputChanged(input.Text)) ApplyTabChannel(); // sent or cleared: a kept box follows the tab again
             UpdateCounter();
         });
         // every change of the channel or the name is the player's (the box, Ctrl+Up/Down, Ctrl+R, typing) or
@@ -613,7 +613,7 @@ internal sealed class DesktopForm : Form
     /// as they are (the picker decides).</summary>
     private void ApplyTabChannel()
     {
-        if (picker.Aim(DesktopTabs.HasDraft(input.Text)) != DesktopAim.ToTab) return; // Keep: the typed line goes where it was typed, as in the chat window
+        if (picker.Aim(input.Text) != DesktopAim.ToTab) return; // Keep: the typed line goes where it was typed, as in the chat window
         var t = picker.Shown!;
         var pick = DesktopChannels.ForTab(t.Channels, t.TellPartner);
         if (pick == null) return;

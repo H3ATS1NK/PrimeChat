@@ -215,6 +215,13 @@ public static class TellTabs
     public static string PinnedNote(bool pinned) =>
         pinned ? "Pinned: this tell tab stays open after you log out." : "Unpinned: this tell tab hides when you log out.";
 
+    /// <summary>The status line when Ctrl+W (R2 on the pad) is pressed on a tab that is not a tell tab. For both windows.</summary>
+    public static string NotATellTabNote(bool pad) => (pad ? "R2" : "Ctrl+W") + " closes a tell tab. This tab is not one.";
+
+    /// <summary>A tell tab's tooltip line: what happens to it at logout. For both windows.</summary>
+    public static string TabTip(bool pinned) =>
+        pinned ? "Pinned: stays open after you log out." : "Hides when you log out; back as you left it at the next tell.";
+
     /// <summary>The status line after the player closed a tell tab.</summary>
     public static string ClosedNote(string partner) =>
         "Tell tab with " + Name(partner) + " hidden. It comes back as you left it at the next tell with them.";

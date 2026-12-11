@@ -102,7 +102,7 @@ public class DesktopTellTabsWiringTests
         var form = Form();
         // the picker decides before the box is touched; the window keeps no "set for" tab of its own beside the picker's
         var apply = Between(form, "private void ApplyTabChannel()", "private void UpdateCounter()");
-        Assert.Contains("if (picker.Aim(DesktopTabs.HasDraft(input.Text)) != DesktopAim.ToTab) return;", apply);
+        Assert.Contains("if (picker.Aim(input.Text) != DesktopAim.ToTab) return;", apply);
         Assert.True(apply.IndexOf("picker.Aim(", StringComparison.Ordinal) < apply.IndexOf("channelBox.SelectedIndex", StringComparison.Ordinal));
         Assert.DoesNotContain("channelSetFor", form);
         // every change of the tab on screen goes through it: the picker's selection and every read of the tabs
@@ -110,7 +110,7 @@ public class DesktopTellTabsWiringTests
         Assert.Contains("ApplyTabChannel();", Between(form, "private void RefreshTabs(", "private void ShowFeed("));
         // once the box is empty (the line was sent, which clears it, or cleared by hand), a kept box follows the tab again
         var typing = Between(form, "input.TextChanged += ", "target.TextChanged += ");
-        Assert.Contains("if (!DesktopTabs.HasDraft(input.Text)) { picker.InputEmptied(); ApplyTabChannel(); }", typing);
+        Assert.Contains("if (picker.InputChanged(input.Text)) ApplyTabChannel();", typing);
         Assert.Contains("if (input.Text == waitingText) input.Clear();", form);
         // a channel or person set by hand ends a keep: both boxes tell the picker on every change. That is safe only
         // while the window itself sets them in these places alone: the start (before the handlers), ApplyTabChannel
@@ -132,8 +132,25 @@ public class DesktopTellTabsWiringTests
         Assert.Contains("public const string PinItem = \"Pin (stays open after you log out)\";", tellTabs);
         Assert.Contains("public const string CloseItem = \"Close tell tab\";", tellTabs);
         var tabBar = Src("UI/TabBar.cs");
-        Assert.Contains("\"Pin (stays open after you log out)\"", tabBar);
-        Assert.Contains("\"Close tell tab\", \"Ctrl+W\"", tabBar);
-        Assert.Contains("SetStatus(TellTabs.PinnedNote(pinned), StatusKind.Info);", Src("UI/ChatUi.cs"));
+        Assert.Contains("ImGui.MenuItem(TellTabs.PinItem, \"\", ref pinned)", tabBar);
+        Assert.Contains("ImGui.MenuItem(TellTabs.CloseItem, \"Ctrl+W\")", tabBar);
+        Assert.Contains("s += \"\\n\" + TellTabs.TabTip(tab.Pinned);", tabBar);
+        var chatUi = Src("UI/ChatUi.cs");
+        Assert.Contains("SetStatus(TellTabs.PinnedNote(pinned), StatusKind.Info);", chatUi);
+        Assert.Contains("SetStatus(TellTabs.NotATellTabNote(pad), StatusKind.Info);", chatUi);
+        Assert.Contains("if (!TellTabs.KeyMayClose(Input.Draft)) { SetStatus(TellTabs.KeyNeedsEmptyInputNote(pad), StatusKind.Info); return; }", chatUi);
+        // the desktop window's words and aim are the same sources
+        var desktop = Src("Core/DesktopTabs.cs");
+        Assert.Contains("NotATellTab = TellTabs.NotATellTabNote(false);", desktop);
+        Assert.Contains("DraftKeepsTab = TellTabs.KeyNeedsEmptyInputNote(false);", desktop);
+        Assert.Contains(": TellTabs.TabTip(pinned)", desktop);
+        Assert.Contains("HasDraft(string? inputText) => !TellTabs.KeyMayClose(inputText);", desktop);
+        // one aim rule: the picker runs the chat window's Core, not a copy of it
+        Assert.Contains("return keep.TabChanged(InputAim.FollowsTab(picked, draft)) ? DesktopAim.ToTab : DesktopAim.Keep;", desktop);
+        Assert.Contains("var picked = landing.TakePick(t.Id) | aimedFor == null;", desktop);
+        Assert.Contains("landing.Pick(tabs[index].Id);", desktop);
+        Assert.Contains("ShownId = landing.Frame(ShownId, tabs);", desktop);
+        Assert.Contains("if (!keep.ReleaseIfEmpty(draft)) return false;", desktop);
+        Assert.Contains("public void ChannelPicked() => keep.HandPick();", desktop);
     }
 }

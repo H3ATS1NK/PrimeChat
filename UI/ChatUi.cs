@@ -389,7 +389,7 @@ public sealed class ChatUi : IChatUi
         if (!TellTabs.KeyMayClose(Input.Draft)) { SetStatus(TellTabs.KeyNeedsEmptyInputNote(pad), StatusKind.Info); return; }
         var tab = CurrentTab;
         if (TellTabs.IsPerPerson(tab)) CloseTellTab(tab!.Id);
-        else SetStatus(pad ? "R2 closes a tell tab. This tab is not one." : "Ctrl+W closes a tell tab. This tab is not one.", StatusKind.Info);
+        else SetStatus(TellTabs.NotATellTabNote(pad), StatusKind.Info);
     }
 
     /// <summary>Pin or unpin a tell tab: a pinned one stays open after you log out (the tab menu here, and the desktop

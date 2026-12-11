@@ -1,6 +1,7 @@
 // Pure. The desktop window's close and pin for tell tabs: the same two actions as the chat window's tab menu, chosen
-// here (which tab, which action, which tab after), asked for on the window's thread and done on the framework thread
-// by ChatUi.CloseTellTab / ChatUi.SetPinned (the one path).
+// here (which tab, which action; the landing and the input box's aim are the chat window's Core, TabLanding and
+// AimKeep), asked for on the window's thread and done on the framework thread by ChatUi.CloseTellTab / ChatUi.SetPinned
+// (the one path).
 using System;
 using System.Collections.Generic;
 
@@ -11,11 +12,11 @@ public enum DesktopTabActionKind { Close, Pin, Unpin }
 /// <summary>A close or pin the player asked for in the desktop window, for the tab with this id.</summary>
 public readonly record struct DesktopTabAction(DesktopTabActionKind Kind, string TabId);
 
-/// <summary>What a press or click in the desktop window comes to: the action to queue (null: none), the status line
-/// ("" leaves it as it is), and the tab to show once a closed tab is gone (null: the first tab).</summary>
-public readonly record struct DesktopTabPlan(DesktopTabAction? Action, string Status, string? LandOn)
+/// <summary>What a press or click in the desktop window comes to: the action to queue (null: none) and the status line
+/// ("" leaves it as it is). Where the window lands after a close is TabLanding's choice, as in the chat window.</summary>
+public readonly record struct DesktopTabPlan(DesktopTabAction? Action, string Status)
 {
-    public static readonly DesktopTabPlan None = new(null, "", null);
+    public static readonly DesktopTabPlan None = new(null, "");
 }
 
 /// <summary>What the input box does when the tab on screen changed: nothing (no change), aim at the new tab's channel or
@@ -98,14 +99,14 @@ public static class DesktopTabs
     /// <summary>The keyboard shortcut shown next to "Close tell tab", as in the chat window's tab menu.</summary>
     public const string CloseKey = "Ctrl+W";
 
-    /// <summary>The status line for Ctrl+W on a tab that is not a tell tab.</summary>
-    public const string NotATellTab = CloseKey + " closes a tell tab. This tab is not one.";
+    /// <summary>The status line for Ctrl+W on a tab that is not a tell tab (the chat window's words).</summary>
+    public static readonly string NotATellTab = TellTabs.NotATellTabNote(false);
 
-    /// <summary>The status line for Ctrl+W while the input box holds a line.</summary>
-    public const string DraftKeepsTab = CloseKey + " closes a tell tab when the input box is empty.";
+    /// <summary>The status line for Ctrl+W while the input box holds a line (the chat window's words).</summary>
+    public static readonly string DraftKeepsTab = TellTabs.KeyNeedsEmptyInputNote(false);
 
     /// <summary>The input box holds a line (spaces alone are not one: Enter does not send them).</summary>
-    public static bool HasDraft(string? inputText) => !string.IsNullOrWhiteSpace(inputText);
+    public static bool HasDraft(string? inputText) => !TellTabs.KeyMayClose(inputText);
 
     /// <summary>The status line when the queue is full (the framework thread is not running for a moment).</summary>
     public const string Busy = "Busy. Try again in a moment.";
@@ -122,13 +123,13 @@ public static class DesktopTabs
 
     /// <summary>The picker's tooltip on a tell tab (null on other tabs): what happens at logout, and where pin and close are.</summary>
     public static string? Tooltip(string? tellPartner, bool pinned) => tellPartner == null ? null
-        : (pinned ? "Pinned: stays after you log out." : "Put away when you log out; back with its lines at the next tell.")
+        : TellTabs.TabTip(pinned)
           + "\nRight-click: " + (pinned ? "unpin" : "pin") + " or close (" + CloseKey + ")";
 }
 
 /// <summary>
 /// The desktop window's tab picker, window thread only: the tabs it lists, the one on screen, and every close and pin
-/// choice (which tab, which action, which tab after). The window draws it and passes clicks and keys in; nothing here
+/// choice (which tab, which action). The window draws it and passes clicks and keys in; nothing here
 /// changes a tab (the framework thread does, through <see cref="DesktopTabActions"/> and ChatUi).
 /// </summary>
 public sealed class DesktopTabPicker
@@ -138,21 +139,21 @@ public sealed class DesktopTabPicker
 
     private readonly List<TabDefinition> tabs = new();
     private readonly List<string> labels = new();
-    private string? landOn;      // where a close the queue took lands, once the closed tab is gone
+    // the chat window's Core for the tab on screen and the input box's aim: TabLanding records the player's picks and
+    // chooses every landing; AimKeep holds a typed line's own channel and person (InputAim.FollowsTab)
+    private readonly TabLanding landing = new();
+    private readonly AimKeep keep = new();
     private bool readSoon;       // a close or pin was queued: read the tabs as soon as the queue is done
     private bool closeKeyHeld;   // Ctrl+W is down: its repeats close nothing
     private bool clickClosed;
     private long lastClickCloseAt;
     private bool everRead;
     private long readAt;
-    private string? aimedFor;    // the tab the input box's channel and person were last set from
-    private bool shownPicked = true; // the tab on screen is the player's pick (or the window's start), not a close's
-    private bool everShown;
-    private bool kept;           // the last aim kept the box for a typed line (it follows the tab again once that line is sent)
+    private string? aimedFor;    // the tab the input box was last aimed (or kept) for; null: aim at the next tab shown
 
     public DesktopTabPicker(string? shownId) => ShownId = shownId;
 
-    /// <summary>The tabs as last read (TabsSnapshot copies; window thread only).</summary>
+    /// <summary>The tabs as last read (TabsSnapshot copies, shown tabs only; window thread only).</summary>
     public IReadOnlyList<TabDefinition> Tabs => tabs;
     /// <summary>The picker's item texts, one per tab.</summary>
     public IReadOnlyList<string> Labels => labels;
@@ -167,35 +168,31 @@ public sealed class DesktopTabPicker
         !everRead || tabs.Count == 0 || (readSoon && !actionsBusy) || nowMs - readAt > PollMs;
 
     /// <summary>
-    /// The store's tabs (TabsSnapshot). Returns true when the list changed (the picker's items are rebuilt). The tab on
-    /// screen stays while it exists; once a closed tab is gone, the window shows the tab its close landed on (the left
-    /// neighbour, as the chat window does), else the first tab.
+    /// The store's tabs (TabsSnapshot); only shown tabs are listed (<see cref="TellTabs.IsShown"/>). Returns true when the
+    /// list changed (the picker's items are rebuilt). The tab on screen stays while it is in the row; once it leaves
+    /// (closed here or in the chat window, hidden at logout), the window lands where the chat window does: the nearest
+    /// tab to its left that is still there (<see cref="TabLanding"/>).
     /// </summary>
     public bool Read(IReadOnlyList<TabDefinition> snapshot, long nowMs, bool actionsBusy)
     {
         everRead = true;
         readAt = nowMs;
         if (!actionsBusy) readSoon = false;
-        var same = snapshot.Count == tabs.Count;
-        for (var i = 0; same && i < snapshot.Count; i++) same = Same(snapshot[i], tabs[i]);
+        var row = new List<TabDefinition>(snapshot.Count);
+        foreach (var t in snapshot) if (TellTabs.IsShown(t)) row.Add(t);
+        var same = row.Count == tabs.Count;
+        for (var i = 0; same && i < row.Count; i++) same = Same(row[i], tabs[i]);
         if (!same)
         {
             tabs.Clear();
             labels.Clear();
-            foreach (var t in snapshot)
+            foreach (var t in row)
             {
                 tabs.Add(t);
                 labels.Add(DesktopTabs.Label(t.Name, t.TellPartner, t.Pinned));
             }
         }
-        if (ShownIndex < 0)
-        {
-            var gone = ShownId != null && everShown; // a close, or the tab went away elsewhere: not the player's pick
-            ShownId = landOn != null && tabs.Exists(t => t.Id == landOn) ? landOn : tabs.Count > 0 ? tabs[0].Id : null;
-            if (gone) shownPicked = false;
-        }
-        everShown |= ShownId != null;
-        if (!actionsBusy) landOn = null; // every close asked for is done: the next close sets its own
+        ShownId = landing.Frame(ShownId, tabs); // the picker shows the tab on screen; a landing replaces a tab that left
         return !same;
     }
 
@@ -204,53 +201,55 @@ public sealed class DesktopTabPicker
         && a.FoldSpam == b.FoldSpam && a.ShowChannelTag == b.ShowChannelTag
         && (a.Channels ?? new HashSet<ChatChannel>()).SetEquals(b.Channels ?? new HashSet<ChatChannel>());
 
-    /// <summary>The picker's selection (also Ctrl+Tab and Alt+1..9). True when the tab on screen changed.</summary>
+    /// <summary>The player's pick of a tab: the picker, Ctrl+Tab, Alt+1..9, Ctrl+R. Recorded as their pick
+    /// (<see cref="TabLanding.Pick"/>). The window showing a landing selects that tab in the picker too; it is the tab on
+    /// screen already, so it changes nothing and is no pick. True when the tab on screen changed.</summary>
     public bool Select(int index)
     {
         if (index < 0 || index >= tabs.Count || tabs[index].Id == ShownId) return false;
-        ShownId = tabs[index].Id;
-        shownPicked = true;
+        landing.Pick(tabs[index].Id);
+        ShownId = landing.Frame(tabs[index].Id, tabs); // the picker shows it at once
         return true;
     }
 
     /// <summary>
-    /// After the tab on screen changed (and once at the start): aim the input box at the tab (its channel, or the tell
-    /// tab's person) when the player picked the tab or nothing is typed; KEEP the box's channel and person when the tab
-    /// changed by a close or went away elsewhere while a line was typed, so the line goes where it was typed. A kept aim
-    /// stays until the player picks a tab or the box is empty (<see cref="InputEmptied"/>). <see cref="DesktopAim.None"/> when the box was already set for this tab.
+    /// After the tab on screen changed (and once at the start): the chat window's aim rule. The input box takes the tab's
+    /// channel (or the tell tab's person) when the player picked the tab or nothing is typed
+    /// (<see cref="InputAim.FollowsTab"/> with the recorded pick, <see cref="TabLanding.TakePick"/>); else the typed line
+    /// keeps its channel and person (<see cref="AimKeep"/>) until the player picks a tab, the box is empty
+    /// (<see cref="InputChanged"/>) or the player sets the channel or person by hand (<see cref="ChannelPicked"/>).
+    /// <see cref="DesktopAim.None"/> when the box was already set for this tab.
     /// </summary>
-    public DesktopAim Aim(bool draftTyped)
+    public DesktopAim Aim(string? draft)
     {
         var t = Shown;
         if (t == null || t.Id == aimedFor) return DesktopAim.None;
-        var keep = !shownPicked && aimedFor != null && draftTyped;
+        var picked = landing.TakePick(t.Id) | aimedFor == null; // the window's first tab, or after a release: follow
         aimedFor = t.Id;
-        kept = keep;
-        return keep ? DesktopAim.Keep : DesktopAim.ToTab;
+        return keep.TabChanged(InputAim.FollowsTab(picked, draft)) ? DesktopAim.ToTab : DesktopAim.Keep;
     }
 
-    /// <summary>The input box is empty: its line was sent or cleared by hand. A box kept for that line follows the tab on
-    /// screen again at the next <see cref="Aim"/> (the chat window does the same after sending a kept line).</summary>
-    public void InputEmptied()
+    /// <summary>The input box's text changed. True once, when a kept box became empty (its line was sent, which clears it,
+    /// or cleared by hand): the keep ends and the next <see cref="Aim"/> aims the box at the tab on screen.</summary>
+    public bool InputChanged(string? draft)
     {
-        if (kept) aimedFor = null;
-        kept = false;
+        if (!keep.ReleaseIfEmpty(draft)) return false;
+        aimedFor = null;
+        return true;
     }
 
     /// <summary>The player set the channel or the person by hand (the channel box, Ctrl+Up/Down, Ctrl+R, the name box): a
-    /// kept box is theirs now, so emptying it later leaves their pick (<see cref="InputEmptied"/> does nothing). Not a
-    /// re-aim: the box stays as they set it.</summary>
-    public void ChannelPicked() => kept = false;
+    /// kept box is theirs now, and emptying it later leaves their pick (<see cref="AimKeep.HandPick"/>: no re-aim).</summary>
+    public void ChannelPicked() => keep.HandPick();
 
     /// <summary>Ctrl+W went down. While it is held the key repeats; only the first press closes (as the chat window,
     /// which ignores repeats), until <see cref="CloseKeyUp"/>. While the input box holds a line
-    /// (<paramref name="draftTyped"/>), the key closes nothing: after a close the window shows another tab, and the
-    /// line would follow that tab's channel or person.</summary>
+    /// (<paramref name="draftTyped"/>), the key closes nothing, as in the chat window.</summary>
     public DesktopTabPlan CloseKeyDown(bool draftTyped)
     {
         if (closeKeyHeld) return DesktopTabPlan.None;
         closeKeyHeld = true;
-        if (draftTyped) return new DesktopTabPlan(null, DesktopTabs.DraftKeepsTab, null);
+        if (draftTyped) return new DesktopTabPlan(null, DesktopTabs.DraftKeepsTab);
         return CloseShown();
     }
 
@@ -267,13 +266,12 @@ public sealed class DesktopTabPicker
         return plan;
     }
 
-    /// <summary>Close the tell tab on screen; it lands on its left neighbour (the right one when it is first).</summary>
+    /// <summary>Close the tell tab on screen. Where the window lands once it is gone is <see cref="TabLanding"/>'s choice.</summary>
     private DesktopTabPlan CloseShown()
     {
         var i = ShownIndex;
-        if (i < 0 || !TellTabs.IsPerPerson(tabs[i])) return new DesktopTabPlan(null, DesktopTabs.NotATellTab, null);
-        var land = i > 0 ? tabs[i - 1].Id : tabs.Count > 1 ? tabs[1].Id : null;
-        return new DesktopTabPlan(new DesktopTabAction(DesktopTabActionKind.Close, tabs[i].Id), TellTabs.ClosedNote(tabs[i].TellPartner!), land);
+        if (i < 0 || !TellTabs.IsPerPerson(tabs[i])) return new DesktopTabPlan(null, DesktopTabs.NotATellTab);
+        return new DesktopTabPlan(new DesktopTabAction(DesktopTabActionKind.Close, tabs[i].Id), TellTabs.ClosedNote(tabs[i].TellPartner!));
     }
 
     /// <summary>The menu's pin item: pin the tell tab on screen, or unpin it when it is pinned.</summary>
@@ -282,7 +280,7 @@ public sealed class DesktopTabPicker
         var t = Shown;
         if (!TellTabs.IsPerPerson(t)) return DesktopTabPlan.None;
         var pin = !t!.Pinned;
-        return new DesktopTabPlan(new DesktopTabAction(pin ? DesktopTabActionKind.Pin : DesktopTabActionKind.Unpin, t.Id), TellTabs.PinnedNote(pin), null);
+        return new DesktopTabPlan(new DesktopTabAction(pin ? DesktopTabActionKind.Pin : DesktopTabActionKind.Unpin, t.Id), TellTabs.PinnedNote(pin));
     }
 
     /// <summary>The right-click menu opens only on a tell tab; <paramref name="pinned"/> ticks its pin item.</summary>
@@ -294,13 +292,12 @@ public sealed class DesktopTabPicker
     }
 
     /// <summary>Hand the plan's action to the queue. Returns the status line to show ("" leaves it). Only when the queue
-    /// took it: the tabs are read again as soon as it is done, and a close lands where the plan says.</summary>
+    /// took it: the tabs are read again as soon as it is done.</summary>
     public string Ask(DesktopTabPlan plan, Func<DesktopTabAction, bool> tryQueue)
     {
         if (plan.Action is not { } a) return plan.Status;
         if (!tryQueue(a)) return DesktopTabs.Busy;
         readSoon = true;
-        if (plan.LandOn != null) landOn = plan.LandOn;
         return plan.Status;
     }
 }

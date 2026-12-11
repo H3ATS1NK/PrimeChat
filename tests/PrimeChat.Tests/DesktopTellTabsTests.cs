@@ -122,7 +122,7 @@ public class DesktopTellTabsTests
     private static DesktopAim ReadThenAim(DesktopTabPicker p, IReadOnlyList<TabDefinition> tabs, long now, bool busy, string? typed)
     {
         p.Read(tabs, now, busy);
-        return p.Aim(DesktopTabs.HasDraft(typed));
+        return p.Aim(typed);
     }
 
     [Fact]
@@ -131,21 +131,21 @@ public class DesktopTellTabsTests
         // Ann on screen, a line to Ann typed, the × clicked: the window shows Bo, and the line still goes to Ann
         var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
         var p = Picker("ann", tabs);
-        Assert.Equal(DesktopAim.ToTab, p.Aim(false));   // the window's start: the box follows the tab on screen
-        Assert.Equal(DesktopAim.None, p.Aim(true));     // nothing changed since
+        Assert.Equal(DesktopAim.ToTab, p.Aim(""));   // the window's start: the box follows the tab on screen
+        Assert.Equal(DesktopAim.None, p.Aim("typed"));     // nothing changed since
         var q = new DesktopTabActions();
         p.Ask(p.CloseClick(1000, 500), q.TryQueue);     // the ×
         q.Drain(_ => { });
         Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "ann"), 1010, q.Busy, "see you at the gate"));
         Assert.Equal("bo", p.ShownId);
-        Assert.Equal(DesktopAim.None, p.Aim(true));     // kept: the next read does not flip it
+        Assert.Equal(DesktopAim.None, p.Aim("typed"));     // kept: the next read does not flip it
         Assert.Equal(DesktopAim.None, ReadThenAim(p, Without(tabs, "ann"), 4000, false, "see you at the gate"));
 
         // the line went out (the box is empty): the box follows the tab on screen again, as the chat window does
-        p.InputEmptied();
-        Assert.Equal(DesktopAim.ToTab, p.Aim(false));
-        p.InputEmptied();                               // an empty box that was not kept changes nothing
-        Assert.Equal(DesktopAim.None, p.Aim(false));
+        p.InputChanged("");
+        Assert.Equal(DesktopAim.ToTab, p.Aim(""));
+        p.InputChanged("");                               // an empty box that was not kept changes nothing
+        Assert.Equal(DesktopAim.None, p.Aim(""));
     }
 
     [Fact]
@@ -154,17 +154,17 @@ public class DesktopTellTabsTests
         // kept for Ann after the ×; the player then picks Party by hand (the box, Ctrl+Up/Down, Ctrl+R or the name box)
         var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
         var p = Picker("ann", tabs);
-        p.Aim(false);
+        p.Aim("");
         var q = new DesktopTabActions();
         p.Ask(p.CloseClick(1000, 500), q.TryQueue);
         q.Drain(_ => { });
         Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "ann"), 1010, q.Busy, "see you at the gate"));
         p.ChannelPicked();
-        Assert.Equal(DesktopAim.None, p.Aim(true));     // not a re-aim: the box stays as the player set it
-        p.InputEmptied();                               // the line cleared (or sent): the player's pick stays
-        Assert.Equal(DesktopAim.None, p.Aim(false));
+        Assert.Equal(DesktopAim.None, p.Aim("typed"));     // not a re-aim: the box stays as the player set it
+        p.InputChanged("");                               // the line cleared (or sent): the player's pick stays
+        Assert.Equal(DesktopAim.None, p.Aim(""));
         Assert.True(p.Select(0));                       // the player's next tab pick aims the box as always
-        Assert.Equal(DesktopAim.ToTab, p.Aim(false));
+        Assert.Equal(DesktopAim.ToTab, p.Aim(""));
     }
 
     [Fact]
@@ -173,15 +173,15 @@ public class DesktopTellTabsTests
         // Ann closed with a line typed: kept for Ann. The player deletes the line and types "hi Bo" on Bo's tab: to Bo.
         var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
         var p = Picker("ann", tabs);
-        p.Aim(false);
+        p.Aim("");
         var q = new DesktopTabActions();
         p.Ask(p.CloseClick(1000, 500), q.TryQueue);     // the ×: lands on Bo
         q.Drain(_ => { });
         Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "ann"), 1010, q.Busy, "see you at the gate"));
-        p.InputEmptied();                               // the box became empty by hand
-        Assert.Equal(DesktopAim.ToTab, p.Aim(DesktopTabs.HasDraft("")));
+        p.InputChanged("");                               // the box became empty by hand
+        Assert.Equal(DesktopAim.ToTab, p.Aim(""));
         Assert.Equal("bo", p.Shown!.Id);
-        Assert.Equal(DesktopAim.None, p.Aim(DesktopTabs.HasDraft("hi Bo"))); // typing on keeps Bo
+        Assert.Equal(DesktopAim.None, p.Aim("hi Bo")); // typing on keeps Bo
         Assert.Equal(DesktopAim.None, ReadThenAim(p, Without(tabs, "ann"), 5000, false, "hi Bo"));
     }
 
@@ -191,7 +191,7 @@ public class DesktopTellTabsTests
         // the menu's "Close tell tab" is the same click as the × (both call CloseByClick); here Bo closes, the first tab
         var tabs = new[] { Tell("bo", "Bo Ray@Southmere"), Normal("gen"), Tell("ann", "Ann Lee@Northwind") };
         var p = Picker("bo", tabs);
-        p.Aim(false);
+        p.Aim("");
         Assert.True(p.MenuOpens(out _));
         var q = new DesktopTabActions();
         var plan = p.CloseClick(5000, 500);
@@ -203,7 +203,7 @@ public class DesktopTellTabsTests
 
         // with nothing typed the box follows the tab the close landed on
         var p2 = Picker("bo", tabs);
-        p2.Aim(false);
+        p2.Aim("");
         var q2 = new DesktopTabActions();
         p2.Ask(p2.CloseClick(5000, 500), q2.TryQueue);
         q2.Drain(_ => { });
@@ -213,15 +213,25 @@ public class DesktopTellTabsTests
     [Fact]
     public void A_tab_gone_elsewhere_keeps_a_typed_line_where_it_was_typed()
     {
-        // closed in the chat window, by R2, or put away at logout: the next read shows the first tab (General, Say)
+        // closed in the chat window, by R2, or hidden at logout: the window lands on the nearest tab to the left, as the
+        // chat window does. Bo here: the line stays Ann's.
         var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
         var p = Picker("ann", tabs);
-        p.Aim(false);
+        p.Aim("");
         Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "ann"), 2500, false, "see you at the gate"));
-        Assert.Equal("gen", p.ShownId);
+        Assert.Equal("bo", p.ShownId);
+        Assert.False(p.Select(p.ShownIndex));          // the window shows the landing in its picker: no pick, no re-aim
+        Assert.Equal(DesktopAim.None, p.Aim("see you at the gate"));
+
+        // General (Say) on the left: the line does not become Say
+        var row = new[] { Normal("gen"), Tell("ann", "Ann Lee@Northwind"), Tell("bo", "Bo Ray@Southmere") };
+        var s = Picker("ann", row);
+        s.Aim("");
+        Assert.Equal(DesktopAim.Keep, ReadThenAim(s, Without(row, "ann"), 2500, false, "see you at the gate"));
+        Assert.Equal("gen", s.ShownId);
 
         var p2 = Picker("ann", tabs);                   // nothing typed: the box follows General
-        p2.Aim(false);
+        p2.Aim("");
         Assert.Equal(DesktopAim.ToTab, ReadThenAim(p2, Without(tabs, "ann"), 2500, false, null));
     }
 
@@ -230,17 +240,31 @@ public class DesktopTellTabsTests
     {
         var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
         var p = Picker("ann", tabs);
-        Assert.Equal(DesktopAim.ToTab, p.Aim(true));    // the first aim, whatever is typed
+        Assert.Equal(DesktopAim.ToTab, p.Aim("typed"));    // the first aim, whatever is typed
         Assert.True(p.Select(1));                       // the picker, Ctrl+Tab or Alt+2
-        Assert.Equal(DesktopAim.ToTab, p.Aim(true));
+        Assert.Equal(DesktopAim.ToTab, p.Aim("typed"));
 
         // after a kept aim, picking a tab aims the box again
         Assert.Equal(DesktopAim.Keep, ReadThenAim(p, Without(tabs, "bo"), 2500, false, "typed"));
         Assert.False(p.Select(0));                      // General is already on screen: no change, nothing to aim
-        Assert.Equal(DesktopAim.None, p.Aim(true));
+        Assert.Equal(DesktopAim.None, p.Aim("typed"));
         Assert.True(p.Select(1));                       // Ann
-        Assert.Equal(DesktopAim.ToTab, p.Aim(true));
+        Assert.Equal(DesktopAim.ToTab, p.Aim("typed"));
         Assert.Equal(DesktopAim.None, ReadThenAim(p, Without(tabs, "bo"), 5000, false, "typed")); // a poll changes nothing
+    }
+
+    [Fact]
+    public void A_hidden_tell_tab_is_not_in_the_picker_and_counts_as_gone()
+    {
+        // the store's row holds no hidden tab (ChatSettings.HiddenTellTabs); the picker lists only shown ones all the same
+        var tabs = new[] { Normal("gen"), Tell("bo", "Bo Ray@Southmere"), Tell("ann", "Ann Lee@Northwind") };
+        var p = Picker("ann", tabs);
+        p.Aim("");
+        var hidden = Tell("ann", "Ann Lee@Northwind");
+        hidden.Hidden = true;
+        Assert.Equal(DesktopAim.Keep, ReadThenAim(p, new[] { tabs[0], tabs[1], hidden }, 2500, false, "see you at the gate"));
+        Assert.Equal(new[] { "gen", "bo" }, p.Tabs.Select(t => t.Id));
+        Assert.Equal("bo", p.ShownId);
     }
 
     [Fact]
@@ -260,11 +284,16 @@ public class DesktopTellTabsTests
         Assert.Null(next.Action);
         Assert.Equal(DesktopTabs.NotATellTab, next.Status);
 
-        // closing the first tab lands on the one after it
+        // closing the first tab lands on the one after it; closing the only tab leaves none
         var p2 = Picker("bo", tabs);
-        Assert.Equal("gen", p2.CloseKeyDown(false).LandOn);
+        var q2 = new DesktopTabActions();
+        p2.Ask(p2.CloseKeyDown(false), q2.TryQueue);
+        q2.Drain(_ => { });
+        p2.Read(Without(tabs, "bo"), 1, q2.Busy);
+        Assert.Equal("gen", p2.ShownId);
         var p3 = Picker("only", Tell("only", "Cy Moor"));
-        Assert.Null(p3.CloseKeyDown(false).LandOn);
+        p3.Read(Array.Empty<TabDefinition>(), 1, false);
+        Assert.Null(p3.ShownId);
     }
 
     [Fact]
@@ -349,7 +378,7 @@ public class DesktopTellTabsTests
         Assert.True(p.Read(new[] { Normal("gen"), Tell("ann", "Ann Lee@Northwind") }, 2, false));                // a pin change rebuilds
         Assert.Equal("Tells: Ann Lee@Northwind", p.Labels[1]);
         Assert.True(p.Select(1));
-        Assert.True(p.Read(new[] { Normal("gen") }, 3, false)); // closed in the chat window: no land-on, the first
+        Assert.True(p.Read(new[] { Normal("gen") }, 3, false)); // closed in the chat window: the nearest tab to its left
         Assert.Equal("gen", p.ShownId);
         Assert.Null(new DesktopTabPicker(null).ShownId);
     }
@@ -361,9 +390,9 @@ public class DesktopTellTabsTests
         Assert.Equal("Tells: Ann Lee@Northwind (pinned)", DesktopTabs.Label("Ann Lee", "Ann Lee@Northwind", true));
         Assert.Equal("General", DesktopTabs.Label("General", null, true)); // only tell tabs pin
         Assert.Null(DesktopTabs.Tooltip(null, false));
-        Assert.StartsWith("Put away when you log out; back with its lines at the next tell.", DesktopTabs.Tooltip("Bo Ray", false));
+        Assert.StartsWith("Hides when you log out; back as you left it at the next tell.", DesktopTabs.Tooltip("Bo Ray", false));
         Assert.EndsWith("Right-click: pin or close (Ctrl+W)", DesktopTabs.Tooltip("Bo Ray", false));
-        Assert.StartsWith("Pinned: stays after you log out.", DesktopTabs.Tooltip("Bo Ray", true));
+        Assert.StartsWith("Pinned: stays open after you log out.", DesktopTabs.Tooltip("Bo Ray", true));
         Assert.EndsWith("Right-click: unpin or close (Ctrl+W)", DesktopTabs.Tooltip("Bo Ray", true));
         Assert.Equal("Close tell tab (Ctrl+W)", DesktopTabs.CloseButtonTip);
         Assert.Equal("Ctrl+W closes a tell tab. This tab is not one.", DesktopTabs.NotATellTab);
