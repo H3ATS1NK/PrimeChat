@@ -82,8 +82,28 @@ public static class TabStrip
     {
         _ = countUnread;
         _ = unread;
-        return labelW + framePadX * 2 + 1f + (tell ? closeW : 0f);
+        // ImGui's TabItemCalcSize: label + padding on both sides, then the close button (inner spacing + font size) on a
+        // closable tab, or 1 px on any other
+        return labelW + framePadX * 2 + (tell ? closeW : 1f);
     }
+
+    /// <summary>
+    /// The text ImGui draws on a tab: room for the pin of a pinned tell tab (pinPad, spaces; "" for none) and the name.
+    /// Nothing about unread lines is ever part of it (the 0.2.0 cause of unequal widths was an empty "99+" slot here):
+    /// the count is drawn above the tab's corner (TabBar.DrawBadge) and takes no width.
+    /// </summary>
+    public static string LabelText(string name, string pinPad) => (pinPad ?? "") + (name ?? "");
+
+    /// <summary>
+    /// The lowest the unread pill may reach (screen y) on a tab whose top edge is tabTop: the top of the name's text box
+    /// (tabTop + framePadY) plus part of the room the font leaves above its letters (0.10 of the font size; capitals and
+    /// ascenders start below it). The pill is drawn up from there into the space above the tab, so it never covers a
+    /// letter of the name.
+    /// </summary>
+    public static float BadgeBottom(float tabTop, float framePadY, float fontSize) => tabTop + framePadY + fontSize * 0.10f;
+
+    /// <summary>The ImGui label of a tab: the shown text and the tab's id after "###", so a rename keeps the tab.</summary>
+    public static string LabelId(string text, string tabId) => text + "###" + tabId;
 
     /// <summary>The result: Short = use short names; Visible[i] = tab i is on the strip (else in the "»" menu).</summary>
     public readonly record struct Result(bool Short, bool[] Visible, int Hidden);

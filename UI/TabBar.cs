@@ -242,10 +242,12 @@ internal sealed class TabBar
         var shortName = TabStrip.ShortName(tab.Name, tell);
         var style = ImGui.GetStyle();
         var closeW = style.ItemInnerSpacing.X + ImGui.GetFontSize(); // ImGui's close button on a tell tab
-        c = new TabLabels(tab.Name, tell, pin, shortName, lead + tab.Name, lead + shortName,
-            lead + tab.Name + "###" + tab.Id, lead + shortName + "###" + tab.Id,
-            TabStrip.TabWidth(ImGui.CalcTextSize(lead + tab.Name).X, style.FramePadding.X, tell, closeW, tab.CountUnread, unread),
-            TabStrip.TabWidth(ImGui.CalcTextSize(lead + shortName).X, style.FramePadding.X, tell, closeW, tab.CountUnread, unread));
+        var full = TabStrip.LabelText(tab.Name, lead);
+        var shortText = TabStrip.LabelText(shortName, lead);
+        c = new TabLabels(tab.Name, tell, pin, shortName, full, shortText,
+            TabStrip.LabelId(full, tab.Id), TabStrip.LabelId(shortText, tab.Id),
+            TabStrip.TabWidth(ImGui.CalcTextSize(full).X, style.FramePadding.X, tell, closeW, tab.CountUnread, unread),
+            TabStrip.TabWidth(ImGui.CalcTextSize(shortText).X, style.FramePadding.X, tell, closeW, tab.CountUnread, unread));
         if (labels.Count > 200) labels.Clear();
         labels[tab.Id] = c;
         return c;
@@ -355,22 +357,26 @@ internal sealed class TabBar
     }
 
     /// <summary>
-    /// The unread count as a small pill on the tab's top-right corner, drawn over the tab: it takes no width, so the strip
-    /// never moves when the count changes. On a tell tab it sits left of the close button.
+    /// The unread count as a small pill at the tab's top-right corner. It takes no width, so the strip never moves when the
+    /// count changes, and it sits above the name: its lower edge stays above the tops of the letters (TabStrip.BadgeBottom),
+    /// so even a two-letter name such as FC or LS stays readable under a "99+". On a tell tab it sits left of the close
+    /// button.
     /// </summary>
     private void DrawBadge(TabDefinition tab, string shownName, int unread, Vector2 min, Vector2 max)
     {
         _ = shownName;
         var text = BadgeText(unread);
         var font = ImGui.GetFont();
-        var size = ImGui.GetFontSize() * 0.62f;
+        var fs = ImGui.GetFontSize();
+        var size = fs * 0.55f;
         var ts = ImGui.CalcTextSizeA(font, size, float.MaxValue, 0, text, out _);
         var pad = new Vector2(3f, 0f) * Theme.Scale;
         var right = max.X - 1f;
-        if (tab.TellPartner != null) right -= ImGui.GetStyle().ItemInnerSpacing.X + ImGui.GetFontSize();
+        if (tab.TellPartner != null) right -= ImGui.GetStyle().ItemInnerSpacing.X + fs;
         var w = ts.X + pad.X * 2;
         var h = ts.Y + pad.Y * 2;
-        var p0 = new Vector2(Math.Max(min.X + 1f, right - w), min.Y + 1f);
+        var bottom = TabStrip.BadgeBottom(min.Y, ImGui.GetStyle().FramePadding.Y, fs) - 1f; // the rim included
+        var p0 = new Vector2(Math.Clamp(right - w, min.X + 1f, Math.Max(min.X + 1f, max.X - 1f - w)), bottom - h);
         var p1 = new Vector2(p0.X + w, p0.Y + h);
         var bg = tab.TellPartner != null ? PrimeColors.Accent : PrimeColors.Orange;
         var dl = ImGui.GetWindowDrawList();
