@@ -60,11 +60,24 @@ public class PluginLinkTests
             };
             var line = HistoryCodec.Encode(m);
             Assert.DoesNotContain("SomeHelper", line);
+            Assert.DoesNotContain("\"k\":8", line);                              // the writer leaves the link out
             var back = HistoryCodec.Decode(line)!;
             Assert.Equal(m.PlainText, back.PlainText);
             Assert.Null(back.Segments.Single(s => s.Text == "[open]").Link);       // plain text after a restart
             Assert.Equal(LinkKind.Item, back.Segments.Single(s => s.Text == "Potion").Link!.Kind); // other links stay
         }
+    }
+
+    [Fact]
+    public void A_saved_plugin_link_is_never_read_back_as_a_link()
+    {
+        // the reader drops it too, whatever wrote it: a later session never runs an old command
+        var m = new ChatMessage { Channel = ChatChannel.Echo, SenderName = "", Time = TestUtil.T0, Segments = new[] { new Segment { Text = "[open]", Link = LinkInfo.ForItem(4551, false) } } };
+        var line = HistoryCodec.Encode(m).Replace("\"k\":1,\"i\":4551", "\"k\":8,\"r\":7");
+        Assert.Contains("\"k\":8", line);
+        var back = HistoryCodec.Decode(line)!;
+        Assert.Equal("[open]", back.PlainText);
+        Assert.Null(back.Segments[0].Link);
     }
 
     [Fact]
