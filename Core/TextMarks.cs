@@ -14,7 +14,7 @@ public enum MarkStyle : byte
     Italic = 2,
     Underline = 4,
     Strike = 8,
-    /// <summary>Inside `backticks`: drawn plain, nothing inside is styled.</summary>
+    /// <summary>`Backticks` and what they hold: drawn as typed, backticks kept, nothing inside styled.</summary>
     Code = 16,
 }
 
@@ -29,21 +29,25 @@ public readonly record struct MarkPiece(Segment Seg, int RawStart, string Text, 
 /// marks: this only decides how a line is drawn.
 ///
 /// Rules (Discord's published formatting help, with the owner's words where they differ):
-///  - `code`: contents literal, the backticks hidden. Runs of backticks close with a run of the same length.
+///  - `code`: shown as typed, backticks and all, and nothing inside is styled (players type a backtick for an
+///    apostrophe: "don`t" never loses a letter). Runs of backticks close with a run of the same length.
 ///  - *x*, **x**, ***x***: bold (the owner: one star is bold here). A closer must be the same run length. 4+ stars: as typed.
 ///  - _x_ italic, __x__ underline, ~~x~~ strikethrough. A single ~ and 3+ underscores or tildes: as typed.
-///  - An opener is followed by a non-space, a closer follows a non-space: "2 * 3" stays as typed. An underscore inside a
-///    word never counts (snake_case_name).
+///  - An opener is followed by a non-space, a closer follows a non-space: "2 * 3" stays as typed. An underscore opens
+///    only before a letter, a digit or another mark, closes only after one (or after . ! ?), and never inside a word
+///    (snake_case_name), so kaomoji keep their underscores: >_< ^_^ -_- ;_; ._.
+///  - A span with no letter or digit inside prints as typed ("omg *_*").
 ///  - The first fitting closer wins; marks of another kind opened in between and not closed print as typed. Different
 ///    marks nest (**_x_** is bold italic). Unmatched marks print as typed.
 ///  - "x" and “x”: italic, the quotation marks kept (the owner: what a character says). Unclosed: nothing.
-///  - \* (backslash before a mark) shows the mark itself, the backslash hidden.
+///  - \* (backslash before a mark) shows the mark itself, the backslash hidden. A backslash before anything that would
+///    not have been a mark stays (the shrug's arm in ¯\_(ツ)_/¯, "\\(^o^)//").
 ///  - Links (items, maps, players, auto-translate, web addresses) end a stretch: no mark pairs into, out of or across one,
 ///    and a link's own text is never styled or hidden.
 /// </summary>
 public static class TextMarks
 {
-    private const string Escapable = "*_~`\\\"";
+    private const string Escapable = "*_~`\"";
 
     private enum Kind : byte { Star, Under, Tilde, Quote, CurlyQuote }
 
@@ -125,7 +129,7 @@ public static class TextMarks
         {
             var c = text[i];
             if (literal[i]) continue;
-            if (c == '\\' && i + 1 < n && Escapable.IndexOf(text[i + 1]) >= 0)
+            if (c == '\\' && i + 1 < n && Escapable.IndexOf(text[i + 1]) >= 0 && CouldMark(text, i + 1))
             {
                 hidden[i] = true;
                 literal[i] = true;
@@ -139,9 +143,8 @@ public static class TextMarks
                 var close = FindBacktickRun(text, i + run, run);
                 if (close > i + run)
                 {
-                    for (var p = i; p < i + run; p++) { hidden[p] = true; literal[p] = true; }
-                    for (var p = close; p < close + run; p++) { hidden[p] = true; literal[p] = true; }
-                    for (var p = i + run; p < close; p++) { literal[p] = true; style[p] |= MarkStyle.Code; }
+                    // shown as typed, backticks kept: a backtick typed for an apostrophe ("don`t") never hides a letter
+                    for (var p = i; p < close + run; p++) { literal[p] = true; style[p] |= MarkStyle.Code; }
                     i = close + run - 1;
                 }
                 else
@@ -171,9 +174,12 @@ public static class TextMarks
                     var canClose = i > 0 && !char.IsWhiteSpace(prev);
                     if (c == '_')
                     {
-                        // never inside a word (snake_case_name)
+                        // never inside a word (snake_case_name); opens only before a letter, a digit or another mark and
+                        // closes only after one (or after . ! ?), so kaomoji keep their underscores: >_< ^_^ -_- ;_;
                         if (char.IsLetterOrDigit(prev) && i > 0) canOpen = false;
                         if (char.IsLetterOrDigit(next) && i + run < n) canClose = false;
+                        if (!UnderMayOpenBefore(next)) canOpen = false;
+                        if (!UnderMayCloseAfter(prev)) canClose = false;
                     }
                     if (canOpen || canClose)
                         tokens.Add(new Token { Kind = c == '*' ? Kind.Star : c == '_' ? Kind.Under : Kind.Tilde, Pos = i, Len = run, CanOpen = canOpen, CanClose = canClose });
@@ -208,7 +214,7 @@ public static class TextMarks
                     var o = stack[s];
                     if (o.Kind == t.Kind && o.Len == t.Len && t.Pos > o.Pos + o.Len) { found = s; break; }
                 }
-                if (found >= 0)
+                if (found >= 0 && (t.Kind is Kind.Quote or Kind.CurlyQuote || HasLetterOrDigit(text, stack[found].Pos + stack[found].Len, t.Pos)))
                 {
                     var o = stack[found];
                     stack.RemoveRange(found, stack.Count - found);
@@ -273,6 +279,30 @@ public static class TextMarks
         for (var p = open.Pos; p < open.Pos + open.Len; p++) hidden[p] = true;
         for (var p = close.Pos; p < close.Pos + close.Len; p++) hidden[p] = true;
         for (var p = open.Pos + open.Len; p < close.Pos; p++) style[p] |= add;
+    }
+
+    /// <summary>Could the character at j start or end a mark if no backslash stood before it? Only then does a backslash
+    /// before it hide itself ("\*" shows "*"; the shrug's "\_(" keeps its backslash).</summary>
+    private static bool CouldMark(string text, int j)
+    {
+        var c = text[j];
+        if (c == '~') return j + 1 < text.Length && text[j + 1] == '~';
+        if (c != '_') return true; // a star, backtick or quotation mark after a backslash can always pair
+        var r = RunLength(text, j, '_');
+        // as an opener (a letter after it) or as a closer (a letter before the backslash)
+        return r <= 2 && ((j + r < text.Length && UnderMayOpenBefore(text[j + r])) || (j >= 2 && UnderMayCloseAfter(text[j - 2])));
+    }
+
+    private const string MarkNeighbours = "*~\"“”";
+
+    private static bool UnderMayOpenBefore(char next) => char.IsLetterOrDigit(next) || MarkNeighbours.IndexOf(next) >= 0;
+
+    private static bool UnderMayCloseAfter(char prev) => char.IsLetterOrDigit(prev) || MarkNeighbours.IndexOf(prev) >= 0 || prev is '.' or '!' or '?';
+
+    private static bool HasLetterOrDigit(string text, int from, int to)
+    {
+        for (var i = from; i < to; i++) if (char.IsLetterOrDigit(text[i])) return true;
+        return false;
     }
 
     private static int RunLength(string s, int i, char c)

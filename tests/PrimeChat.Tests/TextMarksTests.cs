@@ -29,8 +29,21 @@ public class TextMarksTests
     [InlineData("_lean_", "<I>lean</I>")]
     [InlineData("__under__", "<U>under</U>")]
     [InlineData("~~gone~~", "<S>gone</S>")]
-    [InlineData("`*not bold*`", "<C>*not bold*</C>")]
-    [InlineData("``a ` b``", "<C>a ` b</C>")]
+    [InlineData("`*not bold*`", "<C>`*not bold*`</C>")] // code keeps its backticks; nothing inside is styled
+    [InlineData("``a ` b``", "<C>``a ` b``</C>")]
+    // other players' kaomoji, shrugs and backticks typed as apostrophes keep every character (they never meant marks)
+    [InlineData("¯\\_(ツ)_/¯", "¯\\_(ツ)_/¯")]
+    [InlineData(">_< hello >_<", ">_< hello >_<")]
+    [InlineData("^_^ hi ^_^", "^_^ hi ^_^")]
+    [InlineData("-_- ok -_-", "-_- ok -_-")]
+    [InlineData(";_; why ;_;", ";_; why ;_;")]
+    [InlineData("._. hm ._.", "._. hm ._.")]
+    [InlineData("omg *_*", "omg *_*")]
+    [InlineData("\\\\(^o^)//", "\\\\(^o^)//")]
+    [InlineData("don`t worry, it`s fine", "don<C>`t worry, it`</C>s fine")]
+    [InlineData("\\_lean\\_", "_lean_")]
+    [InlineData("_really!_", "<I>really!</I>")]
+    [InlineData("_**both**_", "<BI>both</BI>")]
     // speech
     [InlineData("\"Meet me here.\"", "<I>\"Meet me here.\"</I>")]
     [InlineData("She says “Hello” and waves", "She says <I>“Hello”</I> and waves")]
