@@ -59,6 +59,8 @@ instructions with troubleshooting, see the
     action, and only when you click it. Add to Friend List and Add to Blacklist work when the player is nearby: Prime
     Chat targets them for a moment, runs the game's command, then puts your previous target back.
   - Web addresses: open in your browser after a confirm that shows the real address.
+  - Other plugins' links: a click hands the link to the plugin that made it, as in the game's chat. Lines put back from
+    the history show them as plain text.
   - Any message can be copied.
 - **Sending**
   - The input box sends exactly what you typed, through the game's own chat processing: `/commands`, `/tell`, `/p`,
@@ -248,7 +250,6 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
 ## Known limits
 
 - **Not supported**
-  - Other plugins' clickable chat links are shown as plain text.
   - Party Finder links are text only.
   - Game icon glyphs inside messages (role icons and so on) are not drawn.
 - **No typing on the controller.** There is no on-screen keyboard; you type on the keyboard.

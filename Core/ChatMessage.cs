@@ -106,6 +106,9 @@ public enum LinkKind : byte
     Quest = 5,
     Status = 6,
     PartyFinder = 7,
+    /// <summary>Another plugin's link (DalamudLinkPayload): PluginName and the command id in RowId. A click hands it to that
+    /// plugin through Dalamud's link handlers. Kept for this session only: history saves its text, never the link.</summary>
+    Plugin = 8,
 }
 
 /// <summary>
@@ -138,8 +141,11 @@ public sealed class LinkInfo
     // Url (already normalised: has a scheme, http or https only)
     public string Url { get; init; } = "";
 
-    /// <summary>Quest / Status / PartyFinder listing row id.</summary>
+    /// <summary>Quest / Status / PartyFinder listing row id; for Plugin the command id.</summary>
     public uint RowId { get; init; }
+
+    // Plugin: the internal name of the plugin that made the link (DalamudLinkPayload.Plugin)
+    public string PluginName { get; init; } = "";
 
     public static LinkInfo ForItem(uint itemId, bool hq, bool collectible = false) => new() { Kind = LinkKind.Item, ItemId = itemId, Hq = hq, Collectible = collectible };
     public static LinkInfo ForPlayer(string name, uint worldId, string worldName) => new() { Kind = LinkKind.Player, PlayerName = name, WorldId = worldId, WorldName = worldName };
@@ -148,4 +154,7 @@ public sealed class LinkInfo
         new() { Kind = LinkKind.Map, TerritoryId = territoryId, MapId = mapId, RawX = rawX, RawY = rawY, X = x, Y = y, PlaceName = placeName ?? "" };
     /// <summary>Quest / Status / PartyFinder link (row id = quest id, status id, or listing id).</summary>
     public static LinkInfo ForRow(LinkKind kind, uint rowId) => new() { Kind = kind, RowId = rowId };
+    /// <summary>Another plugin's link; with no plugin name it is plain text (Kind None).</summary>
+    public static LinkInfo ForPlugin(string? plugin, uint commandId) =>
+        string.IsNullOrEmpty(plugin) ? new LinkInfo() : new() { Kind = LinkKind.Plugin, PluginName = plugin, RowId = commandId };
 }

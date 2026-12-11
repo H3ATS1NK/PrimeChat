@@ -58,6 +58,10 @@ internal sealed class LinkInteraction
                     ImGui.TextUnformatted(host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m));
                     ImGui.TextColored(Theme.Muted, link.Kind == LinkKind.Quest ? "Quest" : "Status effect");
                     break;
+                case LinkKind.Plugin:
+                    ImGui.TextUnformatted(LinkText(link, m));
+                    ImGui.TextColored(Theme.Muted, PluginLinks.Tip(link.PluginName));
+                    break;
                 case LinkKind.PartyFinder:
                     ImGui.TextUnformatted("Party Finder listing #" + link.RowId.ToString(CultureInfo.InvariantCulture));
                     ImGui.TextColored(Theme.Muted, "Open it from the game's Party Finder window.");
@@ -82,6 +86,9 @@ internal sealed class LinkInteraction
                 break;
             case LinkKind.Url:
                 ui.Url.Ask(link.Url);
+                break;
+            case LinkKind.Plugin:
+                if (!ui.Host.RunPluginLink(link, LinkText(link, m))) ui.SetStatus(PluginLinks.NoAnswer(link.PluginName), StatusKind.Warning);
                 break;
             case LinkKind.None:
                 break;
@@ -198,6 +205,19 @@ internal sealed class LinkInteraction
                 ImGui.Separator();
                 if (ImGui.MenuItem("Open in browser...")) ui.Url.Ask(link.Url);
                 if (ImGui.MenuItem("Copy link")) { ImGui.SetClipboardText(link.Url); ui.SetStatus("Copied.", StatusKind.Info); }
+                break;
+            }
+            case LinkKind.Plugin:
+            {
+                var text = LinkText(link, m);
+                ImGui.TextColored(Theme.Muted, Shorten(text, 60));
+                ImGui.Separator();
+                if (ImGui.MenuItem("Use the link (" + link.PluginName + ")"))
+                {
+                    if (!host.RunPluginLink(link, text)) ui.SetStatus(PluginLinks.NoAnswer(link.PluginName), StatusKind.Warning);
+                    ImGui.CloseCurrentPopup();
+                }
+                if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
                 break;
             }
             default:

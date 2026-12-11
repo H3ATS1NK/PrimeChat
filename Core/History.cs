@@ -695,7 +695,7 @@ public static class HistoryCodec
                         w.WriteString("x", Clean(s.Text ?? ""));
                         if (s.Color.HasValue) w.WriteNumber("col", s.Color.Value);
                         if (s.Italic) w.WriteBoolean("it", true);
-                        if (s.Link != null) WriteLink(w, s.Link);
+                        if (s.Link is { Kind: not LinkKind.Plugin }) WriteLink(w, s.Link); // another plugin's link: this session only
                         w.WriteEndObject();
                     }
                     w.WriteEndArray();
@@ -811,7 +811,7 @@ public static class HistoryCodec
     private static LinkInfo? ReadLink(JsonElement l)
     {
         var kind = (LinkKind)(byte)Num(l, "k");
-        if (kind == LinkKind.None) return null;
+        if (kind is LinkKind.None or LinkKind.Plugin) return null;
         return new LinkInfo
         {
             Kind = kind,
@@ -838,7 +838,7 @@ public static class HistoryCodec
         a.Kind == b.Kind && a.ItemId == b.ItemId && a.Hq == b.Hq && a.Collectible == b.Collectible
         && a.TerritoryId == b.TerritoryId && a.MapId == b.MapId && a.RawX == b.RawX && a.RawY == b.RawY
         && a.X.Equals(b.X) && a.Y.Equals(b.Y) && a.PlaceName == b.PlaceName && a.PlayerName == b.PlayerName
-        && a.WorldId == b.WorldId && a.WorldName == b.WorldName && a.Url == b.Url && a.RowId == b.RowId;
+        && a.WorldId == b.WorldId && a.WorldName == b.WorldName && a.Url == b.Url && a.RowId == b.RowId && a.PluginName == b.PluginName;
 
     private static string Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";

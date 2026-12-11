@@ -19,6 +19,8 @@
   is sent there as `*waves*`, so it stays in that conversation. `/me` alone and `/me motion` are still the game's own
   Me emote. A player's chat line that is wholly `*...*`, such as `*She would walk away*`, shows in bold without the
   player's name; its right-click menu names them. Emote lines always show who did them.
+- **Other plugins' links work.** Click one and the plugin that made it acts on it, as in the game's chat. Lines put back
+  from the history show them as plain text.
 - **Your colours.** Pick one colour for your own say and tell lines (Settings > Colours) and, apart from it, a colour
   for a tell partner's tells (right-click their tell tab). Seen on this PC only.
 - **Tidier lines.** Times take one column, so channel tags line up from line to line.

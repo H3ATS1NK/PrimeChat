@@ -2,6 +2,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Utility;
 using PrimeChat.Core;
@@ -32,6 +33,24 @@ internal sealed class LinkActions
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "open map");
+            return false;
+        }
+    }
+
+    /// <summary>The player clicked another plugin's link: the handler that plugin registered with Dalamud for this command gets
+    /// it, with the link's text (the game's chat hands over the link's own text the same way). Errors stay in Dalamud's log.</summary>
+    public bool RunPluginLink(LinkInfo? link, string text)
+    {
+        if (link == null || link.Kind != LinkKind.Plugin || link.PluginName.Length == 0) return false;
+        try
+        {
+            if (!Svc.Chat.RegisteredLinkHandlers.TryGetValue((link.PluginName, link.RowId), out var handler) || handler == null) return false;
+            handler(link.RowId, new SeStringBuilder().AddText(text ?? "").Build());
+            return true;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "plugin link");
             return false;
         }
     }

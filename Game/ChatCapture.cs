@@ -188,10 +188,14 @@ internal sealed class ChatCapture : IDisposable
             case PartyFinderPayload pf:
                 builder.BeginLink(new LinkInfo { Kind = LinkKind.PartyFinder, RowId = pf.ListingId });
                 break;
-            case DalamudLinkPayload:
-                // Other plugins' links: their handlers belong to them; shown as plain text (DESIGN §8.2).
-                builder.BeginLink(new LinkInfo { Kind = LinkKind.None });
+            case DalamudLinkPayload dl:
+            {
+                // another plugin's link: a click hands it to that plugin (LinkActions.RunPluginLink); this session only
+                string plugin; uint command;
+                try { plugin = dl.Plugin ?? ""; command = dl.CommandId; } catch { plugin = ""; command = 0; }
+                builder.BeginLink(LinkInfo.ForPlugin(plugin, command));
                 break;
+            }
             case RawPayload raw:
                 if (IsTerminator(raw)) builder.EndLink();
                 break;
