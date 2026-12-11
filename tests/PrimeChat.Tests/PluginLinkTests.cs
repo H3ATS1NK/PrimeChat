@@ -85,6 +85,7 @@ public class PluginLinkTests
     {
         Assert.Equal("A link from SomeHelper. Click: SomeHelper acts on it.", PluginLinks.Tip("SomeHelper"));
         Assert.Equal("SomeHelper did not take this link; it may be off or reloaded since.", PluginLinks.NoAnswer("SomeHelper"));
+        Assert.Equal("SomeHelper took this link but ran into an error; Dalamud's log (/xllog) has it.", PluginLinks.Failed("SomeHelper"));
     }
 
     [Fact]
@@ -94,12 +95,37 @@ public class PluginLinkTests
         Assert.Contains("case DalamudLinkPayload dl:", capture);
         Assert.Contains("builder.BeginLink(LinkInfo.ForPlugin(", capture);
         var actions = Src("Game", "LinkActions.cs");
-        Assert.Contains("Svc.Chat.RegisteredLinkHandlers.TryGetValue((link.PluginName, link.RowId), out var handler)", actions);
+        Assert.Contains("Svc.Chat.RegisteredLinkHandlers.TryGetValue((link.PluginName, link.RowId), out handler)", actions);
+        // a handler that took the link and threw is not "did not take it" (Refuter 2, N4)
+        var run = TestSource.Body(actions, "public PluginLinkResult RunPluginLink(LinkInfo? link, string text)");
+        Assert.Contains("            handler(link.RowId, new SeStringBuilder().AddText(text ?? \"\").Build());\n            return PluginLinkResult.Ran;\n        }\n        catch (Exception ex)\n        {\n            BridgeLog.Warn(ex, \"plugin link handler of \" + link.PluginName);\n            return PluginLinkResult.Failed;", run.Replace("\r\n", "\n"));
         var ui = Src("UI", "LinkInteraction.cs");
         Assert.Contains("case LinkKind.Plugin:", ui);
-        Assert.Contains("if (!ui.Host.RunPluginLink(link, LinkText(link, m))) ui.SetStatus(PluginLinks.NoAnswer(link.PluginName), StatusKind.Warning);", ui);
+        Assert.Contains("if (result == PluginLinkResult.NotTaken) ui.SetStatus(PluginLinks.NoAnswer(link.PluginName), StatusKind.Warning);", ui);
+        Assert.Contains("else if (result == PluginLinkResult.Failed) ui.SetStatus(PluginLinks.Failed(link.PluginName), StatusKind.Warning);", ui);
         Assert.Contains("PluginLinks.Tip(link.PluginName)", ui);
         // the README no longer lists it as not supported
         Assert.DoesNotContain("Other plugins' clickable chat links are shown as plain text.", Src("README.md"));
+    }
+
+    [Fact]
+    public void Only_the_players_click_or_menu_pick_runs_a_plugins_handler()
+    {
+        // Refuter 2, N3: one call into the host in the whole UI, reached from Click and the menu item, never from hover
+        static int Count(string s, string what) { var n = 0; for (var i = s.IndexOf(what, StringComparison.Ordinal); i >= 0; i = s.IndexOf(what, i + 1, StringComparison.Ordinal)) n++; return n; }
+        var uiDir = Path.Combine(TestSource.Root(), "UI");
+        var all = string.Concat(Directory.GetFiles(uiDir, "*.cs", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.Equal(1, Count(all, "RunPluginLink("));
+        Assert.Equal(3, Count(all, "UsePluginLink("));   // the method, Click, the menu item
+        var ui = Src("UI", "LinkInteraction.cs");
+        Assert.Contains("var result = ui.Host.RunPluginLink(link, text);", TestSource.Body(ui, "private void UsePluginLink(LinkInfo link, string text)"));
+        Assert.Contains("UsePluginLink(link, LinkText(link, m));", TestSource.Body(ui, "public void Click(LinkInfo link, ChatMessage m)"));
+        Assert.Contains("if (ImGui.MenuItem(\"Use the link (\" + link.PluginName + \")\"))\n                {\n                    UsePluginLink(link, text);",
+            TestSource.Body(ui, "private void LinkMenu(LinkInfo link, ChatMessage m)").Replace("\r\n", "\n"));
+        Assert.DoesNotContain("PluginLink(", TestSource.Body(ui, "public void Tooltip(LinkInfo link, ChatMessage m)"));
+        // in the game side, only the host's pass-through and the action itself
+        foreach (var f in Directory.GetFiles(Path.Combine(TestSource.Root(), "Game"), "*.cs"))
+            if (Path.GetFileName(f) is not ("ChatHost.cs" or "LinkActions.cs"))
+                Assert.DoesNotContain("RunPluginLink(", File.ReadAllText(f));
     }
 }

@@ -17,10 +17,10 @@
   Switch it off in Settings > Appearance.
 - **Emotes read as prose.** In say, `/me waves` is sent as the game's `/em waves`. In a tell, party, FC or linkshell it
   is sent there as `*waves*`, so it stays in that conversation. `/me` alone and `/me motion` are still the game's own
-  Me emote. In say, party, alliance, FC, linkshell, novice network and tells, a line wrapped in single stars, such as
-  `*She would walk away*`, shows in bold without the player's name. In the chat window its right-click menu holds the
-  player's menu; in the desktop window, point at it to see who wrote it. Custom emotes (`/em`, and `/me` in say) still
-  start with the player's name.
+  Me emote. In say, party, alliance, FC, linkshell, PvP team, novice network and tells, a line wrapped in single stars,
+  such as `*She would walk away*`, shows in bold without the player's name. In the chat window its right-click menu
+  holds the player's menu; in the desktop window, point at it to see who wrote it. Custom emotes (`/em`, and `/me` in
+  say) still start with the player's name.
 - **Other plugins' links work.** Click one and the plugin that made it acts on it, as in the game's chat. Lines put back
   from the history show them as plain text.
 - **Icons as words.** A role, job or Novice Network icon inside a message shows as a grey word in brackets, such as

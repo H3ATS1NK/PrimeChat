@@ -77,6 +77,14 @@ internal sealed class LinkInteraction
         }
     }
 
+    /// <summary>Hands another plugin's link to its handler. Only on the player's click or menu pick, never on hover or draw.</summary>
+    private void UsePluginLink(LinkInfo link, string text)
+    {
+        var result = ui.Host.RunPluginLink(link, text);
+        if (result == PluginLinkResult.NotTaken) ui.SetStatus(PluginLinks.NoAnswer(link.PluginName), StatusKind.Warning);
+        else if (result == PluginLinkResult.Failed) ui.SetStatus(PluginLinks.Failed(link.PluginName), StatusKind.Warning);
+    }
+
     public void Click(LinkInfo link, ChatMessage m)
     {
         switch (link.Kind)
@@ -88,7 +96,7 @@ internal sealed class LinkInteraction
                 ui.Url.Ask(link.Url);
                 break;
             case LinkKind.Plugin:
-                if (!ui.Host.RunPluginLink(link, LinkText(link, m))) ui.SetStatus(PluginLinks.NoAnswer(link.PluginName), StatusKind.Warning);
+                UsePluginLink(link, LinkText(link, m));
                 break;
             case LinkKind.None:
                 break;
@@ -177,7 +185,7 @@ internal sealed class LinkInteraction
                 ImGui.Separator();
                 if (ImGui.MenuItem("Use the link (" + link.PluginName + ")"))
                 {
-                    if (!host.RunPluginLink(link, text)) ui.SetStatus(PluginLinks.NoAnswer(link.PluginName), StatusKind.Warning);
+                    UsePluginLink(link, text);
                     ImGui.CloseCurrentPopup();
                 }
                 if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }

@@ -38,20 +38,31 @@ internal sealed class LinkActions
     }
 
     /// <summary>The player clicked another plugin's link: the handler that plugin registered with Dalamud for this command gets
-    /// it, with the link's text (the game's chat hands over the link's own text the same way). Errors stay in Dalamud's log.</summary>
-    public bool RunPluginLink(LinkInfo? link, string text)
+    /// it, with the link's text (the game's chat hands over the link itself; a handler that reads its text sees the same
+    /// words). A handler that throws: logged, and the status line says it took the link and failed.</summary>
+    public PluginLinkResult RunPluginLink(LinkInfo? link, string text)
     {
-        if (link == null || link.Kind != LinkKind.Plugin || link.PluginName.Length == 0) return false;
+        if (link == null || link.Kind != LinkKind.Plugin || link.PluginName.Length == 0) return PluginLinkResult.NotTaken;
+        Action<uint, SeString>? handler;
         try
         {
-            if (!Svc.Chat.RegisteredLinkHandlers.TryGetValue((link.PluginName, link.RowId), out var handler) || handler == null) return false;
-            handler(link.RowId, new SeStringBuilder().AddText(text ?? "").Build());
-            return true;
+            if (!Svc.Chat.RegisteredLinkHandlers.TryGetValue((link.PluginName, link.RowId), out handler) || handler == null)
+                return PluginLinkResult.NotTaken;
         }
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "plugin link");
-            return false;
+            return PluginLinkResult.NotTaken;
+        }
+        try
+        {
+            handler(link.RowId, new SeStringBuilder().AddText(text ?? "").Build());
+            return PluginLinkResult.Ran;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "plugin link handler of " + link.PluginName);
+            return PluginLinkResult.Failed;
         }
     }
 

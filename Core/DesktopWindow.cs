@@ -119,14 +119,51 @@ public static class DesktopRtf
     // extended colour table for BuildFeed: 1 time, 2 sender, 3 fallback text, 4 tag/muted, 5 day divider, 6 unread marker; 7+ dynamic per-channel / segment colours
     private const string FeedHeaderPrefix = @"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}{\colortbl;\red150\green142\blue128;\red230\green196\blue120;\red236\green232\blue224;\red170\green160\blue140;\red210\green180\blue120;\red230\green175\blue90;";
 
-    /// <summary>The hover over the desktop feed: the sender of the line in <paramref name="paragraph"/> when that line leaves its name
+    /// <summary>Where each line of a RichTextBox's text ends: the index of every '\n' (paragraph ends and line breaks alike).</summary>
+    public static int[] LineBreaks(string? boxText)
+    {
+        var breaks = new List<int>();
+        var t = boxText ?? "";
+        for (var i = 0; i < t.Length; i++) if (t[i] == '\n') breaks.Add(i);
+        return breaks.ToArray();
+    }
+
+    /// <summary>The line a character of the box's text is on: the number of line ends before it (a line's own '\n' counts as
+    /// part of that line). Indexes <see cref="BuildFeed"/>'s lineRows.</summary>
+    public static int LineAt(int[] lineBreaks, int charIndex)
+    {
+        var at = Array.BinarySearch(lineBreaks, charIndex);
+        return at >= 0 ? at : ~at;
+    }
+
+    /// <summary>How many line ends the RTF in <paramref name="rtf"/> from <paramref name="from"/> makes in the box: one per
+    /// \par and one per \line control word. Escaped backslashes and braces (\\, \{, \}) are text, not control words.</summary>
+    private static int LineEnds(StringBuilder rtf, int from)
+    {
+        var n = 0;
+        for (var i = from; i < rtf.Length; i++)
+        {
+            if (rtf[i] != '\\' || i + 1 >= rtf.Length) continue;
+            var c = rtf[i + 1];
+            if (!char.IsAsciiLetter(c)) { i++; continue; }   // \\ \{ \} \'xx: text, not a word
+            var j = i + 1;
+            while (j < rtf.Length && char.IsAsciiLetter(rtf[j])) j++;
+            var len = j - i - 1;
+            if ((len == 3 && rtf[i + 1] == 'p' && rtf[i + 2] == 'a' && rtf[i + 3] == 'r')
+                || (len == 4 && rtf[i + 1] == 'l' && rtf[i + 2] == 'i' && rtf[i + 3] == 'n' && rtf[i + 4] == 'e')) n++;
+            i = j - 1;
+        }
+        return n;
+    }
+
+    /// <summary>The hover over the desktop feed: the sender of the row that ends line <paramref name="line"/> when it leaves its name
     /// off (an action line, <see cref="ActionLines.HidesName"/>), else null. The owner wants no name on the line; who wrote it
     /// is one point of the mouse away.</summary>
-    public static string? SenderTip(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, IReadOnlyList<int> paragraphRows,
-        int paragraph, bool textMarks)
+    public static string? SenderTip(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, IReadOnlyList<int> lineRows,
+        int line, bool textMarks)
     {
-        if ((uint)paragraph >= (uint)paragraphRows.Count) return null;
-        var r = paragraphRows[paragraph];
+        if ((uint)line >= (uint)lineRows.Count) return null;
+        var r = lineRows[line];
         if ((uint)r >= (uint)rows.Count) return null;
         var row = rows[r];
         if (row.Kind != RowKind.Message || (uint)row.Index >= (uint)messages.Count) return null;
@@ -139,12 +176,13 @@ public static class DesktopRtf
     /// Renders <paramref name="rows"/> (built by <see cref="RowBuilder"/>) as RTF with per-channel colours, segment colours,
     /// italics, spam folding/hiding, day dividers, continuation indentation, and timestamp preferences.
     /// </summary>
-    /// <param name="paragraphRows">When given, filled with the row index of each paragraph the feed holds, in order (the hover
-    /// uses it to find the line under the mouse, see <see cref="SenderTip"/>).</param>
+    /// <param name="lineRows">When given, filled with the row index of each line end the box will show, in order: a paragraph
+    /// ends one line, and each line break inside a message ends one more (a RichTextBox shows both as '\n'). The hover uses
+    /// it with <see cref="LineAt"/> to find the row under the mouse, see <see cref="SenderTip"/>.</param>
     public static string BuildFeed(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, int fromRow, DesktopFeedStyle? style = null,
-        List<int>? paragraphRows = null)
+        List<int>? lineRows = null)
     {
-        paragraphRows?.Clear();
+        lineRows?.Clear();
         style ??= new DesktopFeedStyle();
         var start = Math.Max(0, fromRow);
         var count = Math.Max(0, rows.Count - start);
@@ -173,18 +211,17 @@ public static class DesktopRtf
         for (var r = start; r < rows.Count; r++)
         {
             var row = rows[r];
+            var rowStart = body.Length;
             switch (row.Kind)
             {
                 case RowKind.DayDivider:
                     body.Append(@"\li0\cf5 --- ")
                         .Append(Escape(row.Day.ToString("dddd, d MMMM yyyy", CultureInfo.CurrentCulture)))
                         .Append(@" ---\par ");
-                    paragraphRows?.Add(r);
                     break;
 
                 case RowKind.UnreadMarker:
                     body.Append(@"\li0\cf6 --- New messages ---\par ");
-                    paragraphRows?.Add(r);
                     break;
 
                 case RowKind.FoldSummary:
@@ -193,7 +230,6 @@ public static class DesktopRtf
                         .Append(' ')
                         .Append(Escape(SpamClassifier.Describe(row.Category, row.Count)))
                         .Append(@"]\par ");
-                    paragraphRows?.Add(r);
                     break;
 
                 case RowKind.Message:
@@ -268,10 +304,10 @@ public static class DesktopRtf
                         if ((on & MarkStyle.Strike) != 0) body.Append(@"\strike0");
                     }
                     body.Append(@"\par ");
-                    paragraphRows?.Add(r);
                     break;
                 }
             }
+            if (lineRows != null) for (var k = LineEnds(body, rowStart); k > 0; k--) lineRows.Add(r);
         }
 
         var result = new StringBuilder(FeedHeaderPrefix.Length + dynamicColors.Count * 22 + body.Length + 32);

@@ -185,7 +185,7 @@ public class EmoteLineTests
             TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*"));
         var pars = new List<int>();
         DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle(), pars);
-        Assert.Equal(rows.Count, pars.Count); // one paragraph per row here
+        Assert.Equal(rows.Count, pars.Count); // one line end per row here: no message has a line break
         int ParOf(int msg) => pars.FindIndex(r => rows[r].Kind == RowKind.Message && rows[r].Index == msg);
         Assert.Equal("Ann Fenwick", DesktopRtf.SenderTip(msgs, rows, pars, ParOf(1), textMarks: true));
         Assert.Null(DesktopRtf.SenderTip(msgs, rows, pars, ParOf(0), textMarks: true));   // the name is on the line
@@ -201,13 +201,88 @@ public class EmoteLineTests
         var menu = TestSource.Read("UI", "LinkInteraction.cs");
         Assert.Contains("var nameless = m.SenderName.Length > 0 && ActionLines.HidesName(m, ui.Style.TextMarks);", menu);
         Assert.Contains("PlayerItems(LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld), m);", menu);
+        // the nameless line's menu does not repeat "Search this sender" / "Send X a tell" under the player's menu (Refuter 2, N8)
+        Assert.Contains("if (m.SenderName.Length > 0 && !nameless)", menu);
         Assert.Contains("            case LinkKind.Player:\n                PlayerItems(link, m);", menu.Replace("\r\n", "\n"));
         foreach (var item in new[] { "\"Send a tell\"", "\"Invite to party\"", "\"Add to Friend List\"", "\"Add to Blacklist\"", "\"Hide this player in this tab\"", "\"Search their messages\"" })
             Assert.Contains(item, TestSource.Body(menu, "private void PlayerItems(LinkInfo link, ChatMessage m)"));
         var host = TestSource.Read("Game", "DesktopWindowHost.cs");
-        Assert.Contains("feed.Rtf = DesktopRtf.BuildFeed(lines, displayRows, firstRow, style, feedParagraphs);", host);
+        Assert.Contains("feed.Rtf = DesktopRtf.BuildFeed(lines, displayRows, firstRow, style, feedLineRows);", host);
+        Assert.Contains("feedBreaks = DesktopRtf.LineBreaks(feed.Text);", host);
+        Assert.Contains("var line = DesktopRtf.LineAt(feedBreaks, feed.GetCharIndexFromPosition(at));", host);
         Assert.Contains("feed.MouseMove += (_, e) => Guard(() => FeedHover(e.Location));", host);
-        Assert.Contains("tips.SetToolTip(feed, DesktopRtf.SenderTip(lines, displayRows, feedParagraphs, par, feedMarks));", host);
+        Assert.Contains("tips.SetToolTip(feed, DesktopRtf.SenderTip(lines, displayRows, feedLineRows, line, feedMarks));", host);
         Assert.Contains("if (m.SenderName.Length > 0 && !ActionLines.HidesName(m, style.TextMarks))", TestSource.Read("Core", "DesktopWindow.cs"));
+    }
+
+    // ---- Refuter 2, N1: a message with a line break must not shift the hover ----
+
+    /// <summary>What a RichTextBox's Text shows for this feed, as far as line ends go: one '\n' per \par and per \line
+    /// control word, escaped characters as themselves, other control words dropped. Written apart from the feed's own
+    /// counter, so the two are checked against each other.</summary>
+    private static string BoxText(string rtf)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (var i = 0; i < rtf.Length; i++)
+        {
+            var c = rtf[i];
+            if (c is '{' or '}') continue;
+            if (c != '\\') { sb.Append(c); continue; }
+            var n = rtf[i + 1];
+            if (n is '\\' or '{' or '}') { sb.Append(n); i++; continue; }
+            if (n == '\'') { sb.Append('?'); i += 3; continue; }
+            var j = i + 1;
+            while (j < rtf.Length && char.IsAsciiLetter(rtf[j])) j++;
+            var word = rtf.Substring(i + 1, j - i - 1);
+            while (j < rtf.Length && (char.IsAsciiDigit(rtf[j]) || rtf[j] == '-')) j++;
+            if (j < rtf.Length && rtf[j] == ' ') j++;
+            if (word is "par" or "line") sb.Append('\n');
+            else if (word == "u") { sb.Append('?'); if (j < rtf.Length && rtf[j] == '?') j++; }
+            i = j - 1;
+        }
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void Desktop_hover_names_the_right_player_after_a_multi_line_message()
+    {
+        var (msgs, rows) = Feed(
+            TestUtil.Msg(ChatChannel.Say, "Bo Ray", "hello"),
+            TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*"),
+            TestUtil.Msg(ChatChannel.Echo, "", "two\nlines \\par {here}"),
+            TestUtil.Msg(ChatChannel.Say, "Cy Moor", "next day"),
+            TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*waves*"));
+        var lineRows = new List<int>();
+        var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle(), lineRows);
+        var text = BoxText(rtf);
+        var breaks = DesktopRtf.LineBreaks(text);
+        Assert.Equal(breaks.Length, lineRows.Count);   // one row per line end the box shows
+        string? TipAt(string words)
+        {
+            var at = text.IndexOf(words, StringComparison.Ordinal);
+            Assert.True(at >= 0, words);
+            return DesktopRtf.SenderTip(msgs, rows, lineRows, DesktopRtf.LineAt(breaks, at), textMarks: true);
+        }
+        Assert.Null(TipAt("hello"));
+        Assert.Equal("Ann Fenwick", TipAt("She would walk away"));
+        Assert.Null(TipAt("two"));
+        Assert.Null(TipAt("lines"));
+        Assert.Null(TipAt("next day"));                // Cy's name is on the line
+        Assert.Equal("Ann Fenwick", TipAt("waves"));
+    }
+
+    [Fact]
+    public void A_lines_own_line_end_belongs_to_it()
+    {
+        var breaks = DesktopRtf.LineBreaks("ab\ncd\n\nef");
+        Assert.Equal(new[] { 2, 5, 6 }, breaks);
+        Assert.Equal(0, DesktopRtf.LineAt(breaks, 0));
+        Assert.Equal(0, DesktopRtf.LineAt(breaks, 2));
+        Assert.Equal(1, DesktopRtf.LineAt(breaks, 3));
+        Assert.Equal(1, DesktopRtf.LineAt(breaks, 5));
+        Assert.Equal(2, DesktopRtf.LineAt(breaks, 6));
+        Assert.Equal(3, DesktopRtf.LineAt(breaks, 7));
+        Assert.Empty(DesktopRtf.LineBreaks(null));
+        Assert.Equal(0, DesktopRtf.LineAt(Array.Empty<int>(), 5));
     }
 }

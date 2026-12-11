@@ -370,8 +370,8 @@ public static class ActionLines
         return IsActionText(m.PlainText);
     }
 
-    /// <summary>The speech channels where a line in single stars is the emote itself: say, party, alliance, FC, linkshells, the
-    /// novice network, tells. Not shout or yell (a crowd needs the name), not GM lines, not the game's own emotes (they read
+    /// <summary>The speech channels where a line in single stars is the emote itself: say, party, alliance, FC, linkshells, PvP
+    /// team, the novice network, tells. Not shout or yell (a crowd needs the name), not GM lines, not the game's own emotes (they read
     /// "Name text"). Hydra 3's decision from the owner's words (2026-12-11), which were about asterisk emotes only.</summary>
     public static bool IsActionChannel(ChatChannel c) =>
         Channels.IsPlayerChat(c) && (ushort)c is not (>= 80 and <= 94)
