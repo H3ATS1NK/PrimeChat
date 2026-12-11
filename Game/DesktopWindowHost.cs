@@ -339,6 +339,10 @@ internal sealed class DesktopForm : Form
     private readonly Font uiFont = new("Segoe UI", 10f);
     private readonly List<ChatMessage> lines = new();
     private readonly List<DisplayRow> displayRows = new();
+    private readonly List<int> feedParagraphs = new();   // row of each paragraph of the feed (DesktopRtf.BuildFeed)
+    private int[] feedBreaks = Array.Empty<int>();         // char index of each paragraph end in feed.Text, for the hover
+    private bool feedMarks = true;
+    private int tipParagraph = -1;
     private readonly HashSet<long> noExpandedFolds = new();
     private readonly InputHistory history = new(100);
     private bool recallingHistory;
@@ -402,6 +406,8 @@ internal sealed class DesktopForm : Form
         TopMost = host.OnTop;
         onTop.Checked = host.OnTop;
 
+        // an action line shows no name (the owner); pointing at it names the player
+        feed.MouseMove += (_, e) => Guard(() => FeedHover(e.Location));
         feed.BackColor = Bg;
         feed.ForeColor = Ink;
         foreach (var c in new Control[] { tabBox, closeTab, channelBox, target, input }) { c.BackColor = Panel; c.ForeColor = Ink; }
@@ -790,7 +796,10 @@ internal sealed class DesktopForm : Form
             var firstRow = Math.Max(0, displayRows.Count - MaxLines);
             var showTags = shown?.ShowChannelTag ?? true;
             var style = snap != null ? snap.ToFeedStyle(FontPt, showTags) : new DesktopFeedStyle { FontPt = FontPt, ShowTags = showTags };
-            feed.Rtf = DesktopRtf.BuildFeed(lines, displayRows, firstRow, style);
+            feed.Rtf = DesktopRtf.BuildFeed(lines, displayRows, firstRow, style, feedParagraphs);
+            feedMarks = style.TextMarks;
+            feedBreaks = ParagraphBreaks(feed.Text);
+            tipParagraph = -1;
             if (atBottom)
             {
                 feed.SelectionStart = feed.TextLength;
@@ -803,6 +812,23 @@ internal sealed class DesktopForm : Form
             SendMessage(feed.Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
             feed.Invalidate();
         }
+    }
+
+    private static int[] ParagraphBreaks(string text)
+    {
+        var breaks = new List<int>();
+        for (var i = 0; i < text.Length; i++) if (text[i] == '\n') breaks.Add(i);
+        return breaks.ToArray();
+    }
+
+    private void FeedHover(Point at)
+    {
+        var idx = feed.GetCharIndexFromPosition(at);
+        var par = Array.BinarySearch(feedBreaks, idx);
+        if (par < 0) par = ~par; // paragraphs before the char = breaks before it
+        if (par == tipParagraph) return;
+        tipParagraph = par;
+        tips.SetToolTip(feed, DesktopRtf.SenderTip(lines, displayRows, feedParagraphs, par, feedMarks));
     }
 
     private bool AtBottom()

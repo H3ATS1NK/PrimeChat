@@ -130,8 +130,8 @@ internal sealed class LineLayout
                 var t = Channels.ShortTag(m.Channel);
                 if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
             }
-            // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; the menu names them)
-            action = style.TextMarks && m.IsActionLine;
+            // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; its menu holds the player's)
+            action = ActionLines.HidesName(m, style.TextMarks);
             if (m.SenderName.Length > 0 && !action)
             {
                 var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld); // the name menu addresses them on their home world

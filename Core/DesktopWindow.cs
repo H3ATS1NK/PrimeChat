@@ -119,12 +119,32 @@ public static class DesktopRtf
     // extended colour table for BuildFeed: 1 time, 2 sender, 3 fallback text, 4 tag/muted, 5 day divider, 6 unread marker; 7+ dynamic per-channel / segment colours
     private const string FeedHeaderPrefix = @"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}{\colortbl;\red150\green142\blue128;\red230\green196\blue120;\red236\green232\blue224;\red170\green160\blue140;\red210\green180\blue120;\red230\green175\blue90;";
 
+    /// <summary>The hover over the desktop feed: the sender of the line in <paramref name="paragraph"/> when that line leaves its name
+    /// off (an action line, <see cref="ActionLines.HidesName"/>), else null. The owner wants no name on the line; who wrote it
+    /// is one point of the mouse away.</summary>
+    public static string? SenderTip(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, IReadOnlyList<int> paragraphRows,
+        int paragraph, bool textMarks)
+    {
+        if ((uint)paragraph >= (uint)paragraphRows.Count) return null;
+        var r = paragraphRows[paragraph];
+        if ((uint)r >= (uint)rows.Count) return null;
+        var row = rows[r];
+        if (row.Kind != RowKind.Message || (uint)row.Index >= (uint)messages.Count) return null;
+        var m = messages[row.Index];
+        if (m == null || !ActionLines.HidesName(m, textMarks)) return null;
+        return (m.Channel == ChatChannel.TellOutgoing ? ">> " : "") + m.SenderDisplay;
+    }
+
     /// <summary>
     /// Renders <paramref name="rows"/> (built by <see cref="RowBuilder"/>) as RTF with per-channel colours, segment colours,
     /// italics, spam folding/hiding, day dividers, continuation indentation, and timestamp preferences.
     /// </summary>
-    public static string BuildFeed(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, int fromRow, DesktopFeedStyle? style = null)
+    /// <param name="paragraphRows">When given, filled with the row index of each paragraph the feed holds, in order (the hover
+    /// uses it to find the line under the mouse, see <see cref="SenderTip"/>).</param>
+    public static string BuildFeed(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, int fromRow, DesktopFeedStyle? style = null,
+        List<int>? paragraphRows = null)
     {
+        paragraphRows?.Clear();
         style ??= new DesktopFeedStyle();
         var start = Math.Max(0, fromRow);
         var count = Math.Max(0, rows.Count - start);
@@ -159,10 +179,12 @@ public static class DesktopRtf
                     body.Append(@"\li0\cf5 --- ")
                         .Append(Escape(row.Day.ToString("dddd, d MMMM yyyy", CultureInfo.CurrentCulture)))
                         .Append(@" ---\par ");
+                    paragraphRows?.Add(r);
                     break;
 
                 case RowKind.UnreadMarker:
                     body.Append(@"\li0\cf6 --- New messages ---\par ");
+                    paragraphRows?.Add(r);
                     break;
 
                 case RowKind.FoldSummary:
@@ -171,6 +193,7 @@ public static class DesktopRtf
                         .Append(' ')
                         .Append(Escape(SpamClassifier.Describe(row.Category, row.Count)))
                         .Append(@"]\par ");
+                    paragraphRows?.Add(r);
                     break;
 
                 case RowKind.Message:
@@ -185,7 +208,7 @@ public static class DesktopRtf
                             body.Append(@"\cf1 ").Append(Escape(m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture))).Append(' ');
                         if (style.ShowTags)
                             body.Append(@"\cf4 [").Append(Escape(Channels.ShortTag(m.Channel))).Append("] ");
-                        if (m.SenderName.Length > 0 && !(style.TextMarks && m.IsActionLine))
+                        if (m.SenderName.Length > 0 && !ActionLines.HidesName(m, style.TextMarks))
                         {
                             var who = Escape(m.SenderDisplay);
                             if (m.Channel == ChatChannel.TellOutgoing)
@@ -245,6 +268,7 @@ public static class DesktopRtf
                         if ((on & MarkStyle.Strike) != 0) body.Append(@"\strike0");
                     }
                     body.Append(@"\par ");
+                    paragraphRows?.Add(r);
                     break;
                 }
             }

@@ -357,25 +357,36 @@ public static class TextMarks
 /// 2026-12-11 (the owner: "* would indicate an emote without character name first"; at 13:37, after seeing the name after
 /// it: "It puts character name behind asterix emotes all the time"). An action line is a player's say, party, alliance,
 /// FC, linkshell, novice or tell line that is wholly one star span ("*She would walk away*", also "*She would walk away *"):
-/// Prime Chat draws it in bold with no name, before it or after it, and never folds it under an earlier line. The line's
-/// right-click menu still names the player. A line that only starts with a star ("*waves* see you") holds speech too and
+/// Prime Chat draws it in bold with no name, before it or after it, and never folds it under an earlier line. In the chat
+/// window the line's right-click menu carries the player's menu; in the desktop window pointing at it names the player. A line that only starts with a star ("*waves* see you") holds speech too and
 /// keeps its name. A custom emote (/em, also /me in say) is not an action line: it reads "Name text".
 /// </summary>
 public static class ActionLines
 {
     public static bool IsAction(ChatMessage? m)
     {
-        if (m == null || m.SenderName.Length == 0) return false;
-        if (m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote || !Channels.IsPlayerChat(m.Channel)) return false;
+        if (m == null || m.SenderName.Length == 0 || !IsActionChannel(m.Channel)) return false;
         foreach (var s in m.Segments) if (s.Link != null) return false;
         return IsActionText(m.PlainText);
     }
 
-    /// <summary>True when the trimmed text is wholly one star span: every visible letter bold, the first and last star hidden.</summary>
+    /// <summary>The speech channels where a line in single stars is the emote itself: say, party, alliance, FC, linkshells, the
+    /// novice network, tells. Not shout or yell (a crowd needs the name), not GM lines, not the game's own emotes (they read
+    /// "Name text"). Hydra 3's decision from the owner's words (2026-12-11), which were about asterisk emotes only.</summary>
+    public static bool IsActionChannel(ChatChannel c) =>
+        Channels.IsPlayerChat(c) && (ushort)c is not (>= 80 and <= 94)
+        && c is not (ChatChannel.CustomEmote or ChatChannel.StandardEmote or ChatChannel.Shout or ChatChannel.Yell);
+
+    /// <summary>True when a window leaves the name off this line: an action line, with text marks on (off, every line shows
+    /// as typed, name first). Both windows ask this one rule.</summary>
+    public static bool HidesName(ChatMessage m, bool textMarks) => textMarks && m.IsActionLine;
+
+    /// <summary>True when the trimmed text is wholly one span in single stars: every visible letter bold, the first and last
+    /// star hidden. "**bold**" and "***bold***" lines are bold text, not emotes: they keep the name.</summary>
     public static bool IsActionText(string? text)
     {
         var t = (text ?? "").Trim();
-        if (t.Length < 3 || t[0] != '*' || t[^1] != '*') return false;
+        if (t.Length < 3 || t[0] != '*' || t[1] == '*' || t[^1] != '*' || t[^2] == '*') return false;
         var spans = TextMarks.Parse(t);
         if (spans.Count == 0) return false;
         foreach (var (_, _, style) in spans) if ((style & MarkStyle.Bold) == 0) return false;
