@@ -24,6 +24,12 @@ public class TextMarksTests
     // plain and the basic marks
     [InlineData("hello there", "hello there")]
     [InlineData("*She would walk away*", "<B>She would walk away</B>")]
+    [InlineData("*She would walk away *", "<B>She would walk away </B>")] // a line that is one star span may end in " *"
+    [InlineData("**She would walk away **", "<B>She would walk away </B>")]
+    [InlineData("2 * 3 *", "2 * 3 *")]                                // no star at the start: nothing opens
+    [InlineData("*a* b *", "<B>a</B> b *")]                            // the start star is already closed
+    [InlineData("see *you *", "see *you *")]                          // the line does not start with a star
+    [InlineData("*a *b c*", "*a <B>b c</B>")]                         // only a star that ends the line closes after a space
     [InlineData("**bold**", "<B>bold</B>")]
     [InlineData("***bold***", "<B>bold</B>")]
     [InlineData("_lean_", "<I>lean</I>")]

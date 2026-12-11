@@ -130,7 +130,7 @@ internal sealed class LineLayout
                 var t = Channels.ShortTag(m.Channel);
                 if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
             }
-            // an action line ("*She would walk away*") reads as an emote: no name in front, the speaker small at the end
+            // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; the menu names them)
             action = style.TextMarks && m.IsActionLine;
             if (m.SenderName.Length > 0 && !action)
             {
@@ -194,13 +194,6 @@ internal sealed class LineLayout
             }
         }
         mark = MarkStyle.None;
-        if (action)
-        {
-            // the speaker, small and muted after the text: who said it is never lost (right-click: the name menu)
-            var who = m.Channel == ChatChannel.TellOutgoing ? ">> " + m.SenderDisplay : m.SenderDisplay;
-            AddPiece("  ", FontRole.Small, RunColour.Muted, 0, null, false, true);
-            AddPiece(who, FontRole.Small, RunColour.Muted, 0, LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld), false, true);
-        }
 
         lineStarts.Add(runs.Count);
         var layout = new MessageLayout

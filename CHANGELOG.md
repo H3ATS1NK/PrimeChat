@@ -17,8 +17,8 @@
   Switch it off in Settings > Appearance.
 - **Emotes read as prose.** In say, `/me waves` is sent as the game's `/em waves`. In a tell, party, FC or linkshell it
   is sent there as `*waves*`, so it stays in that conversation. `/me` alone and `/me motion` are still the game's own
-  Me emote. A player's chat line that is wholly `*...*` shows as an action: the words in bold, the speaker small at the
-  end of the line. Emote and action lines always show who did them.
+  Me emote. A player's chat line that is wholly `*...*`, such as `*She would walk away*`, shows in bold without the
+  player's name; its right-click menu names them. Emote lines always show who did them.
 - **Your colours.** Pick one colour for your own say and tell lines (Settings > Colours) and, apart from it, a colour
   for a tell partner's tells (right-click their tell tab). Seen on this PC only.
 - **Tidier lines.** Times take one column, so channel tags line up from line to line.

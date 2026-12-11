@@ -284,7 +284,7 @@ public static class RowBuilder
     internal static bool SameGroup(ChatMessage a, ChatMessage b, TimeSpan window)
     {
         if (a.Channel != b.Channel) return false;
-        // an emote reads "Name text" and an action line carries its speaker at the end: neither folds into a group
+        // an emote reads "Name text" and an action line is the emote itself: neither folds into a group
         if (IsEmoteLike(a) || IsEmoteLike(b)) return false;
         if (b.SenderName.Length == 0 || !string.Equals(a.SenderName, b.SenderName, StringComparison.OrdinalIgnoreCase)) return false;
         if (a.SenderWorldId != b.SenderWorldId) return false;

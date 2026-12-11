@@ -69,7 +69,11 @@ public class EmoteLineTests
     [InlineData("*a* *b*", false)]
     [InlineData("*unclosed", false)]
     [InlineData("**", false)]
+    [InlineData("*She would walk away *", true)]  // the owner's example: a space before the closing star
+    [InlineData("**She would walk away **", true)]
     [InlineData("* spaced *", false)]
+    [InlineData("2 * 3 *", false)]
+    [InlineData("*waves* and *grins *", false)]
     [InlineData("plain", false)]
     public void ActionText(string text, bool expected) => Assert.Equal(expected, ActionLines.IsActionText(text));
 
@@ -78,7 +82,8 @@ public class EmoteLineTests
     {
         var say = TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*");
         Assert.True(say.IsActionLine);
-        Assert.Equal("Ann Fenwick", say.SenderName); // the speaker stays on the message (drawn at the line's end)
+        Assert.Equal("Ann Fenwick", say.SenderName); // the speaker stays on the message: the line's menu, search and copy name them
+        Assert.True(TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away *").IsActionLine);
         Assert.True(TestUtil.Msg(ChatChannel.TellIncoming, "Ann Fenwick", "*hugs*").IsActionLine);
         Assert.True(TestUtil.Msg(ChatChannel.Party, "Ann Fenwick", "*hugs*").IsActionLine);
         Assert.False(TestUtil.Msg(ChatChannel.CustomEmote, "Ann Fenwick", "*hugs*").IsActionLine); // /em already reads "Name text"
@@ -108,7 +113,7 @@ public class EmoteLineTests
     }
 
     [Fact]
-    public void DesktopFeedDrawsActionLinesWithTheSpeakerAtTheEnd()
+    public void DesktopFeedDrawsActionLinesInBoldWithoutTheName()
     {
         var m = TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*");
         m.Id = 1;
@@ -116,9 +121,18 @@ public class EmoteLineTests
         var rows = new List<DisplayRow>();
         RowBuilder.Build(msgs, new DisplayOptions(), 0, new HashSet<long>(), rows);
         var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle());
-        var text = rtf.IndexOf("She would walk away", StringComparison.Ordinal);
-        var name = rtf.LastIndexOf("Ann Fenwick", StringComparison.Ordinal);
-        Assert.True(text >= 0 && name > text, rtf);
-        Assert.DoesNotContain("Ann Fenwick: ", rtf);
+        // the owner, 2026-12-11: "* would indicate an emote without character name first"; no name before it or after it
+        Assert.Contains(@"\b She would walk away", rtf);
+        Assert.DoesNotContain("Ann Fenwick", rtf);
+    }
+
+    [Fact]
+    public void ChatWindowDrawsActionLinesWithoutTheName()
+    {
+        // UI/LineLayout.cs is not compiled into the tests: its source must hold no name piece for an action line
+        var src = TestSource.Read("UI", "LineLayout.cs");
+        Assert.Contains("if (m.SenderName.Length > 0 && !action)", src);
+        Assert.DoesNotContain("if (action)", src);
+        Assert.DoesNotContain("? \">> \" + m.SenderDisplay : m.SenderDisplay", src);
     }
 }

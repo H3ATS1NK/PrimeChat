@@ -243,13 +243,6 @@ public static class DesktopRtf
                         if ((on & MarkStyle.Italic) != 0) body.Append(@"\i0");
                         if ((on & MarkStyle.Underline) != 0) body.Append(@"\ul0");
                         if ((on & MarkStyle.Strike) != 0) body.Append(@"\strike0");
-                        if (style.TextMarks && m.IsActionLine)
-                        {
-                            // an action line ("*waves*"): the speaker small at the end
-                            var small = Math.Max(8, halfPt * 86 / 100).ToString(CultureInfo.InvariantCulture);
-                            body.Append(@"\cf1\fs").Append(small).Append("  ").Append(m.Channel == ChatChannel.TellOutgoing ? ">> " : "")
-                                .Append(Escape(m.SenderDisplay)).Append(@"\fs").Append(halfPt.ToString(CultureInfo.InvariantCulture)).Append(' ');
-                        }
                     }
                     body.Append(@"\par ");
                     break;

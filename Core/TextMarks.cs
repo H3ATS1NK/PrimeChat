@@ -172,6 +172,9 @@ public static class TextMarks
                     var next = i + run < n ? text[i + run] : ' ';
                     var canOpen = i + run < n && !char.IsWhiteSpace(next);
                     var canClose = i > 0 && !char.IsWhiteSpace(prev);
+                    // a line written as one star span may have a space before its closing star ("*She would walk away *", the
+                    // owner's own example): a star run that ends the text closes when the text starts with a star
+                    if (c == '*' && !canClose && i > 0 && OnlySpaceFrom(text, i + run) && StartsWithStar(text)) canClose = true;
                     if (c == '_')
                     {
                         // never inside a word (snake_case_name); opens only before a letter, a digit or another mark and
@@ -240,6 +243,18 @@ public static class TextMarks
         }
         if (startIdx >= 0) spans.Add((startIdx, n - startIdx, cur));
         return spans;
+    }
+
+    private static bool OnlySpaceFrom(string text, int from)
+    {
+        for (var p = from; p < text.Length; p++) if (!char.IsWhiteSpace(text[p])) return false;
+        return true;
+    }
+
+    private static bool StartsWithStar(string text)
+    {
+        foreach (var ch in text) if (!char.IsWhiteSpace(ch)) return ch == '*';
+        return false;
     }
 
     /// <summary>The game's own italics (EmphasisItalic in the message), drawn the same way as _italic_.</summary>
@@ -339,10 +354,12 @@ public static class TextMarks
 }
 
 /// <summary>
-/// 2026-12-11 (the owner: "* would indicate an emote without character name first"). An action line is a player's say,
-/// party, alliance, FC, linkshell, novice or tell line that is wholly one star span ("*She would walk away*"): Prime
-/// Chat draws it as an emote, the text bold and the speaker small at the end of the line, never folded under an earlier
-/// line. A custom emote (/em) is not an action line: it already reads "Name text".
+/// 2026-12-11 (the owner: "* would indicate an emote without character name first"; at 13:37, after seeing the name after
+/// it: "It puts character name behind asterix emotes all the time"). An action line is a player's say, party, alliance,
+/// FC, linkshell, novice or tell line that is wholly one star span ("*She would walk away*", also "*She would walk away *"):
+/// Prime Chat draws it in bold with no name, before it or after it, and never folds it under an earlier line. The line's
+/// right-click menu still names the player. A line that only starts with a star ("*waves* see you") holds speech too and
+/// keeps its name. A custom emote (/em, also /me in say) is not an action line: it reads "Name text".
 /// </summary>
 public static class ActionLines
 {

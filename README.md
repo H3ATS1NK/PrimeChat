@@ -25,7 +25,8 @@ instructions with troubleshooting, see the
   - Discord's text marks show as styling: `*bold*`, `_italic_`, `__underline__`, `~~strikethrough~~`, and "speech in
     quotation marks" in italics. Links are never touched, and the line you send is what you typed. Switch it off in
     Settings > Appearance.
-  - A line that is wholly `*...*` shows as an action: the words in bold, the speaker small at the end of the line.
+  - A line that is wholly `*...*`, such as `*She would walk away*`, shows in bold without the player's name; its
+    right-click menu names them.
   - Pick a colour for your own say and tell lines (Settings > Colours) and one for each tell partner (right-click their
     tell tab).
   - Lines in a row from the same sender are grouped, with date lines between days.
