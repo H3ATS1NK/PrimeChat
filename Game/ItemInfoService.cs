@@ -22,6 +22,7 @@ internal sealed class ItemInfoService
 
     private readonly Dictionary<(uint Id, bool Hq), ItemTooltip?> tips = new();
     private readonly Dictionary<uint, StatusTooltip?> statuses = new();
+    private readonly Dictionary<uint, AchievementTooltip?> achievements = new();
     private readonly Dictionary<(LinkKind Kind, uint Id), string?> names = new();
     private readonly Dictionary<(uint Id, bool Hq), Dalamud.Interface.Textures.ISharedImmediateTexture> icons = new(); // draw thread only
     private volatile HashSet<uint>? recipeIngredients;
@@ -67,6 +68,22 @@ internal sealed class ItemInfoService
         return tip;
     }
 
+    public AchievementTooltip? GetAchievementTooltip(uint achievementId)
+    {
+        if (achievementId == 0) return null;
+        if (achievements.TryGetValue(achievementId, out var cached)) return cached;
+        AchievementTooltip? tip = null;
+        try
+        {
+            if (Svc.Data.GetExcelSheet<Achievement>().TryGetRow(achievementId, out var ach))
+                tip = new AchievementTooltip(achievementId, Clean(ach.Name.ExtractText()), ach.Icon, Clean(ach.Description.ExtractText()), ach.Points);
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "achievement tooltip lookup"); }
+        if (achievements.Count >= MaxCache) achievements.Clear();
+        achievements[achievementId] = tip;
+        return tip;
+    }
+
     public ItemTooltip? GetItemTooltip(uint itemId, bool hq)
     {
         var key = (itemId, hq);
@@ -97,6 +114,9 @@ internal sealed class ItemInfoService
                     break;
                 case LinkKind.Status:
                     if (Svc.Data.GetExcelSheet<Status>().TryGetRow(rowId, out var st)) name = Clean(st.Name.ExtractText());
+                    break;
+                case LinkKind.Achievement:
+                    name = GetAchievementTooltip(rowId)?.Name;
                     break;
             }
         }

@@ -29,6 +29,9 @@ public sealed record ItemTooltip(
 /// <summary>Status effect facts for hover tooltips (Lumina Status sheet).</summary>
 public sealed record StatusTooltip(uint StatusId, string Name, uint IconId, string Description);
 
+/// <summary>Achievement facts for hover tooltips (Lumina Achievement sheet).</summary>
+public sealed record AchievementTooltip(uint AchievementId, string Name, uint IconId, string Description, int Points);
+
 /// <summary>One frame of controller input as seen by PrimeChat. Pressed = went down this frame.</summary>
 public readonly record struct PadFrame(bool PadMode, GamepadButtons Pressed, GamepadButtons Held, Vector2 LeftStick, Vector2 RightStick);
 
@@ -117,6 +120,8 @@ public interface IChatHost
     bool HoverItemInGame(LinkInfo item, HudRect linkRect, bool fromPad) => false;
     /// <summary>Status effect details for LinkKind.Status tooltips; null if unknown.</summary>
     StatusTooltip? GetStatusTooltip(uint statusId) => null;
+    /// <summary>Achievement details for LinkKind.Achievement tooltips; null if unknown.</summary>
+    AchievementTooltip? GetAchievementTooltip(uint achievementId) => null;
     /// <summary>Quest or Status name for LinkKind.Quest/Status tooltips; null if unknown.</summary>
     string? GetRowName(LinkKind kind, uint rowId);
     /// <summary>2026-12-12 party tags: every job's short name, role and icon from the game's ClassJob sheet (empty until read).</summary>
@@ -136,9 +141,14 @@ public interface IChatHost
     bool SearchForItem(uint itemId) => false;
     bool SearchRecipesUsing(uint itemId) => false;
     bool OpenQuestJournal(uint questId) => false;
+    bool OpenAchievement(uint achievementId) => false;
     bool ExaminePlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
     bool OpenAdventurerPlate(string name, uint worldId, DateTimeOffset seenAt) => false;
     bool TargetPlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
+    bool ViewSearchInfo(string name, uint worldId, DateTimeOffset seenAt) => false;
+    bool MutePlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
+    bool CanKickFromParty(string name, uint worldId, DateTimeOffset seenAt) => false;
+    bool KickFromParty(string name, uint worldId, DateTimeOffset seenAt) => false;
     /// <summary>Hands another plugin's link (LinkKind.Plugin) to the plugin that made it, through Dalamud's link handlers, as the
     /// game's chat does on a click. Only on the player's click. NotTaken when no handler took it, Failed when it threw.</summary>
     PluginLinkResult RunPluginLink(LinkInfo link, string text) => PluginLinkResult.NotTaken;

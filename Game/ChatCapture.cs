@@ -254,6 +254,7 @@ internal sealed class ChatCapture : IDisposable
                 // rarity colour on everything after the link
                 var data = raw.Data;
                 if (IsTerminator(data)) builder.EndLink();
+                else if (AchievementLinks.TryParse(data, out var achId)) builder.BeginLink(LinkInfo.ForRow(LinkKind.Achievement, achId));
                 else builder.Chunk(data);
                 break;
             }

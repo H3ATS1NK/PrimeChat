@@ -122,6 +122,7 @@ public enum LinkKind : byte
     /// <summary>Another plugin's link (DalamudLinkPayload): PluginName and the command id in RowId. A click hands it to that
     /// plugin through Dalamud's link handlers. Kept for this session only: history saves its text, never the link.</summary>
     Plugin = 8,
+    Achievement = 9,
 }
 
 /// <summary>

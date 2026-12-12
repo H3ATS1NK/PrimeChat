@@ -97,6 +97,36 @@ internal sealed class LinkInteraction
                     ImGui.TextUnformatted(PartyFinderLinks.Title(link));
                     ImGui.TextColored(Theme.Muted, PartyFinderLinks.Tip(link) + " Right-click: more.");
                     break;
+                case LinkKind.Achievement:
+                {
+                    var ach = host.GetAchievementTooltip(link.RowId);
+                    if (ach != null)
+                    {
+                        if (ach.IconId != 0 && host.TryGetIcon(ach.IconId, false, out var tex, out _))
+                        {
+                            ImGui.Image(tex, new Vector2(36f * Theme.Scale, 36f * Theme.Scale));
+                            ImGui.SameLine();
+                        }
+                        ImGui.BeginGroup();
+                        ImGui.TextColored(PrimeColors.Gold, ach.Name.Length > 0 ? ach.Name : LinkText(link, m));
+                        if (ach.Points > 0) ImGui.TextColored(Theme.Muted, ach.Points.ToString(CultureInfo.InvariantCulture) + " pts");
+                        ImGui.EndGroup();
+                        if (ach.Description.Length > 0)
+                        {
+                            ImGui.Separator();
+                            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 24f);
+                            ImGui.TextUnformatted(ach.Description);
+                            ImGui.PopTextWrapPos();
+                        }
+                        ImGui.TextColored(Theme.Muted, "Click to open in Achievements");
+                    }
+                    else
+                    {
+                        ImGui.TextUnformatted(LinkText(link, m));
+                        ImGui.TextColored(Theme.Muted, "Achievement — click to open in Achievements");
+                    }
+                    break;
+                }
                 default:
                     ImGui.TextUnformatted(LinkText(link, m));
                     break;
@@ -125,6 +155,9 @@ internal sealed class LinkInteraction
                 break;
             case LinkKind.Quest:
                 if (!ui.Host.OpenQuestJournal(link.RowId)) ui.SetStatus("Could not open this quest in the Journal.", StatusKind.Warning);
+                break;
+            case LinkKind.Achievement:
+                if (!ui.Host.OpenAchievement(link.RowId)) ui.SetStatus("Could not open Achievements for this link.", StatusKind.Warning);
                 break;
             case LinkKind.Url:
                 ui.Url.Ask(link.Url);
@@ -264,6 +297,19 @@ internal sealed class LinkInteraction
                 if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
                 break;
             }
+            case LinkKind.Achievement:
+            {
+                var name = host.GetRowName(LinkKind.Achievement, link.RowId) ?? LinkText(link, m);
+                ImGui.TextColored(PrimeColors.Gold, Shorten(name, 60));
+                ImGui.Separator();
+                if (ImGui.MenuItem("Open in Achievements"))
+                {
+                    if (!host.OpenAchievement(link.RowId)) ui.SetStatus("Could not open Achievements for this link.", StatusKind.Warning);
+                    ImGui.CloseCurrentPopup();
+                }
+                if (ImGui.MenuItem("Copy achievement name")) { ImGui.SetClipboardText(name); ui.SetStatus("Copied.", StatusKind.Info); }
+                break;
+            }
             default:
             {
                 var text = link.Kind is LinkKind.Quest or LinkKind.Status
@@ -321,6 +367,12 @@ internal sealed class LinkInteraction
                 ui.SetStatus("Player is not nearby.", StatusKind.Warning);
         }
         PrimeTheme.Tooltip(nearby ? "Open this player's Adventurer Plate." : notNearby);
+        if (ImGui.MenuItem("View search info", "", false, nearby))
+        {
+            if (!ui.Host.ViewSearchInfo(link.PlayerName, link.WorldId, m.Time))
+                ui.SetStatus("Player is not nearby.", StatusKind.Warning);
+        }
+        PrimeTheme.Tooltip(nearby ? "View this player's Search Info." : notNearby);
         if (ImGui.MenuItem("Target", "", false, nearby))
         {
             if (!ui.Host.TargetPlayer(link.PlayerName, link.WorldId, m.Time))
@@ -339,6 +391,17 @@ internal sealed class LinkInteraction
             ui.SetStatus(why.Length == 0 ? "Asking the game to blacklist " + link.PlayerName + "..." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
         }
         PrimeTheme.Tooltip(nearbyBlacklist ? "Adds this player to the game's blacklist (/blacklist add)." : nearby ? noWorldBlacklist : notNearby);
+        if (ImGui.MenuItem("Mute player", "", false, nearby))
+        {
+            var muted = ui.Host.MutePlayer(link.PlayerName, link.WorldId, m.Time);
+            ui.SetStatus(muted ? "Muted " + link.PlayerName + "." : "Player is not nearby or account id unavailable.", muted ? StatusKind.Info : StatusKind.Warning);
+        }
+        PrimeTheme.Tooltip(nearby ? "Adds this player to the game's Mute List." : notNearby);
+        if (ui.Host.CanKickFromParty(link.PlayerName, link.WorldId, m.Time) && ImGui.MenuItem("Kick from party"))
+        {
+            ui.Host.KickFromParty(link.PlayerName, link.WorldId, m.Time);
+            ImGui.CloseCurrentPopup();
+        }
         if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(link.PlayerName); ui.SetStatus("Copied.", StatusKind.Info); }
         if (link.WorldName.Length > 0 && ImGui.MenuItem("Copy name@world")) { ImGui.SetClipboardText(target); ui.SetStatus("Copied.", StatusKind.Info); }
         ImGui.Separator();

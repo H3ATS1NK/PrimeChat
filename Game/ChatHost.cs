@@ -417,6 +417,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     internal GameItemTooltip ItemTip => itemTip;
 
     public StatusTooltip? GetStatusTooltip(uint statusId) => items.GetStatusTooltip(statusId);
+    public AchievementTooltip? GetAchievementTooltip(uint achievementId) => items.GetAchievementTooltip(achievementId);
     public string? GetRowName(LinkKind kind, uint rowId) => items.GetRowName(kind, rowId);
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
     public bool FontIconsReady => fontIcons.Ready;
@@ -429,12 +430,45 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public bool SearchForItem(uint itemId) => VanillaActions.SearchForItem(itemId);
     public bool SearchRecipesUsing(uint itemId) => VanillaActions.SearchRecipesUsing(itemId);
     public bool OpenQuestJournal(uint questId) => VanillaActions.OpenQuestJournal(questId);
+    public bool OpenAchievement(uint achievementId) => VanillaActions.OpenAchievement(achievementId);
     public bool ExaminePlayer(string name, uint worldId, DateTimeOffset seenAt) =>
         VanillaActions.ExaminePlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
     public bool OpenAdventurerPlate(string name, uint worldId, DateTimeOffset seenAt) =>
         VanillaActions.OpenAdventurerPlate(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
     public bool TargetPlayer(string name, uint worldId, DateTimeOffset seenAt) =>
         VanillaActions.TargetPlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
+    public bool ViewSearchInfo(string name, uint worldId, DateTimeOffset seenAt) =>
+        VanillaActions.ViewSearchInfo(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
+    public bool MutePlayer(string name, uint worldId, DateTimeOffset seenAt) =>
+        VanillaActions.MutePlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _), CleanStripWorld(name));
+    public bool CanKickFromParty(string name, uint worldId, DateTimeOffset seenAt) =>
+        PlayerAskKey(name, worldId, seenAt) is var key && TouchAsk(key, name, worldId, seenAt) && nearbyKickKey == key;
+    public bool KickFromParty(string name, uint worldId, DateTimeOffset seenAt)
+    {
+        if (!loggedIn) return false;
+        var cleanName = CleanStripWorld(name);
+        if (cleanName.Length == 0) return false;
+        Svc.Framework.RunOnFrameworkThread(() =>
+        {
+            if (disposed) return;
+            try
+            {
+                if (!CanKickMemberNow(cleanName, worldId, seenAt))
+                {
+                    Ui?.ReportNotSent("Only the party leader can kick a current party member.");
+                    return;
+                }
+                var line = OutgoingBuilder.Build("/kick " + cleanName, SendChannel.Say, null, null);
+                var r = Send(line, (sent, why) =>
+                {
+                    if (!sent) Ui?.ReportNotSent(why);
+                });
+                if (!r.Ok && r.Message.Length > 0) Ui?.ReportNotSent(r.Message);
+            }
+            catch (Exception ex) { BridgeLog.Warn(ex, "kick from party"); }
+        });
+        return true;
+    }
     public PluginLinkResult RunPluginLink(LinkInfo link, string text) => links.RunPluginLink(link, text);
     public string OpenPartyFinderListing(ulong listingId) => links.OpenPartyFinderListing(listingId);
 
@@ -459,6 +493,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private volatile NearbyAsk? nearbyAsk;
     private volatile string nearbyFriendKey = "";
     private volatile string nearbyBlacklistKey = "";
+    private volatile string nearbyKickKey = "";
     private long nearbyAskedAt; // the menu asked last (ms); an ask older than 1 s is dropped (menu closed)
     private string nearbyDoneKey = "";
     private long nearbyDoneAt;
@@ -468,11 +503,20 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public int LastScanNameWorldMatches { get; private set; }
     public int NearbyByNameOnly { get; private set; }
 
-    public bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt, bool blacklist = false)
+    private static string PlayerAskKey(string name, uint worldId, DateTimeOffset seenAt) =>
+        name + "|" + worldId + "|" + seenAt.UtcTicks;
+
+    private bool TouchAsk(string key, string name, uint worldId, DateTimeOffset seenAt)
     {
-        var key = name + "|" + worldId + "|" + seenAt.UtcTicks;
         if (nearbyAsk?.Key != key) nearbyAsk = new NearbyAsk(key, name, worldId, seenAt);
         System.Threading.Interlocked.Exchange(ref nearbyAskedAt, Environment.TickCount64);
+        return true;
+    }
+
+    public bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt, bool blacklist = false)
+    {
+        var key = PlayerAskKey(name, worldId, seenAt);
+        TouchAsk(key, name, worldId, seenAt);
         return (blacklist ? nearbyBlacklistKey : nearbyFriendKey) == key;
     }
 
@@ -482,7 +526,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         var ask = nearbyAsk;
         if (ask == null) return;
         var now = Environment.TickCount64;
-        if (now - System.Threading.Interlocked.Read(ref nearbyAskedAt) > 1000) { nearbyAsk = null; nearbyFriendKey = ""; nearbyBlacklistKey = ""; nearbyDoneKey = ""; return; }
+        if (now - System.Threading.Interlocked.Read(ref nearbyAskedAt) > 1000) { nearbyAsk = null; nearbyFriendKey = ""; nearbyBlacklistKey = ""; nearbyKickKey = ""; nearbyDoneKey = ""; return; }
         if (ask.Key == nearbyDoneKey && now - nearbyDoneAt < 250) return;
         var nearby = FindNearbyPlayer(ask.Name, ask.WorldId, ask.SeenAt, true, out var why, out var byNameOnly) != null;
         if (ask.Key != nearbyDoneKey) // once per menu opened on a player: why it is available or greyed out
@@ -498,6 +542,52 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         nearbyDoneAt = now;
         nearbyFriendKey = nearby ? ask.Key : "";
         nearbyBlacklistKey = nearby && !byNameOnly ? ask.Key : "";
+        nearbyKickKey = CanKickMemberNow(ask.Name, ask.WorldId, ask.SeenAt) ? ask.Key : "";
+    }
+
+    private uint ResolveMatchWorld(uint wid, DateTimeOffset at) =>
+        SenderWorlds.ToMatch(wid, at, localWorldId, worldSince);
+
+    private static string CleanStripWorld(string? name)
+    {
+        var s = (name ?? "").Trim();
+        var at = s.IndexOf('@');
+        return at > 0 ? s[..at].TrimEnd() : s;
+    }
+
+    private bool CanKickMemberNow(string name, uint worldId, DateTimeOffset seenAt)
+    {
+        try
+        {
+            name = CleanStripWorld(name);
+            if (!loggedIn || name.Length == 0 || Svc.Party.Length <= 1) return false;
+            var gm = FFXIVClientStructs.FFXIV.Client.Game.Group.GroupManager.Instance();
+            if (gm == null) return false;
+            ref var group = ref gm->MainGroup;
+            if (group.MemberCount <= 1 || group.PartyLeaderIndex >= group.MemberCount) return false;
+            var leader = group.PartyMembers[(int)group.PartyLeaderIndex];
+            var lp = Svc.Objects.LocalPlayer;
+            if (lp == null) return false;
+            if (leader.EntityId != lp.EntityId && !string.Equals(leader.NameString.Trim(), localName, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (string.Equals(name, localName, StringComparison.OrdinalIgnoreCase))
+                return false;
+            var world = ResolveMatchWorld(worldId, seenAt);
+            for (var i = 0; i < group.MemberCount && i < group.PartyMembers.Length; i++)
+            {
+                if (i == (int)group.PartyLeaderIndex) continue;
+                var member = group.PartyMembers[i];
+                if (!string.Equals(member.NameString.Trim(), name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (world != 0 && member.HomeWorld != 0 && member.HomeWorld != world) continue;
+                return true;
+            }
+            return false;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "check party kick");
+            return false;
+        }
     }
 
     /// <summary>Framework thread only. Exactly one nearby player with this full name and home world. A line without a

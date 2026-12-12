@@ -1,7 +1,9 @@
 using System;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using CharacterStruct = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace PrimeChat.Game;
@@ -79,6 +81,42 @@ internal static unsafe class VanillaActions
         var who = findPlayer();
         if (who == null) return false;
         Svc.Targets.Target = who;
+        return true;
+    });
+
+    public static bool OpenAchievement(uint achievementId) => RunOnGameThread("open achievement", () =>
+    {
+        if (achievementId == 0) return false;
+        var agent = AgentAchievement.Instance();
+        if (agent == null) return false;
+        agent->OpenById(achievementId);
+        return true;
+    });
+
+    public static bool ViewSearchInfo(Func<IGameObject?> findPlayer) => RunOnGameThread("view search info", () =>
+    {
+        var who = findPlayer();
+        if (who == null || who.Address == IntPtr.Zero) return false;
+        var ch = (CharacterStruct*)who.Address;
+        if (ch->ContentId == 0) return false;
+        var proxy = InfoProxyDetail.Instance();
+        if (proxy == null) return false;
+        proxy->RequestDetailData(ch->ContentId, true);
+        return true;
+    });
+
+    public static bool MutePlayer(Func<IGameObject?> findPlayer, string name) => RunOnGameThread("mute player", () =>
+    {
+        var who = findPlayer();
+        if (who == null || who.Address == IntPtr.Zero) return false;
+        var ch = (CharacterStruct*)who.Address;
+        if (ch->AccountId == 0 || ch->ContentId == 0) return false;
+        var agent = AgentMutelist.Instance();
+        if (agent == null) return false;
+        var clean = (name ?? "").Trim();
+        if (clean.Length == 0) return false;
+        var world = (short)ch->HomeWorld;
+        agent->Add(ch->AccountId, ch->ContentId, clean, world);
         return true;
     });
 
