@@ -72,6 +72,20 @@ internal struct FontSet
 
     /// <summary>Y offset that roughly aligns baselines of smaller fonts with the regular text.</summary>
     public readonly float YOffset(FontRole r) => (TextHeight - Size(r)) * 0.75f;
+
+    /// <summary>Returns this set scaled proportionally to <paramref name="regularPx"/> when overridden per tab.</summary>
+    public readonly FontSet ScaledTo(float regularPx)
+    {
+        if (regularPx < 12f || RegularSize <= 0f || MathF.Abs(regularPx - RegularSize) < 0.25f) return this;
+        var ratio = Math.Clamp(regularPx, 12f, 40f) / RegularSize;
+        var s = this;
+        s.RegularSize = RegularSize * ratio;
+        s.BoldSize = BoldSize * ratio;
+        s.SmallSize = Math.Max(9f, SmallSize * ratio);
+        s.TextHeight = Math.Max(s.RegularSize, Math.Max(s.BoldSize, s.SmallSize));
+        s.LineHeight = MathF.Ceiling(LineHeight * ratio);
+        return s;
+    }
 }
 
 /// <summary>Display settings that change how a message is laid out (snapshot per frame, no allocation).</summary>

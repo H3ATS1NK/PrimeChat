@@ -28,6 +28,7 @@ public static class ChannelCommand
             ["/party"] = SendChannel.Party, ["/p"] = SendChannel.Party,
             ["/alliance"] = SendChannel.Alliance, ["/a"] = SendChannel.Alliance,
             ["/yell"] = SendChannel.Yell, ["/y"] = SendChannel.Yell,
+            ["/shout"] = SendChannel.Shout, ["/sh"] = SendChannel.Shout,
             ["/freecompany"] = SendChannel.FreeCompany, ["/fc"] = SendChannel.FreeCompany,
             ["/novice"] = SendChannel.NoviceNetwork, ["/n"] = SendChannel.NoviceNetwork,
             ["/beginner"] = SendChannel.NoviceNetwork, ["/b"] = SendChannel.NoviceNetwork,
@@ -35,28 +36,45 @@ public static class ChannelCommand
         };
         for (var i = 0; i < 8; i++)
         {
-            var c = (SendChannel)((int)SendChannel.Cwls1 + i);
             var n = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var ls = (SendChannel)((int)SendChannel.Ls1 + i);
+            d["/linkshell" + n] = ls;
+            d["/l" + n] = ls;
+            var c = (SendChannel)((int)SendChannel.Cwls1 + i);
             d["/cwlinkshell" + n] = c;
             d["/cwl" + n] = c;
         }
         return d;
     }
 
+    public static bool TryAlone(string? typed, out SendChannel channel, out string? tellTarget) =>
+        TryAlone(typed, out channel, out tellTarget, SendChannel.Ls1, SendChannel.Cwls1);
+
     /// <summary>
-    /// True when the whole line is a channel command and nothing else ("/p", " /FC "): <paramref name="channel"/> is where
-    /// it switches to, and nothing is sent. For "/tell First Last[@World]" or "/t ..." with no message, channel is Tell
-    /// and <paramref name="tellTarget"/> the person. False for every line with a message and every other command, which
-    /// go out as typed. Never throws.
+    /// True when the whole line is a channel command and nothing else ("/p", "/sh", "/l1", "/l", "/cwl", "/t Name"):
+    /// <paramref name="channel"/> is where it switches to, and nothing is sent. Never throws.
     /// </summary>
-    public static bool TryAlone(string? typed, out SendChannel channel, out string? tellTarget)
+    public static bool TryAlone(string? typed, out SendChannel channel, out string? tellTarget, SendChannel activeLs, SendChannel activeCwls)
     {
         channel = SendChannel.Say;
         tellTarget = null;
         var t = (typed ?? "").Trim();
         if (t.Length < 2 || t[0] != '/') return false;
         var space = IndexOfSpace(t);
-        if (space < 0) return Words.TryGetValue(t, out channel);
+        if (space < 0)
+        {
+            if (string.Equals(t, "/linkshell", StringComparison.OrdinalIgnoreCase) || string.Equals(t, "/l", StringComparison.OrdinalIgnoreCase))
+            {
+                channel = activeLs is >= SendChannel.Ls1 and <= SendChannel.Ls8 ? activeLs : SendChannel.Ls1;
+                return true;
+            }
+            if (string.Equals(t, "/cwlinkshell", StringComparison.OrdinalIgnoreCase) || string.Equals(t, "/cwl", StringComparison.OrdinalIgnoreCase))
+            {
+                channel = activeCwls is >= SendChannel.Cwls1 and <= SendChannel.Cwls8 ? activeCwls : SendChannel.Cwls1;
+                return true;
+            }
+            return Words.TryGetValue(t, out channel);
+        }
         var cmd = t.Substring(0, space);
         if (!string.Equals(cmd, "/tell", StringComparison.OrdinalIgnoreCase) && !string.Equals(cmd, "/t", StringComparison.OrdinalIgnoreCase)) return false;
         var parts = t.Substring(space + 1).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);

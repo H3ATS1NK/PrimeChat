@@ -651,6 +651,16 @@ internal sealed class SettingsWindow : Window
         Check("Count unread", tab.CountUnread, v => tab.CountUnread = v, true);
         ImGui.SameLine();
         Check("Channel tags", tab.ShowChannelTag, v => tab.ShowChannelTag = v, true);
+        var tabFs = tab.FontSizePx;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
+        if (ImGui.SliderFloat("Tab font size", ref tabFs, 0f, 40f, tabFs < 12f ? "Global" : "%.0f px"))
+            tab.FontSizePx = tabFs < 12f ? 0f : MathF.Round(Math.Clamp(tabFs, 12f, 40f));
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed(true);
+        if (tab.FontSizePx >= 12f)
+        {
+            ImGui.SameLine();
+            if (PrimeTheme.SmallButton("Use global##tabfs")) { tab.FontSizePx = 0f; Changed(true); }
+        }
 
         if (TabPresets.IsOldCombinedParty(tab))
             Hint("This Party tab also shows alliance chat. For party chat only, reset its channels below; "
@@ -956,7 +966,9 @@ internal sealed class SettingsWindow : Window
         Check("Stay in the input box after sending", s.StayInInputAfterSend, v => s.StayInInputAfterSend = v);
         Hint("Off (default): like the game's chat, Enter sends and leaves the box, so WASD moves your character again.");
         Check("A channel command alone switches the channel", s.ChannelCommandSwitches, v => s.ChannelCommandSwitches = v);
-        Hint("On by default, as in the game: /s, /p, /a, /y, /fc, /n, /pt, /cwl1 to /cwl8, or /t First Last@World, with no message, switches the channel and sends nothing.");
+        Hint("On by default, as in the game: /s, /p, /a, /y, /sh, /fc, /n, /pt, /l1 to /l8, /l, /cwl1 to /cwl8, /cwl, or /t First Last@World, with no message, switches the channel and sends nothing.");
+        Check("Channel shortcuts (Alt+S/P/A/Y/H/G/L/R)", s.ChannelHotkeys, v => s.ChannelHotkeys = v);
+        Hint("Alt+S Say, Alt+P Party, Alt+A Alliance, Alt+Y Yell, Alt+H Shout, Alt+G Free Company, Alt+L Linkshell, Alt+R Reply.");
         var current = Array.FindIndex(FocusKeys, k => k.Vk == s.FocusKey);
         if (current < 0) current = 0;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
@@ -1020,6 +1032,7 @@ internal sealed class SettingsWindow : Window
             ("Ctrl+F", "Search (again: back to the search box)"),
             ("Alt+F", "Filter this tab (show only lines that contain...)"),
             ("Ctrl+R", "Reply to the last tell (fills in the input; you still press Enter)"),
+            ("Alt+S / P / A / Y / H / G / L / R", "Switch channel (Say, Party, Alliance, Yell, Shout, FC, Linkshell, Reply)"),
             ("Alt+U", "Next tab with unread lines"),
             ("Ctrl+U", "Back to the \"New\" marker"),
             ("Ctrl+W", "Close the tell tab on screen when the input box is empty (it comes back as you left it at the next tell)"),

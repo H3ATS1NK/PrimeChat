@@ -210,6 +210,11 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         _ = Completions; // start loading auto-translate phrases off-thread
         commands.StartLoad();
         items.WarmRecipes();
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try { Store.SetTellErrors(TellErrorSheet.Build()); }
+            catch (Exception ex) { BridgeLog.Warn(ex, "tell error templates"); }
+        });
         history.Start(Store, Math.Max(0, Settings.RestoreOnStart));
     }
 
@@ -369,7 +374,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try
         {
             var r = sender.Send(line, frame, done, stillOk);
-            if (r.Ok) focus.NoteOwnSend(); // a typed "/t Name" changes the game's tell target: not a Send Tell
+            if (r.Ok)
+            {
+                focus.NoteOwnSend(); // a typed "/t Name" changes the game's tell target: not a Send Tell
+                if (TellErrorTemplates.ExtractTargetFromOutgoing(line.PreviewText) is { } tellTarget)
+                    Store.NoteOutgoingTell(tellTarget, Environment.TickCount64);
+            }
             return r;
         }
         catch (Exception ex)
@@ -646,6 +656,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     public void SearchCompletions(string query, List<CompletionEntry> into, int max = 20) =>
         Completions.Search(query, into, max);
+    public IReadOnlyList<(uint Group, string Title, int Count)> CompletionGroups => Completions.Groups;
+    public void CompletionsInGroup(uint group, List<CompletionEntry> into, int max = 200) =>
+        Completions.InGroup(group, into, max);
 
     public void SearchCommands(string query, List<CommandEntry> into, int max = 20) =>
         commands.Search(query, into, max);

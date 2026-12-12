@@ -56,6 +56,8 @@ public sealed class TabDefinition
     public bool FoldSpam { get; set; } = true;
     /// <summary>Draw the short channel tag before each message (useful in mixed tabs).</summary>
     public bool ShowChannelTag { get; set; } = true;
+    /// <summary>Optional font size override in px (0 = follow global FontSizePx, 12..40 = tab-specific size).</summary>
+    public float FontSizePx { get; set; }
 
     /// <summary>Channel the input uses when this tab is active; updated by the UI after each send (remember last channel per tab).</summary>
     public SendChannel LastSendChannel { get; set; } = SendChannel.Say;

@@ -939,12 +939,23 @@ internal sealed class ChatWindow : Window
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.U, false)) JumpToNew();
         if (ctrl && !alt && !shift && ImGui.IsKeyPressed(ImGuiKey.W, false)) ui.CloseCurrentTellTab();
-        if (alt && !ctrl)
+        if (alt && !ctrl && !shift)
         {
             for (var k = 0; k < 9; k++)
                 if (ImGui.IsKeyPressed(ImGuiKey.Key1 + k, false)) Tabs.SelectIndex(k);
             if (ImGui.IsKeyPressed(ImGuiKey.U, false)) Tabs.NextUnread();
             if (ImGui.IsKeyPressed(ImGuiKey.F, false)) ToggleFilter();
+            if (ui.Host.Settings.ChannelHotkeys && !filterActive && !ui.Search.Typing)
+            {
+                if (ImGui.IsKeyPressed(ImGuiKey.S, false)) ui.Input.SetChannel(SendChannel.Say, null, true);
+                else if (ImGui.IsKeyPressed(ImGuiKey.P, false)) ui.Input.SetChannel(SendChannel.Party, null, true);
+                else if (ImGui.IsKeyPressed(ImGuiKey.A, false)) ui.Input.SetChannel(SendChannel.Alliance, null, true);
+                else if (ImGui.IsKeyPressed(ImGuiKey.Y, false)) ui.Input.SetChannel(SendChannel.Yell, null, true);
+                else if (ImGui.IsKeyPressed(ImGuiKey.H, false)) ui.Input.SetChannel(SendChannel.Shout, null, true);
+                else if (ImGui.IsKeyPressed(ImGuiKey.G, false)) ui.Input.SetChannel(SendChannel.FreeCompany, null, true);
+                else if (ImGui.IsKeyPressed(ImGuiKey.L, false)) ui.Input.SetChannel(ui.Input.ActiveLinkshell, null, true);
+                else if (ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
+            }
         }
 
         // not while another text field has the keyboard (the tell-name box): Esc there only leaves that field

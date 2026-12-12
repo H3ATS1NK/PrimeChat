@@ -15,17 +15,48 @@ public sealed class CompletionIndex
     public static readonly CompletionIndex Empty = new(Array.Empty<CompletionEntry>());
 
     private readonly CompletionEntry[] entries;
+    private readonly (uint Group, string Title, int Count)[] groups;
 
     public CompletionIndex(IEnumerable<CompletionEntry>? items)
     {
-        if (items == null) { entries = Array.Empty<CompletionEntry>(); return; }
+        if (items == null)
+        {
+            entries = Array.Empty<CompletionEntry>();
+            groups = Array.Empty<(uint, string, int)>();
+            return;
+        }
         var list = new List<CompletionEntry>();
+        var groupMap = new Dictionary<uint, (string Title, int Count)>();
         foreach (var e in items)
-            if (e != null && !string.IsNullOrWhiteSpace(e.Text)) list.Add(e);
+        {
+            if (e == null || string.IsNullOrWhiteSpace(e.Text)) continue;
+            list.Add(e);
+            if (!string.IsNullOrWhiteSpace(e.GroupTitle))
+            {
+                groupMap[e.Group] = groupMap.TryGetValue(e.Group, out var cur)
+                    ? (cur.Title, cur.Count + 1)
+                    : (e.GroupTitle, 1);
+            }
+        }
         entries = list.ToArray();
+        var gs = new List<(uint Group, string Title, int Count)>(groupMap.Count);
+        foreach (var kv in groupMap) gs.Add((kv.Key, kv.Value.Title, kv.Value.Count));
+        gs.Sort((a, b) => a.Group.CompareTo(b.Group));
+        groups = gs.ToArray();
     }
 
     public int Count => entries.Length;
+    public IReadOnlyList<(uint Group, string Title, int Count)> Groups => groups;
+
+    /// <summary>Fills <paramref name="into"/> with up to <paramref name="max"/> phrases belonging to <paramref name="group"/>.</summary>
+    public void InGroup(uint group, List<CompletionEntry> into, int max = 200)
+    {
+        into.Clear();
+        if (entries.Length == 0 || max <= 0) return;
+        for (var i = 0; i < entries.Length && into.Count < max; i++)
+            if (entries[i].Group == group)
+                into.Add(entries[i]);
+    }
 
     /// <summary>Fills <paramref name="into"/> with up to <paramref name="max"/> matching entries (exact, prefix, contains).</summary>
     public void Search(string? query, List<CompletionEntry> into, int max = 20)

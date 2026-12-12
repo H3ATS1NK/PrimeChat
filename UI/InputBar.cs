@@ -35,6 +35,7 @@ internal sealed class InputBar
     private int compLength;
     private string compQuery = "";
     private string compLastQuery = "";
+    private uint? compGroup;
     private int compSelected;
     private Vector2 compAnchorMin;
     private Vector2 compAnchorMax;
@@ -44,8 +45,18 @@ internal sealed class InputBar
     private string text = "";
     private string tellTarget = "";
     private SendChannel channel = SendChannel.Say;
+    private SendChannel lastLs = SendChannel.Ls1;
+    private SendChannel lastCwls = SendChannel.Cwls1;
     private string? tabId;
     private string? tabPartner; // the shown tell tab's partner as last loaded
+
+    internal SendChannel ActiveLinkshell => lastLs;
+
+    private void NoteShellChannel(SendChannel c)
+    {
+        if (c is >= SendChannel.Ls1 and <= SendChannel.Ls8) lastLs = c;
+        else if (c is >= SendChannel.Cwls1 and <= SendChannel.Cwls8) lastCwls = c;
+    }
 
     private bool focusRequested;
     private bool moveCursorToEnd;
@@ -133,6 +144,7 @@ internal sealed class InputBar
         keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
         auto.HandChoice(ui.CurrentTab?.Id);
         channel = c;
+        NoteShellChannel(c);
         if (target != null) tellTarget = target;
         RememberChannel();
         if (focus) { focusRequested = true; moveCursorToEnd = true; }
@@ -209,6 +221,7 @@ internal sealed class InputBar
             return;
         }
         channel = tab.LastSendChannel;
+        NoteShellChannel(channel);
         tellTarget = tab.LastTellTarget ?? "";
     }
 
@@ -237,6 +250,7 @@ internal sealed class InputBar
         var idx = Array.IndexOf(AllChannels, channel);
         idx = (idx + dir + AllChannels.Length) % AllChannels.Length;
         channel = AllChannels[idx];
+        NoteShellChannel(channel);
         keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
         auto.HandChoice(ui.CurrentTab?.Id);
         RememberChannel();
@@ -454,6 +468,7 @@ internal sealed class InputBar
     private void PickFromPicker(SendChannel c)
     {
         channel = c;
+        NoteShellChannel(c);
         keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
         auto.HandChoice(ui.CurrentTab?.Id);
         RememberChannel();
@@ -704,9 +719,9 @@ internal sealed class InputBar
             return;
         }
 
-        // A channel command alone ("/p", "/t First Last@World") switches the channel and sends nothing, as in the game
-        // (Core/ChannelCommand.cs). With a message it goes out below, once, as typed.
-        if (ui.Host.Settings.ChannelCommandSwitches && ChannelCommand.TryAlone(typed, out var switchTo, out var switchTarget))
+        // A channel command alone ("/p", "/sh", "/l1", "/l", "/cwl", "/t First Last@World") switches the channel and
+        // sends nothing, as in the game (Core/ChannelCommand.cs). With a message it goes out below, once, as typed.
+        if (ui.Host.Settings.ChannelCommandSwitches && ChannelCommand.TryAlone(typed, out var switchTo, out var switchTarget, lastLs, lastCwls))
         {
             if (switchTarget is { } person)
             {
@@ -875,6 +890,7 @@ internal sealed class InputBar
                     compOpen = true;
                     compFocusSearch = true;
                     compLastQuery = "";
+                    compGroup = null;
                     compSelected = 0;
                     break;
                 }
@@ -941,6 +957,7 @@ internal sealed class InputBar
     private void SearchPopupEntries()
     {
         if (compIsCommand) ui.Host.SearchCommands(compQuery, cmdResults, 20);
+        else if (string.IsNullOrWhiteSpace(compQuery) && compGroup is { } grp) ui.Host.CompletionsInGroup(grp, compResults, 200);
         else ui.Host.SearchCompletions(compQuery, compResults, 20);
     }
 
@@ -970,13 +987,66 @@ internal sealed class InputBar
             }
             if (compFocusSearch) { ImGui.SetKeyboardFocusHere(); compFocusSearch = false; }
             ImGui.SetNextItemWidth(-1f);
-            ImGui.InputTextWithHint("##pc_atcomp_q", compIsCommand ? "Filter /commands..." : "Search auto-translate phrases...", ref compQuery, 100);
+            ImGui.InputTextWithHint("##pc_atcomp_q", compIsCommand ? "Filter /commands..." : "Search phrases or pick a category...", ref compQuery, 100);
             if (!string.Equals(compQuery, compLastQuery, StringComparison.Ordinal))
             {
                 compLastQuery = compQuery;
+                if (!string.IsNullOrWhiteSpace(compQuery)) compGroup = null;
                 compSelected = 0;
                 SearchPopupEntries();
             }
+
+            var groups = ui.Host.CompletionGroups;
+            var browsingCategories = !compIsCommand && string.IsNullOrWhiteSpace(compQuery) && compGroup == null && groups.Count > 0;
+            if (!compIsCommand && string.IsNullOrWhiteSpace(compQuery) && compGroup != null)
+            {
+                if (PrimeTheme.SmallButton("< All categories") || (ImGui.IsKeyPressed(ImGuiKey.Backspace, false) && compQuery.Length == 0))
+                {
+                    compGroup = null;
+                    compSelected = 0;
+                }
+                ImGui.SameLine();
+                foreach (var g in groups)
+                {
+                    if (g.Group == compGroup)
+                    {
+                        ImGui.TextColored(Theme.Muted, g.Title);
+                        break;
+                    }
+                }
+            }
+
+            if (browsingCategories)
+            {
+                var gCount = groups.Count;
+                if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) compSelected = Math.Min(gCount - 1, compSelected + 1);
+                if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) compSelected = Math.Max(0, compSelected - 1);
+                var acceptCat = ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
+                if (acceptCat && compSelected >= 0 && compSelected < gCount)
+                {
+                    compGroup = groups[compSelected].Group;
+                    compSelected = 0;
+                    SearchPopupEntries();
+                    return;
+                }
+                if (ImGui.BeginChild("##pc_atcomp_cats", new Vector2(0f, Math.Min(gCount, 9) * ImGui.GetTextLineHeightWithSpacing() + 6f), false))
+                {
+                    for (var i = 0; i < gCount; i++)
+                    {
+                        var g = groups[i];
+                        if (ImGui.Selectable($"{g.Title}  ({g.Count})##cat{g.Group}", i == compSelected))
+                        {
+                            compGroup = g.Group;
+                            compSelected = 0;
+                            SearchPopupEntries();
+                            break;
+                        }
+                    }
+                }
+                ImGui.EndChild();
+                return;
+            }
+
             var count = compIsCommand ? cmdResults.Count : compResults.Count;
             if (count == 0)
             {
@@ -1014,7 +1084,7 @@ internal sealed class InputBar
                     else
                     {
                         var e = compResults[i];
-                        var label = string.IsNullOrEmpty(e.GroupTitle) ? $"{e.Text}##at{i}" : $"{e.Text}  [{e.GroupTitle}]##at{i}";
+                        var label = string.IsNullOrEmpty(e.GroupTitle) || compGroup != null ? $"{e.Text}##at{i}" : $"{e.Text}  [{e.GroupTitle}]##at{i}";
                         if (ImGui.Selectable(label, i == compSelected))
                         {
                             AcceptCompletion(e);

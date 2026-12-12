@@ -456,7 +456,8 @@ internal sealed class FeedView
         try
         {
             if (!visible) return;
-            DrawInner(tab, fonts, alpha);
+            var effFonts = tab.FontSizePx >= 12f ? fonts.ScaledTo(tab.FontSizePx) : fonts;
+            DrawInner(tab, effFonts, alpha);
         }
         finally
         {

@@ -80,6 +80,9 @@ public sealed class ChatStore
     private int tellTabsRefused;
     private int tellTabsCompleted;
     private readonly HashSet<string> refusedPartners = new(StringComparer.OrdinalIgnoreCase);
+    private TellErrorTemplates tellErrors = TellErrorTemplates.Empty;
+    private string lastOutgoingTellTarget = "";
+    private long lastOutgoingTellAt = long.MinValue / 2;
 
     public ChatStore(int capacity, IEnumerable<TabDefinition> tabs, bool autoTellTabs = true, int maxTellTabs = 8,
                      IEnumerable<TabDefinition>? hiddenTellTabs = null)
@@ -110,8 +113,27 @@ public sealed class ChatStore
         lock (gate) return Find(tabId)?.Version ?? 0;
     }
 
+    /// <summary>Updates templates used to mirror failed-tell errors into the target's Tell tab.</summary>
+    public void SetTellErrors(TellErrorTemplates? templates)
+    {
+        lock (gate) tellErrors = templates ?? TellErrorTemplates.Empty;
+    }
+
+    /// <summary>Records a queued outgoing tell so an error line arriving within 5 s can also appear in that person's Tell tab.</summary>
+    public void NoteOutgoingTell(string target, long nowMs)
+    {
+        if (string.IsNullOrWhiteSpace(target)) return;
+        lock (gate)
+        {
+            lastOutgoingTellTarget = target.Trim();
+            lastOutgoingTellAt = nowMs;
+        }
+    }
+
     /// <summary>Assigns Id, routes to matching tabs, counts unread for tabs that are not active (and CountUnread), may auto-create a tell tab.</summary>
-    public void Add(ChatMessage message)
+    public void Add(ChatMessage message) => Add(message, Environment.TickCount64);
+
+    public void Add(ChatMessage message, long nowMs)
     {
         if (message == null) return;
         lock (gate)
@@ -121,12 +143,18 @@ public sealed class ChatStore
             var routed = false;
             var routedToTellTab = false;
             var quiet = -1; // lazily: 1 = spam the tab folds/hides (no unread), 0 = counts
+            var isTellErr = message.Channel == ChatChannel.ErrorMessage
+                            && lastOutgoingTellTarget.Length > 0
+                            && nowMs - lastOutgoingTellAt <= 5000
+                            && (tellErrors.Matches(message.PlainText) || MatchesTargetName(message.PlainText, lastOutgoingTellTarget));
             foreach (var t in tabs)
             {
-                if (!t.Matcher.Matches(message)) continue;
+                var matched = t.Matcher.Matches(message);
+                var extraTellErr = !matched && isTellErr && t.Def.TellPartner != null && TellTarget.SamePerson(t.Def.TellPartner, lastOutgoingTellTarget);
+                if (!matched && !extraTellErr) continue;
                 Route(t, message, ref quiet);
                 routed = true;
-                if (t.Def.TellPartner != null)
+                if (matched && t.Def.TellPartner != null)
                 {
                     routedToTellTab = true;
                     // A tell tab saved as "First Last" (no world) learns the world from the first line that has one, so
@@ -206,6 +234,14 @@ public sealed class ChatStore
             }
             version++;
         }
+    }
+
+    private static bool MatchesTargetName(string? plainText, string target)
+    {
+        if (string.IsNullOrEmpty(plainText) || string.IsNullOrEmpty(target)) return false;
+        var at = target.IndexOf('@');
+        var nameOnly = (at >= 0 ? target.Substring(0, at) : target).Trim();
+        return nameOnly.Length >= 2 && plainText.IndexOf(nameOnly, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     private TabState NewState(TabDefinition def)
