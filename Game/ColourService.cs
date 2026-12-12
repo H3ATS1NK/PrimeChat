@@ -157,7 +157,7 @@ internal sealed class ColourService : IDisposable
             (ChatChannel.SystemMessage, UiConfigOption.ColorSysMsg),
             (ChatChannel.FreeCompanyAnnouncement, UiConfigOption.ColorFCAnnounce),
             (ChatChannel.FreeCompanyLoginLogout, UiConfigOption.ColorFCAnnounce),
-            (ChatChannel.SystemError, UiConfigOption.ColorSysErr),
+            (ChatChannel.SystemError, UiConfigOption.ColorSysBattle), // kind 58 is the game's battle system messages
             (ChatChannel.ErrorMessage, UiConfigOption.ColorSysErr),
             (ChatChannel.GatheringSystemMessage, UiConfigOption.ColorSysGathering),
             (ChatChannel.NPCDialogue, UiConfigOption.ColorNpcSay),

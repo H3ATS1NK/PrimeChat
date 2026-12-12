@@ -40,8 +40,10 @@ internal sealed class InputBar
     private string? pendingAppend;
     private string? pendingReplace;
     private int channelStep;
-    private int slashFrames;
+    private readonly SlashIntent slash = new(); // the '/' key started a command (Core/SlashIntent.cs)
     private int gameKeyFrames;
+    private bool gameKeyEmpty; // the box was empty when the game's chat key focused it
+    private long gameKeyAt = long.MinValue / 2;
     private int activatedFrames;
     private string hint = "";
     private SendChannel hintChannel = (SendChannel)255;
@@ -72,15 +74,29 @@ internal sealed class InputBar
     }
 
     /// <summary>
-    /// '/' was typed while no text field was active: focus the input and make sure it starts with '/'. Whether ImGui
-    /// delivers the typed '/' to the newly focused box depends on timing, so the '/' is only added if the box is still
-    /// empty once it is active (never doubled).
+    /// '/' was typed while no text field was active: focus the input and make sure it starts with '/'. The box gets the
+    /// keyboard a frame or more later, so the '/' is put in front of whatever was typed since (never doubled), and Enter
+    /// holds a line that began with the '/' key but lost its '/' (Core/SlashIntent.cs).
     /// </summary>
-    public void RequestSlash()
+    public void RequestSlash() => RequestSlash(text.Length == 0);
+
+    /// <summary>
+    /// The game's own chat key that was redirected here turned out to be '/' (the game put a '/' in its hidden box, or
+    /// ImGui saw the '/' typed). What was typed since the redirect belongs after the '/'.
+    /// </summary>
+    public void RequestSlashFromGame()
+    {
+        var recentKey = Environment.TickCount64 - gameKeyAt <= SlashIntent.WaitMs;
+        RequestSlash(recentKey ? gameKeyEmpty : text.Length == 0);
+    }
+
+    private void RequestSlash(bool boxEmptyAtKey)
     {
         focusRequested = true;
         moveCursorToEnd = true;
-        slashFrames = 3;
+        var now = Environment.TickCount64;
+        slash.Request(now, boxEmptyAtKey);
+        ChatUi.SlashTakenAt = now; // the bridge empties a '/' the game put in its own box in the same moment
     }
 
     /// <summary>
@@ -92,6 +108,8 @@ internal sealed class InputBar
         focusRequested = true;
         moveCursorToEnd = true;
         gameKeyFrames = 4;
+        gameKeyEmpty = text.Length == 0;
+        gameKeyAt = Environment.TickCount64;
     }
 
     /// <summary>Switch to a tell to target and focus the input. Nothing is sent.</summary>
@@ -229,7 +247,7 @@ internal sealed class InputBar
         var before = text;
         var escPressed = active && (ImGui.IsKeyPressed(ImGuiKey.Escape, false) || ui.PadBackPressed); // Esc, or B on the pad
         var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CallbackHistory | ImGuiInputTextFlags.CallbackEdit;
-        if (pendingAppend != null || pendingReplace != null || moveCursorToEnd) flags |= ImGuiInputTextFlags.CallbackAlways;
+        if (pendingAppend != null || pendingReplace != null || moveCursorToEnd || slash.PendingInsert) flags |= ImGuiInputTextFlags.CallbackAlways;
 
         // the typed text in the channel's colour, like the game's input line ('/' commands stay plain)
         var tint = !text.TrimStart().StartsWith('/') && text.Length > 0;
@@ -254,6 +272,7 @@ internal sealed class InputBar
         if (nowActive && !active) activatedFrames = 3;
         else if (activatedFrames > 0) activatedFrames--;
         if (nowActive && activatedFrames > 0 && padKb && ui.Pad.EditPressedRecently && !ui.PadKeyboard.IsOpen) { activatedFrames = 0; ui.PadKeyboard.Open(); }
+        var left = active && !nowActive;
         active = nowActive;
         if (gameKeyFrames > 0)
         {
@@ -262,29 +281,14 @@ internal sealed class InputBar
             if (ui.SlashTypedRecently())
             {
                 gameKeyFrames = 0;
-                slashFrames = Math.Max(slashFrames, 3);
+                RequestSlashFromGame();
             }
             else
             {
                 gameKeyFrames--;
             }
         }
-        if (slashFrames > 0)
-        {
-            if (nowActive)
-            {
-                if (text.Length == 0)
-                {
-                    pendingReplace = "/";
-                    ChatUi.DiagSlashPrefills++;
-                }
-                slashFrames = 0;
-            }
-            else
-            {
-                slashFrames--;
-            }
-        }
+        if (slash.Step(Environment.TickCount64, nowActive, text)) ChatUi.DiagSlashPrefills++;
 
         if (padKb)
         {
@@ -313,6 +317,10 @@ internal sealed class InputBar
             else if (ImGui.IsKeyDown(ImGuiKey.Enter) || ImGui.IsKeyDown(ImGuiKey.KeypadEnter)) { /* a held Enter repeating: nothing */ }
             else if (padKb) ui.PadKeyboard.Open(); // the pad confirmed the box: type on the on-screen keyboard
             else if (text.Trim().Length > 0) ui.SetStatus("Not sent: press Enter on the keyboard to send. Your text is still in the box.", StatusKind.Info);
+        }
+        else if (left)
+        {
+            slash.Reset(); // Esc or a click elsewhere: the '/' key is over (Enter's own checks ran in TrySend)
         }
     }
 
@@ -482,7 +490,7 @@ internal sealed class InputBar
     {
         var host = ui.Host;
         var boxBusy = AutoChannelDriver.BoxBusy(text.Length, pending.Count, pendingAppend != null || pendingReplace != null,
-            active, focusRequested || slashFrames > 0 || gameKeyFrames > 0);
+            active, focusRequested || slash.Waiting || slash.PendingInsert || gameKeyFrames > 0);
         var step = auto.Deliver(boxBusy, host.Settings, host.Settings.Tabs, ui.CurrentTab);
         if (step.TabsChanged) ui.Changed(false, layout: false);
         if (step.CurrentChannel is not { } c) return;
@@ -511,6 +519,18 @@ internal sealed class InputBar
         // Like the game's chat, a successful send leaves the box (so WASD moves the character again); staying in the box
         // is an opt-in setting. A refused line keeps the cursor in the box so it can be fixed.
         focusRequested = true;
+
+        // The line began with the '/' key but has no '/' now: it was meant as a command. Never send it as chat; put the
+        // '/' back and keep it in the box (Core/SlashIntent.cs).
+        var held = slash.Guard(typed);
+        if (held != null)
+        {
+            text = held;
+            moveCursorToEnd = true;
+            ChatUi.DiagSlashHeld++;
+            ui.SetStatus("Not sent: this line began with the / key, so it stays a command. Press Enter to run it.", StatusKind.Warning);
+            return;
+        }
 
         var isCommand = typed.TrimStart().StartsWith('/');
         // 2026-12-06 tell world: the game wants "First Last@World" on every typed tell, own world included. Prepare is
@@ -623,6 +643,14 @@ internal sealed class InputBar
                     {
                         if (data.BufTextLen == 0) Replace(data, pendingReplace);
                         pendingReplace = null;
+                    }
+                    if (slash.PendingInsert)
+                    {
+                        // the '/' key's '/': in front of what was typed since the key (a letter may have landed first)
+                        var cur = Encoding.UTF8.GetString(data.BufTextSpan);
+                        var next = slash.Apply(cur);
+                        if (!string.Equals(next, cur, StringComparison.Ordinal) && Encoding.UTF8.GetByteCount(next) < data.BufSize - 1)
+                            Replace(data, next);
                     }
                     if (pendingAppend != null)
                     {

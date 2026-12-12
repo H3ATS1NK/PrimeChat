@@ -249,7 +249,7 @@ public class AutoChannelRound2Tests
         var step = Body(Src("UI/InputBar.cs"), "private void StepAutoChannel()");
         var call = Regex.Match(step, @"AutoChannelDriver\.BoxBusy\((?<a>[^;]*)\);").Groups["a"].Value;
         var args = Regex.Replace(call, @"\s+", " ");
-        Assert.Equal("text.Length, pending.Count, pendingAppend != null || pendingReplace != null, active, focusRequested || slashFrames > 0 || gameKeyFrames > 0", args);
+        Assert.Equal("text.Length, pending.Count, pendingAppend != null || pendingReplace != null, active, focusRequested || slash.Waiting || slash.PendingInsert || gameKeyFrames > 0", args);
         Assert.Contains("auto.Deliver(boxBusy, host.Settings, host.Settings.Tabs, ui.CurrentTab);", Regex.Replace(step, @"\s+", " "));
     }
 

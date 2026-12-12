@@ -247,6 +247,7 @@ internal sealed unsafe class InputFocus
 
     public void UpdateRedirect(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName)
     {
+        try { WatchStraySlash(nativeHidden, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "the game's chat box after a '/'"); }
         var tell = NativeTellTarget(localWorldId, worldName);
         var throttled = false;
         try
@@ -260,16 +261,27 @@ internal sealed unsafe class InputFocus
             // and focus it. Take that target before the focus moves and empty the hidden box immediately so a later
             // Enter does not find it again. Only the target is used; nothing is sent.
             var chat = (AddonChatLog*)p.Address;
-            var boxTell = TakeTellFromNativeBox(chat);
+            var boxTell = TakeTellFromNativeBox(chat, out var boxSlash);
             var tellChanged = tell.Length > 0 && (!nativeTellKnown || !string.Equals(tell, lastNativeTell, StringComparison.OrdinalIgnoreCase));
             m->ClearFocus();
             ClearFocusCalls++;
-            if (boxTell.Length > 0 && chat != null)
+            if ((boxTell.Length > 0 || boxSlash) && chat != null)
             {
                 try { if (chat->TextInput != null) chat->TextInput->SetText(""); }
                 catch (Exception ex) { BridgeLog.Warn(ex, "empty the game's chat box"); }
             }
             var now = Environment.TickCount64;
+            if (boxSlash)
+            {
+                // The key was '/': the game opened its (hidden) box with a '/' in it. The '/' moves to PrimeChat's input
+                // (the game's box is left empty), so what is typed next stays a command, never plain text on a channel.
+                lastRedirect = now;
+                Redirects++;
+                LastRedirectAt = now;
+                BoxSlashTaken++;
+                ui.FocusInputForCommand();
+                return;
+            }
             if (boxTell.Length == 0 && !tellChanged && now - lastRedirect < RedirectThrottleMs)
             {
                 throttled = true;
@@ -309,14 +321,42 @@ internal sealed unsafe class InputFocus
     public int BoxTexts { get; private set; }
     public int BoxSlashCommands { get; private set; }
     public int BoxTells { get; private set; }
+    public int BoxSlashTaken { get; private set; } // the box held only the '/' of the '/' key: moved to PrimeChat's input
+    public int StraySlashes { get; private set; } // a '/' that reached the game's box just after PrimeChat took the key: emptied
+
+    private const long StraySlashMs = 800;
+
+    /// <summary>
+    /// The '/' key may reach the game's own chat box a moment after PrimeChat took it (a late character after the
+    /// redirect, or the game's '/' key while PrimeChat had the keyboard with the native chat shown). For a short time
+    /// after either, a game box holding nothing but "/" is emptied and loses the focus; after a redirect, PrimeChat's
+    /// input gets the '/' instead. Only exactly "/": a command typed in the game's own box is never touched.
+    /// </summary>
+    private void WatchStraySlash(bool nativeHidden, IChatUi? ui)
+    {
+        var now = Environment.TickCount64;
+        var afterRedirect = nativeHidden && now - lastRedirect <= StraySlashMs;
+        if (!afterRedirect && now - UI.ChatUi.SlashTakenAt > StraySlashMs) return;
+        var p = Svc.GameGui.GetAddonByName(NativeChatHider.ChatLogAddon);
+        if (p.IsNull) return;
+        var chat = (AddonChatLog*)p.Address;
+        if (chat == null || chat->TextInput == null) return;
+        if (chat->TextInput->AtkComponentInputBase.RawString.ToString().Trim() != "/") return;
+        chat->TextInput->SetText("");
+        var m = RaptureAtkModule.Instance();
+        if (m != null && m->IsTextInputActive() && m->IsAddonFocused(p.Id)) { m->ClearFocus(); ClearFocusCalls++; }
+        StraySlashes++;
+        if (afterRedirect) ui?.FocusInputForCommand();
+    }
     public int LabelTellish { get; private set; } // the hidden box's channel label looked like a tell ("Tell" or "@" in it)
 
     /// <summary>
     /// "First Last" / "First Last@World" when the hidden game chat box holds a tell command ("/tell ..." or "/t ...",
     /// what the game's "Send Tell" may write there). "" otherwise (the box is left alone).
     /// </summary>
-    private string TakeTellFromNativeBox(AddonChatLog* chat)
+    private string TakeTellFromNativeBox(AddonChatLog* chat, out bool slashOnly)
     {
+        slashOnly = false;
         try
         {
             if (chat == null) return "";
@@ -328,6 +368,7 @@ internal sealed unsafe class InputFocus
             BoxTexts++;
             if (!raw.StartsWith('/')) return "";
             BoxSlashCommands++;
+            if (raw == "/") { slashOnly = true; return ""; } // the '/' key opened it: the caller moves the '/' to PrimeChat
             var parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length != 3) return ""; // exactly what the game writes: "/tell First Last[@World]" (never text after it)
             var cmd = parts[0].ToLowerInvariant();

@@ -181,6 +181,11 @@ public interface IChatUi : IDisposable
     /// </summary>
     void FocusInputFromGameKey();
     /// <summary>
+    /// The game's '/' key was redirected to PrimeChat (the game put a '/' in its own hidden chat box, which the bridge
+    /// emptied): focus the input with '/' in front of what is typed, so the line stays a command.
+    /// </summary>
+    void FocusInputForCommand() => FocusInputFromGameKey();
+    /// <summary>
     /// The game opened its chat input with a tell target (party list "Send Tell", the Reply key...) while the native chat
     /// is hidden: switch PrimeChat's input to a tell to target ("First Last" or "First Last@World") and focus it. Nothing is sent.
     /// </summary>

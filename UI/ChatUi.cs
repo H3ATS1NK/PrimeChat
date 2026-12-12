@@ -100,6 +100,11 @@ public sealed class ChatUi : IChatUi
     internal bool DiagDrawnRecently => Main.DrawnRecently;
     /// <summary>How often the input got a '/' because the redirected game key was '/'.</summary>
     internal static int DiagSlashPrefills;
+    /// <summary>How often Enter held a line that began with the '/' key but had lost its '/' (kept, not sent).</summary>
+    internal static int DiagSlashHeld;
+    /// <summary>When PrimeChat's input last took a '/' key (Environment.TickCount64): the bridge empties a '/' the game put
+    /// in its own chat box in the same moment.</summary>
+    internal static long SlashTakenAt = long.MinValue / 2;
 
     /// <summary>/pchat popout and the settings button: the desktop window, on the tab shown here.</summary>
     public void ToggleDesktopWindow()
@@ -177,6 +182,13 @@ public sealed class ChatUi : IChatUi
         Open();
         Main.RequestFocus = true;
         Pending.Enqueue(() => Input.RequestFocusFromGame());
+    }
+
+    public void FocusInputForCommand()
+    {
+        Open();
+        Main.RequestFocus = true;
+        Pending.Enqueue(() => Input.RequestSlashFromGame());
     }
 
     public void StartTellFromGame(string target)

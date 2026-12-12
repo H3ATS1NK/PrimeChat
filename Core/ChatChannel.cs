@@ -8,6 +8,9 @@ namespace PrimeChat.Core;
 /// Mirror of Dalamud.Game.Text.XivChatType (API 15), same numeric values (ushort).
 /// In API 15 IChatMessage.LogKind is the plain channel; source/target relations are separate (RelationKind).
 /// The bridge converts with (ChatChannel)(ushort)msg.LogKind. Unknown values are kept as-is (cast), never dropped.
+/// SystemError (58) keeps Dalamud's name (saved colour overrides use it as a key) but is NOT an error: the game's LogFilter
+/// sheet names kind 58 "Own / Others' Battle System Messages" (defeats, revives, "calls for help", EXP chain) and colours
+/// it with its battle-system colour (UiConfigOption.ColorSysBattle). Real errors are ErrorMessage (60, "Error Messages").
 /// </summary>
 public enum ChatChannel : ushort
 {
@@ -101,7 +104,8 @@ public static class Channels
             ChatChannel.NoviceNetwork or ChatChannel.NoviceNetworkSystem => ChannelGroup.NoviceNetwork,
             ChatChannel.PvPTeam or ChatChannel.PvpTeamAnnouncement or ChatChannel.PvpTeamLoginLogout => ChannelGroup.PvPTeam,
             ChatChannel.CustomEmote or ChatChannel.StandardEmote => ChannelGroup.Emote,
-            ChatChannel.SystemError or ChatChannel.ErrorMessage => ChannelGroup.Error,
+            ChatChannel.SystemError => ChannelGroup.Combat, // the game's battle system messages (see the enum)
+            ChatChannel.ErrorMessage => ChannelGroup.Error,
             ChatChannel.LootNotice or ChatChannel.LootRoll => ChannelGroup.Loot,
             ChatChannel.Crafting => ChannelGroup.Crafting,
             ChatChannel.Gathering or ChatChannel.GatheringSystemMessage => ChannelGroup.Gathering,
@@ -168,7 +172,7 @@ public static class Channels
             ChatChannel.Alarm => "Alarm",
             ChatChannel.Echo => "Echo",
             ChatChannel.SystemMessage => "System",
-            ChatChannel.SystemError => "System error",
+            ChatChannel.SystemError => "Battle system",
             ChatChannel.GatheringSystemMessage => "Gathering system",
             ChatChannel.ErrorMessage => "Error",
             ChatChannel.NPCDialogue => "NPC dialogue",
@@ -223,7 +227,8 @@ public static class Channels
             ChatChannel.PvPTeam or ChatChannel.PvpTeamAnnouncement or ChatChannel.PvpTeamLoginLogout => "PvP",
             ChatChannel.CustomEmote or ChatChannel.StandardEmote => "Em",
             ChatChannel.Echo => "E",
-            ChatChannel.SystemError or ChatChannel.ErrorMessage => "Err",
+            ChatChannel.SystemError => "Cbt",
+            ChatChannel.ErrorMessage => "Err",
             ChatChannel.LootNotice or ChatChannel.LootRoll => "Loot",
             ChatChannel.Crafting => "Craft",
             ChatChannel.Gathering or ChatChannel.GatheringSystemMessage => "Gath",
@@ -273,7 +278,7 @@ public static class Channels
             ChatChannel.CustomEmote or ChatChannel.StandardEmote => 0xBAFFF0FF,
             ChatChannel.Echo => 0xCCCCCCFF,
             ChatChannel.SystemMessage => 0xCCCCCCFF,
-            ChatChannel.SystemError or ChatChannel.ErrorMessage => 0xFF4A4AFF,
+            ChatChannel.ErrorMessage => 0xFF4A4AFF,
             ChatChannel.Urgent => 0xFF4A4AFF,
             ChatChannel.LootNotice => 0xFFDE73FF,
             ChatChannel.Progress => 0xFFDE73FF,
