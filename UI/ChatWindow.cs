@@ -534,7 +534,7 @@ internal sealed class ChatWindow : Window
     /// <summary>The tab row's height: as measured last frame (it changes only with the font or a wrapped empty row).</summary>
     private float TabRowHeight() => tabRowH > 0 ? tabRowH : ImGui.GetFrameHeightWithSpacing();
 
-    private void GatherFonts()
+    internal void GatherFonts()
     {
         var host = ui.Host;
         FontSet f = default;

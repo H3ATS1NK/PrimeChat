@@ -22,6 +22,7 @@ internal sealed class LinkInteraction
     private readonly ChatUi ui;
     private LinkInfo? menuLink;
     private ChatMessage? menuMessage;
+    private string? selectedText;
     private bool openRequested;
 
     public LinkInteraction(ChatUi ui) => this.ui = ui;
@@ -145,10 +146,11 @@ internal sealed class LinkInteraction
     }
 
     /// <summary>Right-click / Select / Menu key: link menu, or the message menu when link is null.</summary>
-    public void Context(LinkInfo? link, ChatMessage m)
+    public void Context(LinkInfo? link, ChatMessage m, string? selectedText = null)
     {
         menuLink = link is { Kind: LinkKind.None } ? null : link;
         menuMessage = m;
+        this.selectedText = selectedText;
         openRequested = true;
     }
 
@@ -353,6 +355,11 @@ internal sealed class LinkInteraction
         {
             PlayerItems(LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld), m);
             ImGui.Separator();
+        }
+        if (!string.IsNullOrEmpty(selectedText) && ImGui.MenuItem("Copy selection"))
+        {
+            ImGui.SetClipboardText(selectedText);
+            ui.SetStatus("Copied selection.", StatusKind.Info);
         }
         if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(m.PlainText); ui.SetStatus("Copied.", StatusKind.Info); }
         if (ImGui.MenuItem("Copy with time and sender")) { ImGui.SetClipboardText(FullLine(m)); ui.SetStatus("Copied.", StatusKind.Info); }

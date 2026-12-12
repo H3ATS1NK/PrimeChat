@@ -37,13 +37,45 @@ internal struct VisualLine
 internal sealed class LinePainter
 {
     private readonly ChatUi ui;
+    private readonly LinkInteraction links;
     private readonly List<int> foldScratch = new();
+    private readonly TextSelection selection = new();
     private LinkInfo? hoveredLink;
     private LinkInfo? nextHoveredLink;
     private long hoveredKey;
     private long nextHoveredKey;
+    private bool dragMoved;
+    private float dragStartX, dragStartY;
+    private int visibleFirstMsg = int.MaxValue;
+    private int visibleLastMsg = -1;
+    private int visibleLastLen;
+    private float feedTopY, feedBottomY;
 
-    public LinePainter(ChatUi ui) => this.ui = ui;
+    public LinePainter(ChatUi ui, LinkInteraction? links = null)
+    {
+        this.ui = ui;
+        this.links = links ?? ui.Links;
+    }
+
+    public bool HasSelection => selection.HasSelection;
+
+    public void ClearSelection()
+    {
+        selection.Clear();
+        dragMoved = false;
+    }
+
+    public string SelectedText(List<VisualLine> lines)
+    {
+        if (!selection.HasSelection || lines.Count == 0) return "";
+        selection.Normalized(out var s, out var e);
+        var startLine = Math.Clamp(s.Line, 0, lines.Count - 1);
+        var endLine = Math.Clamp(e.Line, 0, lines.Count - 1);
+        if (endLine < startLine) return "";
+        var slice = new List<string>(endLine - startLine + 1);
+        for (var i = startLine; i <= endLine; i++) slice.Add(LinePlainText(lines[i]));
+        return TextSelection.Extract(slice, new TextPos(s.Line - startLine, s.Char), new TextPos(e.Line - startLine, e.Char));
+    }
 
     /// <summary>Fold key clicked this frame (0 = none).</summary>
     public long ClickedFold { get; private set; }
@@ -68,7 +100,17 @@ internal sealed class LinePainter
         ClickedMessage = null;
         nextHoveredLink = null;
         nextHoveredKey = 0;
-        if (lines.Count == 0) return;
+        visibleFirstMsg = int.MaxValue;
+        visibleLastMsg = -1;
+        visibleLastLen = 0;
+        var winPos = ImGui.GetWindowPos();
+        feedTopY = winPos.Y;
+        feedBottomY = winPos.Y + ImGui.GetWindowSize().Y;
+        if (lines.Count == 0)
+        {
+            if (selection.Dragging && !ImGui.IsMouseDown(ImGuiMouseButton.Left)) selection.End();
+            return;
+        }
 
         var dl = ImGui.GetWindowDrawList();
         var lineH = fonts.LineHeight;
@@ -90,6 +132,24 @@ internal sealed class LinePainter
             clipper.End();
             clipper.Destroy();
         }
+        if (selection.Dragging)
+        {
+            if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            {
+                selection.End();
+                if (!dragMoved) selection.Clear();
+            }
+            else if (visibleLastMsg >= visibleFirstMsg)
+            {
+                var mp = ImGui.GetMousePos();
+                if (mp.Y < feedTopY) selection.Update(visibleFirstMsg, 0);
+                else if (mp.Y >= feedBottomY) selection.Update(visibleLastMsg, visibleLastLen);
+            }
+        }
+        else if (selection.HasSelection && ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+        {
+            selection.Clear();
+        }
         hoveredLink = nextHoveredLink;
         hoveredKey = nextHoveredKey;
     }
@@ -105,7 +165,7 @@ internal sealed class LinePainter
         switch (line.Kind)
         {
             case LineKind.Message when line.Layout != null:
-                DrawMessageLine(dl, line, i, p, fonts, w, alpha, idsByIndex);
+                DrawMessageLine(dl, lines, line, i, p, fonts, w, alpha, idsByIndex);
                 break;
 
             case LineKind.Fold:
@@ -166,7 +226,7 @@ internal sealed class LinePainter
         }
     }
 
-    private void DrawMessageLine(ImDrawListPtr dl, VisualLine line, int index, Vector2 p, in FontSet fonts, float w, float alpha, bool idsByIndex)
+    private void DrawMessageLine(ImDrawListPtr dl, List<VisualLine> allLines, VisualLine line, int index, Vector2 p, in FontSet fonts, float w, float alpha, bool idsByIndex)
     {
         var L = line.Layout!;
         var m = L.Message;
@@ -174,12 +234,35 @@ internal sealed class LinePainter
         var key = idsByIndex || m.Id == 0 ? -(index - line.Line + 1L) : m.Id;
         var from = L.LineStart[line.Line];
         var to = L.LineStart[line.Line + 1];
+        var lineChars = CountLineChars(L, from, to);
+        if (index < visibleFirstMsg) visibleFirstMsg = index;
+        if (index > visibleLastMsg) { visibleLastMsg = index; visibleLastLen = lineChars; }
 
         // backgrounds
         if (L.Mention) dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.MentionBg, alpha));
         if (Highlight != null && ReferenceEquals(Highlight, m)) dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.MatchBg, alpha * 0.6f));
         if (hoveredKey != 0 && hoveredKey == key)
             dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.HoverBg, alpha));
+        if (selection.LineSpan(index, lineChars, out var selA, out var selB))
+        {
+            var selCol = Theme.MulAlpha(Theme.Pack(Theme.Accent), alpha * 0.35f);
+            var c = 0;
+            for (var r = from; r < to; r++)
+            {
+                ref var run = ref L.Runs[r];
+                if (string.IsNullOrEmpty(run.Text)) continue;
+                var len = run.Text.Length;
+                var ovA = Math.Max(c, selA);
+                var ovB = Math.Min(c + len, selB);
+                if (ovB > ovA)
+                {
+                    var x0 = p.X + run.X + SliceWidth(run, ovA - c, fonts);
+                    var x1 = p.X + run.X + SliceWidth(run, ovB - c, fonts);
+                    dl.AddRectFilled(new Vector2(x0, p.Y), new Vector2(x1, p.Y + lineH), selCol);
+                }
+                c += len;
+            }
+        }
         if (DimEmotes && m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote) alpha *= 0.72f;
 
         // text
@@ -237,6 +320,7 @@ internal sealed class LinePainter
         try
         {
             // one button per link span on this line (submitted first: the first hovered item wins)
+            var linkInteracted = false;
             var r = from;
             while (r < to)
             {
@@ -252,10 +336,11 @@ internal sealed class LinePainter
                 var clicked = ImGui.InvisibleButton("##l", new Vector2(Math.Max(1f, x1 - x0), lineH));
                 var hovered = ImGui.IsItemHovered();
                 var focused = ImGui.IsItemFocused();
+                if (hovered) linkInteracted = true;
                 if (hovered || (focused && ui.NavVisible)) nextHoveredLink = link;
-                if (hovered || (focused && ui.NavVisible && ui.PadMode)) ui.Links.Tooltip(link, m, fromPad: !hovered);
-                if (clicked) ui.Links.Click(link, m);
-                else if (ImGui.IsItemClicked(ImGuiMouseButton.Right) || (focused && ui.ContextPressed)) ui.Links.Context(link, m);
+                if (hovered || (focused && ui.NavVisible && ui.PadMode)) links.Tooltip(link, m, fromPad: !hovered);
+                if (clicked) links.Click(link, m);
+                else if (ImGui.IsItemClicked(ImGuiMouseButton.Right) || (focused && ui.ContextPressed)) links.Context(link, m);
                 ImGui.PopID();
             }
 
@@ -268,15 +353,89 @@ internal sealed class LinePainter
             ImGui.SetItemAllowOverlap();
             var lineHovered = ImGui.IsItemHovered();
             var lineFocused = ImGui.IsItemFocused();
+            var mp = ImGui.GetMousePos();
+            if (ImGui.IsItemActivated() && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !linkInteracted)
+            {
+                selection.Begin(index, HitChar(L, from, to, p.X, mp.X, fonts));
+                dragMoved = false;
+                dragStartX = mp.X;
+                dragStartY = mp.Y;
+            }
+            if (selection.Dragging && ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            {
+                if (!dragMoved && (MathF.Abs(mp.X - dragStartX) > 3f || MathF.Abs(mp.Y - dragStartY) > 3f))
+                    dragMoved = true;
+                if (mp.Y >= p.Y && mp.Y < p.Y + lineH)
+                    selection.Update(index, HitChar(L, from, to, p.X, mp.X, fonts));
+            }
             if (lineHovered || (lineFocused && ui.NavVisible)) nextHoveredKey = key;
             if (ImGui.IsItemClicked(ImGuiMouseButton.Right) || (lineFocused && ui.ContextPressed) || (lineClicked && ui.PadMode))
-                ui.Links.Context(null, m);
-            else if (lineClicked) ClickedMessage = m;
+                links.Context(null, m, selection.HasSelection ? SelectedText(allLines) : null);
+            else if (lineClicked && !dragMoved) ClickedMessage = m;
         }
         finally
         {
             ImGui.PopID();
         }
+    }
+
+    private static string LinePlainText(in VisualLine line)
+    {
+        if (line.Kind != LineKind.Message || line.Layout == null) return line.Label ?? "";
+        var L = line.Layout;
+        var from = L.LineStart[line.Line];
+        var to = L.LineStart[line.Line + 1];
+        var sb = new System.Text.StringBuilder();
+        for (var r = from; r < to; r++)
+            if (!string.IsNullOrEmpty(L.Runs[r].Text)) sb.Append(L.Runs[r].Text);
+        return sb.ToString();
+    }
+
+    private static int CountLineChars(MessageLayout L, int from, int to)
+    {
+        var n = 0;
+        for (var r = from; r < to; r++)
+            if (!string.IsNullOrEmpty(L.Runs[r].Text)) n += L.Runs[r].Text.Length;
+        return n;
+    }
+
+    private static float SliceWidth(in Run run, int charCount, in FontSet fonts)
+    {
+        if (charCount <= 0 || string.IsNullOrEmpty(run.Text)) return 0f;
+        if (charCount >= run.Text.Length) return run.W;
+        return ImGui.CalcTextSizeA(fonts.Font(run.Font), fonts.Size(run.Font), float.MaxValue, 0, new ImU8String(run.Text.AsSpan(0, charCount)), out _).X;
+    }
+
+    private static int HitChar(MessageLayout L, int from, int to, float lineX, float mouseX, in FontSet fonts)
+    {
+        var total = 0;
+        for (var r = from; r < to; r++)
+        {
+            ref var run = ref L.Runs[r];
+            if (string.IsNullOrEmpty(run.Text)) continue;
+            var len = run.Text.Length;
+            var rx0 = lineX + run.X;
+            var rx1 = rx0 + run.W;
+            if (mouseX <= rx0) return total;
+            if (mouseX >= rx1) { total += len; continue; }
+            var target = mouseX - rx0;
+            int lo = 0, hi = len;
+            while (lo < hi)
+            {
+                var mid = (lo + hi + 1) >> 1;
+                var w = SliceWidth(run, mid, fonts);
+                if (w <= target) lo = mid;
+                else hi = mid - 1;
+            }
+            if (lo < len)
+            {
+                var w0 = SliceWidth(run, lo, fonts);
+                var w1 = SliceWidth(run, lo + 1, fonts);
+                if (target - w0 > (w1 - w0) * 0.5f) lo++;
+            }
+            return total + lo;
+        }
+        return total;
     }
 
     private static float TrimmedWidth(in Run run, in FontSet fonts)
@@ -372,10 +531,10 @@ internal sealed class FeedView
     private int layoutWidthKey = -1;
     private float layoutWidth;
 
-    public FeedView(ChatUi ui)
+    public FeedView(ChatUi ui, LinkInteraction? links = null)
     {
         this.ui = ui;
-        painter = new LinePainter(ui);
+        painter = new LinePainter(ui, links);
     }
 
     /// <summary>True while the newest line is in view (auto-scroll on).</summary>
@@ -428,7 +587,11 @@ internal sealed class FeedView
     /// <summary>Called when a tab becomes visible: remembers where its unread part starts, scrolls to it or to the bottom.</summary>
     public void BeginVisit(string id, long firstUnreadId)
     {
-        if (id != tabId) filter = ""; // the quick filter belongs to one tab visit
+        if (id != tabId)
+        {
+            filter = ""; // the quick filter belongs to one tab visit
+            painter.ClearSelection();
+        }
         tabId = id;
         seenVersion = -1;
         seenEpoch = -1;
@@ -584,6 +747,16 @@ internal sealed class FeedView
         painter.DimEmotes = settings.DimEmotes;
         painter.Options = options;
         painter.Paint(lines, View, fonts, width, alpha, false);
+        if (painter.HasSelection && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)
+            && !ui.Input.Active && ImGui.GetIO().KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.C, false))
+        {
+            var sel = painter.SelectedText(lines);
+            if (sel.Length > 0)
+            {
+                ImGui.SetClipboardText(sel);
+                ui.SetStatus("Copied selection.", StatusKind.Info);
+            }
+        }
         if (painter.ClickedFold != 0)
         {
             if (!expanded.Remove(painter.ClickedFold)) expanded.Add(painter.ClickedFold);

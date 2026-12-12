@@ -503,6 +503,7 @@ internal sealed class TabBar
             if (ImGui.MenuItem("Mark all tabs read")) ui.MarkAllRead();
             if (ImGui.MenuItem("Clear tab")) { ui.ClearTab(tab.Id); ImGui.CloseCurrentPopup(); }
             if (ImGui.MenuItem("Next tab with unread lines", "Alt+U")) { NextUnread(); ImGui.CloseCurrentPopup(); }
+            if (ImGui.MenuItem("Open in extra chat window")) { ui.OpenExtraWindow(tab.Id); ImGui.CloseCurrentPopup(); }
 
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
             if (renameFocus) { ImGui.SetKeyboardFocusHere(); renameFocus = false; }

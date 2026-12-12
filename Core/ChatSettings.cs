@@ -144,6 +144,8 @@ public sealed class ChatSettings
     public bool LockWindow { get; set; }
     /// <summary>Ignore mouse clicks on the chat window (click-through).</summary>
     public bool ClickThrough { get; set; }
+    /// <summary>Secondary floating chat windows opened by the user (up to 4).</summary>
+    public List<ExtraWindowConfig> ExtraWindows { get; set; } = new();
     /// <summary>2026-12-10: the input box's default channel follows where you are (see <see cref="Core.AutoChannel"/>).
     /// It changes only when the situation changes and never sends anything.</summary>
     public bool AutoChannel { get; set; } = true;
@@ -289,6 +291,8 @@ public sealed class ChatSettings
         HighlightKeywords ??= new();
         TellPartnerColours ??= new();
         ChannelSoundIds ??= new();
+        ExtraWindows ??= new();
+        ExtraWindows.RemoveAll(w => w == null || string.IsNullOrWhiteSpace(w.TabId));
         Tabs.RemoveAll(t => t == null);
         foreach (var t in Tabs)
         {
@@ -311,6 +315,15 @@ public sealed class ChatSettings
         if (!Enum.IsDefined(TimestampClock)) TimestampClock = TimestampClock.Local;
         if (!Enum.IsDefined(NameDisplay)) NameDisplay = NameDisplayMode.Full;
     }
+}
+
+/// <summary>Persisted state of one secondary detached chat window.</summary>
+public sealed class ExtraWindowConfig
+{
+    public string Id { get; set; } = "";
+    public string TabId { get; set; } = "";
+    public bool LockWindow { get; set; }
+    public bool ClickThrough { get; set; }
 }
 
 /// <summary>

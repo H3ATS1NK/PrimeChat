@@ -28,6 +28,7 @@ public sealed class ChatUi : IChatUi
     private readonly uint[] colourCache = new uint[256];
     private readonly int[] colourStamp = new int[256];
     private readonly Dictionary<int, string> jumpLabels = new();
+    private readonly List<ExtraChatWindow> extraWindows = new();
     private readonly List<string> storePartners = new();
     private List<string> recentPartners = new();
     private long recentPartnersVersion = -1;
@@ -56,6 +57,7 @@ public sealed class ChatUi : IChatUi
         SettingsWin = new SettingsWindow(this);
         windows.AddWindow(Main);
         windows.AddWindow(SettingsWin);
+        RestoreExtraWindows();
     }
 
     internal IChatHost Host { get; }
@@ -275,7 +277,72 @@ public sealed class ChatUi : IChatUi
 
     public void Dispose()
     {
+        foreach (var w in extraWindows)
+        {
+            try { windows.RemoveWindow(w); } catch (Exception) { /* nothing to recover */ }
+        }
+        extraWindows.Clear();
         try { Search.Dispose(); } catch (Exception) { /* nothing to recover */ }
+    }
+
+    internal void OpenExtraWindow(string tabId)
+    {
+        if (string.IsNullOrWhiteSpace(tabId)) return;
+        foreach (var w in extraWindows)
+        {
+            if (w.Config.TabId == tabId) { w.IsOpen = true; return; }
+        }
+        if (extraWindows.Count >= 4)
+        {
+            SetStatus("Up to 4 extra chat windows can be open at once.", StatusKind.Warning);
+            return;
+        }
+        var cfg = new ExtraWindowConfig
+        {
+            Id = Guid.NewGuid().ToString("N").Substring(0, 8),
+            TabId = tabId,
+        };
+        Host.Settings.ExtraWindows.Add(cfg);
+        var win = new ExtraChatWindow(this, cfg);
+        extraWindows.Add(win);
+        windows.AddWindow(win);
+        Changed(false, layout: false);
+    }
+
+    internal void CloseExtraWindow(string id)
+    {
+        var idx = extraWindows.FindIndex(w => w.Config.Id == id);
+        if (idx < 0) return;
+        var win = extraWindows[idx];
+        extraWindows.RemoveAt(idx);
+        try { windows.RemoveWindow(win); } catch (Exception) { /* nothing to recover */ }
+        if (Host.Settings.ExtraWindows.RemoveAll(w => w.Id == id) > 0)
+            Changed(false, layout: false);
+    }
+
+    private void RestoreExtraWindows()
+    {
+        var list = Host.Settings.ExtraWindows;
+        if (list == null || list.Count == 0) return;
+        var seenTabs = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = list.Count - 1; i >= 0; i--)
+        {
+            var cfg = list[i];
+            if (cfg == null || string.IsNullOrWhiteSpace(cfg.TabId) || IndexOfTab(Host.Settings.Tabs, cfg.TabId) < 0 || !seenTabs.Add(cfg.TabId))
+            {
+                list.RemoveAt(i);
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(cfg.Id)) cfg.Id = Guid.NewGuid().ToString("N").Substring(0, 8);
+        }
+        var count = 0;
+        foreach (var cfg in list)
+        {
+            if (count++ >= 4) break;
+            var win = new ExtraChatWindow(this, cfg);
+            extraWindows.Add(win);
+            windows.AddWindow(win);
+        }
     }
 
     // ------------------------------------------------------------------ shared helpers for the UI parts
