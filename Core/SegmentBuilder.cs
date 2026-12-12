@@ -115,6 +115,30 @@ public sealed class SegmentBuilder
         PopColor();
     }
 
+    /// <summary>The game's auto-translate open/close brackets (E040 green, E041 red) matching FFXIV chat.</summary>
+    public const char AutoTranslateOpen = '\uE040';
+    public const char AutoTranslateClose = '\uE041';
+    public const uint AutoTranslateOpenColor = 0x38D65EFF;
+    public const uint AutoTranslateCloseColor = 0xFF5252FF;
+
+    /// <summary>An auto-translate phrase: green open bracket, body text in current colour, red close bracket.</summary>
+    public void AutoTranslate(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        var span = text.AsSpan();
+        if (span.Length > 0 && span[0] == AutoTranslateOpen) span = span.Slice(1);
+        if (span.Length > 0 && span[^1] == AutoTranslateClose) span = span.Slice(0, span.Length - 1);
+        var inner = span.ToString();
+        if (inner.Length == 0) return;
+        PushColor(AutoTranslateOpenColor);
+        Text(AutoTranslateOpen.ToString());
+        PopColor();
+        Text(inner);
+        PushColor(AutoTranslateCloseColor);
+        Text(AutoTranslateClose.ToString());
+        PopColor();
+    }
+
     public void NewLine() => Text("\n");
 
     /// <summary>Returns the finished segments (a new list) and resets the builder.</summary>

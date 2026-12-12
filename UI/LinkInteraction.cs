@@ -56,10 +56,38 @@ internal sealed class LinkInteraction
                     ImGui.TextColored(Theme.Muted, "Click: open in your browser (asks first). Right-click: copy.");
                     break;
                 case LinkKind.Quest:
-                case LinkKind.Status:
                     ImGui.TextUnformatted(host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m));
-                    ImGui.TextColored(Theme.Muted, link.Kind == LinkKind.Quest ? "Quest" : "Status effect");
+                    ImGui.TextColored(Theme.Muted, "Quest — click: open in Journal. Right-click: more.");
                     break;
+                case LinkKind.Status:
+                {
+                    var st = host.GetStatusTooltip(link.RowId);
+                    if (st != null)
+                    {
+                        if (st.IconId != 0 && host.TryGetIcon(st.IconId, false, out var tex, out _))
+                        {
+                            ImGui.Image(tex, new Vector2(28f * Theme.Scale, 36f * Theme.Scale));
+                            ImGui.SameLine();
+                        }
+                        ImGui.BeginGroup();
+                        ImGui.TextUnformatted(st.Name.Length > 0 ? st.Name : LinkText(link, m));
+                        ImGui.TextColored(Theme.Muted, "Status effect");
+                        ImGui.EndGroup();
+                        if (st.Description.Length > 0)
+                        {
+                            ImGui.Separator();
+                            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 24f);
+                            ImGui.TextUnformatted(st.Description);
+                            ImGui.PopTextWrapPos();
+                        }
+                    }
+                    else
+                    {
+                        ImGui.TextUnformatted(host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m));
+                        ImGui.TextColored(Theme.Muted, "Status effect");
+                    }
+                    break;
+                }
                 case LinkKind.Plugin:
                     ImGui.TextUnformatted(LinkText(link, m));
                     ImGui.TextColored(Theme.Muted, PluginLinks.Tip(link.PluginName));
@@ -93,6 +121,9 @@ internal sealed class LinkInteraction
         {
             case LinkKind.Map:
                 if (!ui.Host.OpenMap(link)) ui.SetStatus("The game did not open the map for this flag.", StatusKind.Warning);
+                break;
+            case LinkKind.Quest:
+                if (!ui.Host.OpenQuestJournal(link.RowId)) ui.SetStatus("Could not open this quest in the Journal.", StatusKind.Warning);
                 break;
             case LinkKind.Url:
                 ui.Url.Ask(link.Url);
@@ -153,6 +184,7 @@ internal sealed class LinkInteraction
             case LinkKind.Item:
             {
                 var name = ItemName(link, m);
+                var tip = host.GetItemTooltip(link.ItemId, link.Hq);
                 ImGui.TextColored(Theme.Muted, name);
                 ImGui.Separator();
                 if (ImGui.MenuItem("Link in chat"))
@@ -161,6 +193,18 @@ internal sealed class LinkInteraction
                     ImGui.CloseCurrentPopup();
                 }
                 PrimeTheme.Tooltip("Puts the item link in the input box. You still press Enter to send.");
+                if (tip?.CanEquip == true)
+                {
+                    if (ImGui.MenuItem("Try on") && !host.TryOnItem(link.ItemId))
+                        ui.SetStatus("Could not open Fitting Room for this item.", StatusKind.Warning);
+                    if (ImGui.MenuItem("Compare") && !host.CompareItem(link.ItemId))
+                        ui.SetStatus("Could not compare this item.", StatusKind.Warning);
+                }
+                if (ImGui.MenuItem("Search for item") && !host.SearchForItem(link.ItemId))
+                    ui.SetStatus("Could not search inventories for this item.", StatusKind.Warning);
+                if (tip?.UsedInRecipe == true && ImGui.MenuItem("Search recipes using this") && !host.SearchRecipesUsing(link.ItemId))
+                    ui.SetStatus("Could not search recipes for this item.", StatusKind.Warning);
+                ImGui.Separator();
                 if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(name); ui.SetStatus("Copied.", StatusKind.Info); }
                 if (ImGui.MenuItem("Search history for it")) ui.Search.OpenWith(text: name, sender: null);
                 break;
@@ -171,6 +215,12 @@ internal sealed class LinkInteraction
                 ImGui.TextColored(Theme.Muted, text);
                 ImGui.Separator();
                 if (ImGui.MenuItem("Open map") && !host.OpenMap(link)) ui.SetStatus("The game did not open the map for this flag.", StatusKind.Warning);
+                if (ImGui.MenuItem("Link in chat"))
+                {
+                    ui.Input.InsertPlainText("<flag>");
+                    ImGui.CloseCurrentPopup();
+                }
+                PrimeTheme.Tooltip("Adds <flag> to your input line (uses your current map flag when sent).");
                 if (ImGui.MenuItem("Copy place and coordinates")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
                 break;
             }
@@ -219,6 +269,11 @@ internal sealed class LinkInteraction
                     : LinkText(link, m);
                 ImGui.TextColored(Theme.Muted, Shorten(text, 60));
                 ImGui.Separator();
+                if (link.Kind == LinkKind.Quest && ImGui.MenuItem("Open in Journal"))
+                {
+                    if (!host.OpenQuestJournal(link.RowId)) ui.SetStatus("Could not open this quest in the Journal.", StatusKind.Warning);
+                    ImGui.CloseCurrentPopup();
+                }
                 if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
                 break;
             }
@@ -252,6 +307,24 @@ internal sealed class LinkInteraction
         var nearbyBlacklist = ui.Host.PlayerNearby(link.PlayerName, link.WorldId, m.Time, blacklist: true);
         const string notNearby = "They must be nearby or in your party (or use Player Search on their world).";
         const string noWorldBlacklist = "This line has no world, so Prime Chat can't be sure who it is: use the game's own menu on them to blacklist.";
+        if (ImGui.MenuItem("Examine", "", false, nearby))
+        {
+            if (!ui.Host.ExaminePlayer(link.PlayerName, link.WorldId, m.Time))
+                ui.SetStatus("Player is not nearby to examine.", StatusKind.Warning);
+        }
+        PrimeTheme.Tooltip(nearby ? "Inspect this player's gear." : notNearby);
+        if (ImGui.MenuItem("View Adventurer Plate", "", false, nearby))
+        {
+            if (!ui.Host.OpenAdventurerPlate(link.PlayerName, link.WorldId, m.Time))
+                ui.SetStatus("Player is not nearby.", StatusKind.Warning);
+        }
+        PrimeTheme.Tooltip(nearby ? "Open this player's Adventurer Plate." : notNearby);
+        if (ImGui.MenuItem("Target", "", false, nearby))
+        {
+            if (!ui.Host.TargetPlayer(link.PlayerName, link.WorldId, m.Time))
+                ui.SetStatus("Player is not nearby.", StatusKind.Warning);
+        }
+        PrimeTheme.Tooltip(nearby ? "Target this player." : notNearby);
         if (ImGui.MenuItem("Add to Friend List", "", false, nearby))
         {
             var why = ui.Host.AddPlayerToList(link.PlayerName, link.WorldId, m.Time, blacklist: false);

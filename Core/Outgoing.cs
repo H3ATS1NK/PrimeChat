@@ -127,14 +127,18 @@ public enum SendRejectReason : byte
 /// <summary>An item the player chose to link ("Link in chat"); Token is the exact text placed in the input box, e.g. "[Iron Ingot]".</summary>
 public sealed record PendingItemLink(string Token, uint ItemId, bool Hq, string DisplayName);
 
-/// <summary>A piece of an outgoing line: plain text, or an item link to be encoded by the bridge as a real item-link payload.</summary>
-public readonly record struct OutgoingPart(string Text, PendingItemLink? Item);
+/// <summary>An auto-translate phrase chosen from Tab completion; Token is the bracketed text in the input box.</summary>
+public sealed record PendingAutoTranslate(string Token, uint Group, uint Key, string DisplayText);
+
+/// <summary>A piece of an outgoing line: plain text, an item link, or an auto-translate payload.</summary>
+public readonly record struct OutgoingPart(string Text, PendingItemLink? Item, PendingAutoTranslate? AutoTranslate = null);
 
 /// <summary>The result of validating what the player typed. Parts is empty when Reject != None.</summary>
 public sealed record OutgoingLine(SendRejectReason Reject, IReadOnlyList<OutgoingPart> Parts, string PreviewText)
 {
     public bool Ok => Reject == SendRejectReason.None;
     public bool HasItemLinks { get { foreach (var p in Parts) if (p.Item != null) return true; return false; } }
+    public bool HasPayloads { get { foreach (var p in Parts) if (p.Item != null || p.AutoTranslate != null) return true; return false; } }
 
     /// <summary>Short player-facing explanation of Reject ("" when Ok).</summary>
     public string RejectMessage => OutgoingBuilder.Describe(Reject);
@@ -162,15 +166,19 @@ public static class OutgoingBuilder
     /// <summary>Conservative byte cost of one encoded item-link payload (link start + colours + name + terminator).</summary>
     public const int ItemLinkByteCost = 80;
 
+    /// <summary>Conservative byte cost of one encoded auto-translate payload.</summary>
+    public const int AutoTranslateByteCost = 16;
+
     /// <summary>
     /// The one way a line the player typed becomes an OutgoingLine, for the in-game input and the companion window alike:
     /// the tell target and a typed /t or /tell get their @World (the game wants it even for your own world), then Build.
     /// </summary>
     public static OutgoingLine Prepare(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links,
-                                       Func<string, string?>? knownWorld, string? localWorld)
+                                       Func<string, string?>? knownWorld, string? localWorld,
+                                       IReadOnlyList<PendingAutoTranslate>? autoTranslates = null)
     {
         typed = Complete(typed, channel, tellTarget, knownWorld, localWorld, out var target);
-        return Build(typed, channel, target, links, out _);
+        return Build(typed, channel, target, links, out _, autoTranslates);
     }
 
     /// <summary>
@@ -179,12 +187,13 @@ public static class OutgoingBuilder
     /// Counted even when the line is over the limit; 0 when there is nothing to send yet. Never throws.
     /// </summary>
     public static int PreparedBytes(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links,
-                                    Func<string, string?>? knownWorld, string? localWorld)
+                                    Func<string, string?>? knownWorld, string? localWorld,
+                                    IReadOnlyList<PendingAutoTranslate>? autoTranslates = null)
     {
         try
         {
             typed = Complete(typed, channel, tellTarget, knownWorld, localWorld, out var target);
-            Build(typed, channel, target, links, out var bytes);
+            Build(typed, channel, target, links, out var bytes, autoTranslates);
             return bytes;
         }
         catch (Exception) { return 0; }
@@ -231,10 +240,12 @@ public static class OutgoingBuilder
         return "*" + rest + "*"; // stays in this conversation: Build adds the channel or "/t" and the partner
     }
 
-    public static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links)
-        => Build(typed, channel, tellTarget, links, out _);
+    public static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links,
+                                     IReadOnlyList<PendingAutoTranslate>? autoTranslates = null)
+        => Build(typed, channel, tellTarget, links, out _, autoTranslates);
 
-    private static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links, out int bytes)
+    private static OutgoingLine Build(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links, out int bytes,
+                                      IReadOnlyList<PendingAutoTranslate>? autoTranslates = null)
     {
         bytes = 0;
         var raw = typed ?? "";
@@ -263,25 +274,22 @@ public static class OutgoingBuilder
             bodyStart = line.Length - t.Length;
         }
 
-        // Claim item tokens (first free occurrence per pending link, in the order the links were added).
-        List<(int Start, int Length, PendingItemLink Link)>? claims = null;
+        // Claim item tokens and auto-translate tokens (first free occurrence per pending entry).
+        List<(int Start, int Length, PendingItemLink? Link, PendingAutoTranslate? At)>? claims = null;
         if (links != null)
         {
             foreach (var l in links)
             {
                 if (l == null || string.IsNullOrEmpty(l.Token)) continue;
-                var from = bodyStart;
-                while (from <= line.Length - l.Token.Length)
-                {
-                    var at = line.IndexOf(l.Token, from, StringComparison.Ordinal);
-                    if (at < 0) break;
-                    if (!Overlaps(claims, at, l.Token.Length))
-                    {
-                        (claims ??= new()).Add((at, l.Token.Length, l));
-                        break;
-                    }
-                    from = at + 1;
-                }
+                ClaimToken(line, bodyStart, l.Token, l, null, ref claims);
+            }
+        }
+        if (autoTranslates != null)
+        {
+            foreach (var at in autoTranslates)
+            {
+                if (at == null || string.IsNullOrEmpty(at.Token)) continue;
+                ClaimToken(line, bodyStart, at.Token, null, at, ref claims);
             }
         }
 
@@ -303,8 +311,16 @@ public static class OutgoingBuilder
                     parts.Add(new OutgoingPart(text, null));
                     bytes += Encoding.UTF8.GetByteCount(text);
                 }
-                parts.Add(new OutgoingPart(c.Link.Token, c.Link));
-                bytes += ItemLinkByteCost;
+                if (c.Link != null)
+                {
+                    parts.Add(new OutgoingPart(c.Link.Token, c.Link));
+                    bytes += ItemLinkByteCost;
+                }
+                else if (c.At != null)
+                {
+                    parts.Add(new OutgoingPart(c.At.Token, null, c.At));
+                    bytes += AutoTranslateByteCost;
+                }
                 pos = c.Start + c.Length;
             }
             if (pos < line.Length)
@@ -319,12 +335,30 @@ public static class OutgoingBuilder
         return new OutgoingLine(SendRejectReason.None, parts, line);
     }
 
-    /// <summary>Bytes the line would use (text UTF-8 + ItemLinkByteCost per link), for a live "123/500" counter. Never throws.</summary>
+    private static void ClaimToken(string line, int bodyStart, string token, PendingItemLink? link, PendingAutoTranslate? at,
+                                   ref List<(int Start, int Length, PendingItemLink? Link, PendingAutoTranslate? At)>? claims)
+    {
+        var from = bodyStart;
+        while (from <= line.Length - token.Length)
+        {
+            var atIdx = line.IndexOf(token, from, StringComparison.Ordinal);
+            if (atIdx < 0) break;
+            if (!Overlaps(claims, atIdx, token.Length))
+            {
+                (claims ??= new()).Add((atIdx, token.Length, link, at));
+                break;
+            }
+            from = atIdx + 1;
+        }
+    }
+
+    /// <summary>Bytes the line would use (text UTF-8 + payload costs), for a live "123/500" counter. Never throws.</summary>
     public static int ByteCount(OutgoingLine line)
     {
         var n = 0;
         if (line?.Parts == null) return 0;
-        foreach (var p in line.Parts) n += p.Item != null ? ItemLinkByteCost : Encoding.UTF8.GetByteCount(p.Text ?? "");
+        foreach (var p in line.Parts)
+            n += p.Item != null ? ItemLinkByteCost : p.AutoTranslate != null ? AutoTranslateByteCost : Encoding.UTF8.GetByteCount(p.Text ?? "");
         return n;
     }
 
@@ -339,7 +373,7 @@ public static class OutgoingBuilder
         _ => "Not sent.",
     };
 
-    private static bool Overlaps(List<(int Start, int Length, PendingItemLink Link)>? claims, int start, int length)
+    private static bool Overlaps(List<(int Start, int Length, PendingItemLink? Link, PendingAutoTranslate? At)>? claims, int start, int length)
     {
         if (claims == null) return false;
         foreach (var c in claims)

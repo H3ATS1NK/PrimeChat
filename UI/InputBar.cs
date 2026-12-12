@@ -25,6 +25,19 @@ internal sealed class InputBar
 
     private readonly ChatUi ui;
     private readonly List<PendingItemLink> pending = new();
+    private readonly List<PendingAutoTranslate> pendingAt = new();
+    private readonly List<CompletionEntry> compResults = new();
+    private readonly List<CommandEntry> cmdResults = new();
+    private bool compOpen;
+    private bool compIsCommand;
+    private bool compFocusSearch;
+    private int compStart;
+    private int compLength;
+    private string compQuery = "";
+    private string compLastQuery = "";
+    private int compSelected;
+    private Vector2 compAnchorMin;
+    private Vector2 compAnchorMax;
     private readonly ImGui.ImGuiInputTextCallbackPtrDelegate callback;
     private InputHistory history;
 
@@ -165,6 +178,15 @@ internal sealed class InputBar
 
     private const int MaxLinks = 10;
 
+    /// <summary>Appends plain text (such as "&lt;flag&gt;") at the end of the input and focuses it.</summary>
+    public void InsertPlainText(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return;
+        var sep = text.Length == 0 || text.EndsWith(' ') ? "" : " ";
+        Append(sep + s + " ");
+        focusRequested = true;
+        moveCursorToEnd = true;
+    }
     /// <summary>The line typed so far ("" when the box is empty).</summary>
     internal string Draft => text;
 
@@ -248,8 +270,8 @@ internal sealed class InputBar
 
         // byte counter on the right when getting close to the limit: the game counts UTF-8 bytes of the whole line (channel
         // prefix included), so accented and Japanese text count as the game counts them. Only worked out for long text.
-        var bytes = Encoding.UTF8.GetByteCount(text) + pending.Count * OutgoingBuilder.ItemLinkByteCost > 300
-            ? OutgoingBuilder.PreparedBytes(text, channel, tellTarget, pending, ui.Host.KnownWorld, ui.Host.LocalWorldName)
+        var bytes = Encoding.UTF8.GetByteCount(text) + pending.Count * OutgoingBuilder.ItemLinkByteCost + pendingAt.Count * OutgoingBuilder.AutoTranslateByteCost > 300
+            ? OutgoingBuilder.PreparedBytes(text, channel, tellTarget, pending, ui.Host.KnownWorld, ui.Host.LocalWorldName, pendingAt)
             : 0;
         string? counter = null;
         if (bytes > 380) counter = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + OutgoingBuilder.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -268,7 +290,7 @@ internal sealed class InputBar
 
         var before = text;
         var escPressed = active && (ImGui.IsKeyPressed(ImGuiKey.Escape, false) || ui.PadBackPressed); // Esc, or B on the pad
-        var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CallbackHistory | ImGuiInputTextFlags.CallbackEdit;
+        var flags = ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.CallbackHistory | ImGuiInputTextFlags.CallbackEdit | ImGuiInputTextFlags.CallbackCompletion;
         if (pendingAppend != null || pendingReplace != null || moveCursorToEnd || slash.PendingInsert) flags |= ImGuiInputTextFlags.CallbackAlways;
 
         // the typed text in the channel's colour, like the game's input line ('/' commands stay plain)
@@ -276,6 +298,9 @@ internal sealed class InputBar
         if (tint) ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)));
         var enter = ImGui.InputTextWithHint("##pc_input", hint, ref text, MaxInputBytes, flags, callback);
         if (tint) ImGui.PopStyleColor();
+        compAnchorMin = ImGui.GetItemRectMin();
+        compAnchorMax = ImGui.GetItemRectMax();
+        PruneMissingAutoTranslates();
         var nowActive = ImGui.IsItemActive();
         if (!nowActive)
         {
@@ -344,6 +369,7 @@ internal sealed class InputBar
         {
             slash.Reset(); // Esc or a click elsewhere: the '/' key is over (Enter's own checks ran in TrySend)
         }
+        DrawCompletionPopup();
     }
 
     // ------------------------------------------------------------------ on-screen keyboard (controller mode)
@@ -526,9 +552,13 @@ internal sealed class InputBar
     private void TrayEntry(SendChannel c)
     {
         var selected = c == channel;
+        var custom = ui.Host.SendChannelName(c);
+        var label = string.IsNullOrEmpty(custom)
+            ? ChannelTray.TrayLabel(c)
+            : ChannelTray.Tag(c) + ": " + custom + "###tray_" + (int)c;
         ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(c)));
         bool picked;
-        try { picked = ImGui.Selectable(ChannelTray.TrayLabel(c), selected); }
+        try { picked = ImGui.Selectable(label, selected); }
         finally { ImGui.PopStyleColor(); }
         if (selected) ImGui.SetItemDefaultFocus();
         if (!picked) return;
@@ -539,7 +569,8 @@ internal sealed class InputBar
     // ---- full picker: the channel's name in a drop-down list
     private void DrawChannelList()
     {
-        var label = SendChannels.Label(channel);
+        var custom = ui.Host.SendChannelName(channel);
+        var label = string.IsNullOrEmpty(custom) ? SendChannels.Label(channel) : custom;
         var col = ui.Host.ChannelColour(SendChannels.ToChatChannel(channel));
         ImGui.SetNextItemWidth(WidestChannelLabel() + ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2);
         ImGui.PushStyleColor(ImGuiCol.Text, col);
@@ -551,10 +582,12 @@ internal sealed class InputBar
         {
             foreach (var c in AllChannels)
             {
+                var cn = ui.Host.SendChannelName(c);
                 ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(c)));
                 var selected = c == channel;
                 if (ImGui.Selectable(SendChannels.Label(c), selected)) PickFromPicker(c);
                 ImGui.PopStyleColor();
+                if (!string.IsNullOrEmpty(cn)) PrimeTheme.Tooltip(cn);
                 if (selected) ImGui.SetItemDefaultFocus();
             }
         }
@@ -632,15 +665,20 @@ internal sealed class InputBar
         ui.SetStatus(step.Line ?? "", StatusKind.Info);
     }
 
+    private string? hintCustomName;
+
     private void UpdateHint(bool pad)
     {
-        if (hintChannel == channel && hintPad == pad && (channel != SendChannel.Tell || hintTarget == tellTarget)) return;
+        var customName = ui.Host.SendChannelName(channel);
+        if (hintChannel == channel && hintPad == pad && (channel != SendChannel.Tell || hintTarget == tellTarget)
+            && string.Equals(hintCustomName, customName, StringComparison.Ordinal)) return;
         hintPad = pad;
         hintChannel = channel;
         hintTarget = tellTarget;
+        hintCustomName = customName;
         var name = channel == SendChannel.Tell
             ? (tellTarget.Length > 0 ? "Tell " + tellTarget : "Tell (enter a name first)")
-            : SendChannels.Label(channel);
+            : (!string.IsNullOrEmpty(customName) ? customName : SendChannels.Label(channel));
         hint = name + (pad ? " - A: on-screen keyboard" : " - Enter to send, Esc to leave");
     }
 
@@ -686,7 +724,22 @@ internal sealed class InputBar
             pendingAppend = null;
             pendingReplace = null;
             pending.Clear();
+            pendingAt.Clear();
             ui.SetStatus("", StatusKind.Info);
+            focusRequested = ui.Host.Settings.StayInInputAfterSend;
+            return;
+        }
+
+        if (string.Equals(typed.Trim(), "/clearlog", StringComparison.OrdinalIgnoreCase))
+        {
+            history.Add("/clearlog");
+            history.ResetCursor();
+            text = "";
+            pendingAppend = null;
+            pendingReplace = null;
+            pending.Clear();
+            pendingAt.Clear();
+            if (ui.CurrentTab != null) ui.ClearTab(ui.CurrentTab.Id);
             focusRequested = ui.Host.Settings.StayInInputAfterSend;
             return;
         }
@@ -695,7 +748,7 @@ internal sealed class InputBar
         // 2026-12-06 tell world: the game wants "First Last@World" on every typed tell, own world included. Prepare is
         // shared with the companion window, so both inputs turn a typed line into the same OutgoingLine.
         var host = ui.Host;
-        var line = OutgoingBuilder.Prepare(typed, channel, tellTarget, pending, host.KnownWorld, host.LocalWorldName);
+        var line = OutgoingBuilder.Prepare(typed, channel, tellTarget, pending, host.KnownWorld, host.LocalWorldName, pendingAt);
         if (!line.Ok)
         {
             ui.SetStatus(RejectText(line.Reject), StatusKind.Warning);
@@ -711,6 +764,7 @@ internal sealed class InputBar
             pendingAppend = null;
             pendingReplace = null;
             pending.Clear();
+            pendingAt.Clear();
             if (keep.Sent())
             {
                 // the line went where it was aimed; the box follows the tab on screen again (nothing remembered on it)
@@ -797,6 +851,33 @@ internal sealed class InputBar
                 case ImGuiInputTextFlags.CallbackEdit:
                     history.ResetCursor();
                     break;
+                case ImGuiInputTextFlags.CallbackCompletion:
+                {
+                    var cur = Encoding.UTF8.GetString(data.BufTextSpan);
+                    var cursorBytes = Math.Clamp(data.CursorPos, 0, data.BufTextLen);
+                    var cursorChars = Encoding.UTF8.GetCharCount(data.BufTextSpan.Slice(0, cursorBytes));
+                    var (isCmd, cStart, cLen, cQuery) = CommandCompleter.ExtractLeadingCommand(cur, cursorChars);
+                    if (isCmd)
+                    {
+                        compIsCommand = true;
+                        compStart = cStart;
+                        compLength = cLen;
+                        compQuery = cQuery;
+                    }
+                    else
+                    {
+                        compIsCommand = false;
+                        var (start, len, word) = CompletionIndex.ExtractWord(cur, cursorChars);
+                        compStart = start;
+                        compLength = len;
+                        compQuery = word;
+                    }
+                    compOpen = true;
+                    compFocusSearch = true;
+                    compLastQuery = "";
+                    compSelected = 0;
+                    break;
+                }
                 case ImGuiInputTextFlags.CallbackAlways:
                     if (pendingReplace != null)
                     {
@@ -848,5 +929,139 @@ internal sealed class InputBar
         data.CursorPos = data.BufTextLen;
         data.SelectionStart = data.BufTextLen;
         data.SelectionEnd = data.BufTextLen;
+    }
+
+    private void PruneMissingAutoTranslates()
+    {
+        for (var i = pendingAt.Count - 1; i >= 0; i--)
+            if (!text.Contains(pendingAt[i].Token, StringComparison.Ordinal))
+                pendingAt.RemoveAt(i);
+    }
+
+    private void SearchPopupEntries()
+    {
+        if (compIsCommand) ui.Host.SearchCommands(compQuery, cmdResults, 20);
+        else ui.Host.SearchCompletions(compQuery, compResults, 20);
+    }
+
+    private void DrawCompletionPopup()
+    {
+        const string popupId = "##pc_atcomp";
+        if (compOpen)
+        {
+            compOpen = false;
+            SearchPopupEntries();
+            compLastQuery = compQuery;
+            ImGui.OpenPopup(popupId);
+        }
+        var gap = ImGui.GetStyle().ItemSpacing.Y * 0.5f;
+        var up = ChannelTray.OpensUpward(compAnchorMin.Y, ImGui.GetWindowViewport().Pos.Y, ImGui.GetFrameHeightWithSpacing() * 8f);
+        if (up) ImGui.SetNextWindowPos(new Vector2(compAnchorMin.X, compAnchorMin.Y - gap), ImGuiCond.Always, new Vector2(0f, 1f));
+        else ImGui.SetNextWindowPos(new Vector2(compAnchorMin.X, compAnchorMax.Y + gap), ImGuiCond.Always, Vector2.Zero);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(300f * Theme.Scale, 0f), new Vector2(520f * Theme.Scale, 280f * Theme.Scale));
+        if (!ImGui.BeginPopup(popupId)) return;
+        try
+        {
+            if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) || ui.PadBackPressed)
+            {
+                ImGui.CloseCurrentPopup();
+                focusRequested = true;
+                return;
+            }
+            if (compFocusSearch) { ImGui.SetKeyboardFocusHere(); compFocusSearch = false; }
+            ImGui.SetNextItemWidth(-1f);
+            ImGui.InputTextWithHint("##pc_atcomp_q", compIsCommand ? "Filter /commands..." : "Search auto-translate phrases...", ref compQuery, 100);
+            if (!string.Equals(compQuery, compLastQuery, StringComparison.Ordinal))
+            {
+                compLastQuery = compQuery;
+                compSelected = 0;
+                SearchPopupEntries();
+            }
+            var count = compIsCommand ? cmdResults.Count : compResults.Count;
+            if (count == 0)
+            {
+                ImGui.TextColored(Theme.Muted, compIsCommand ? "No matching commands." : "No matching phrases.");
+                return;
+            }
+            if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) compSelected = Math.Min(count - 1, compSelected + 1);
+            if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) compSelected = Math.Max(0, compSelected - 1);
+            var acceptKey = ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
+            if (acceptKey && compSelected >= 0 && compSelected < count)
+            {
+                if (compIsCommand) AcceptCommandCompletion(cmdResults[compSelected]);
+                else AcceptCompletion(compResults[compSelected]);
+                ImGui.CloseCurrentPopup();
+                return;
+            }
+            if (ImGui.BeginChild("##pc_atcomp_list", new Vector2(0f, Math.Min(count, 8) * ImGui.GetTextLineHeightWithSpacing() + 6f), false))
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    if (compIsCommand)
+                    {
+                        var c = cmdResults[i];
+                        var shortPart = c.ShortCommand.Length > 0 && !string.Equals(c.ShortCommand, c.Command, StringComparison.OrdinalIgnoreCase)
+                            ? $" ({c.ShortCommand})"
+                            : "";
+                        var descPart = c.Description.Length > 0 ? $"  - {c.Description}" : "";
+                        if (ImGui.Selectable($"{c.Command}{shortPart}{descPart}##cmd{i}", i == compSelected))
+                        {
+                            AcceptCommandCompletion(c);
+                            ImGui.CloseCurrentPopup();
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        var e = compResults[i];
+                        var label = string.IsNullOrEmpty(e.GroupTitle) ? $"{e.Text}##at{i}" : $"{e.Text}  [{e.GroupTitle}]##at{i}";
+                        if (ImGui.Selectable(label, i == compSelected))
+                        {
+                            AcceptCompletion(e);
+                            ImGui.CloseCurrentPopup();
+                            break;
+                        }
+                    }
+                }
+            }
+            ImGui.EndChild();
+        }
+        finally
+        {
+            ImGui.EndPopup();
+        }
+    }
+
+    private void AcceptCommandCompletion(CommandEntry entry)
+    {
+        var cur = text;
+        var s = Math.Clamp(compStart, 0, cur.Length);
+        var len = Math.Clamp(compLength, 0, cur.Length - s);
+        var prefix = cur.Substring(0, s);
+        var suffix = cur.Substring(s + len);
+        var insert = suffix.Length > 0 && char.IsWhiteSpace(suffix[0]) ? entry.Command : entry.Command + " ";
+        var next = prefix + insert + suffix;
+        if (Encoding.UTF8.GetByteCount(next) < MaxInputBytes) text = next;
+        focusRequested = true;
+        moveCursorToEnd = true;
+    }
+
+    private void AcceptCompletion(CompletionEntry entry)
+    {
+        var token = CompletionIndex.FormatToken(entry.Text);
+        var cur = text;
+        var s = Math.Clamp(compStart, 0, cur.Length);
+        var len = Math.Clamp(compLength, 0, cur.Length - s);
+        var prefix = cur.Substring(0, s);
+        var suffix = cur.Substring(s + len);
+        var insert = suffix.Length > 0 && char.IsWhiteSpace(suffix[0]) ? token : token + " ";
+        var next = prefix + insert + suffix;
+        if (Encoding.UTF8.GetByteCount(next) < MaxInputBytes)
+        {
+            text = next;
+            pendingAt.Add(new PendingAutoTranslate(token, entry.Group, entry.Key, entry.Text));
+        }
+        focusRequested = true;
+        moveCursorToEnd = true;
     }
 }

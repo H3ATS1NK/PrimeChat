@@ -501,6 +501,7 @@ internal sealed class TabBar
             if (ImGui.MenuItem("Move right", "", false, idx < tabs.Count - 1)) { Move(idx, +1); }
             if (ImGui.MenuItem("Mark read")) ui.Host.Store.MarkRead(tab.Id);
             if (ImGui.MenuItem("Mark all tabs read")) ui.MarkAllRead();
+            if (ImGui.MenuItem("Clear tab")) { ui.ClearTab(tab.Id); ImGui.CloseCurrentPopup(); }
             if (ImGui.MenuItem("Next tab with unread lines", "Alt+U")) { NextUnread(); ImGui.CloseCurrentPopup(); }
 
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
@@ -522,6 +523,11 @@ internal sealed class TabBar
             if (ImGui.MenuItem("Count unread", "", ref unread)) { tab.CountUnread = unread; ui.Changed(true); }
             var tag = tab.ShowChannelTag;
             if (ImGui.MenuItem("Show channel tags", "", ref tag)) { tab.ShowChannelTag = tag; ui.Changed(true); }
+            var settings = ui.Host.Settings;
+            var lockWin = settings.LockWindow;
+            if (ImGui.MenuItem("Lock window", "", ref lockWin)) { settings.LockWindow = lockWin; ui.Changed(false); }
+            var clickThrough = settings.ClickThrough;
+            if (ImGui.MenuItem("Click-through", "", ref clickThrough)) { settings.ClickThrough = clickThrough; ui.Changed(false); }
             if (tab.Rules.Count > 0 && ImGui.MenuItem("Clear filter rules (" + tab.Rules.Count.ToString(CultureInfo.InvariantCulture) + ")"))
             {
                 tab.Rules.Clear();

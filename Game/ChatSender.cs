@@ -63,7 +63,7 @@ internal sealed unsafe class ChatSender
             return new SendResult(SendStatus.Refused, SendRejectReason.TooLong, $"Too long for the game ({bytes.Length}/{OutgoingBuilder.MaxBytes} bytes with links): not sent. Shorten it.");
 
         bool unchanged;
-        try { unchanged = SanitiserKeeps(bytes, line.HasItemLinks); }
+        try { unchanged = SanitiserKeeps(bytes, line.HasPayloads); }
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "send: sanitiser check");
@@ -133,6 +133,11 @@ internal sealed unsafe class ChatSender
             if (part.Item is { } item)
             {
                 var b = SeString.CreateItemLink(item.ItemId, item.Hq).Encode();
+                ms.Write(b, 0, b.Length);
+            }
+            else if (part.AutoTranslate is { } at)
+            {
+                var b = new Dalamud.Game.Text.SeStringHandling.Payloads.AutoTranslatePayload(at.Group, at.Key).Encode();
                 ms.Write(b, 0, b.Length);
             }
             else if (!string.IsNullOrEmpty(part.Text))

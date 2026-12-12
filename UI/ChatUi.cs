@@ -205,21 +205,26 @@ public sealed class ChatUi : IChatUi
         });
     }
 
-    /// <summary>/pchat reply, Ctrl+R, the "Reply" button: a tell to whoever sent the last tell. Nothing is sent.</summary>
+    private readonly ReplyCycle replyCycle = new();
+
+    /// <summary>/pchat reply, Ctrl+R, the "Reply" button: cycles through recent tell partners. Nothing is sent.</summary>
     internal void ReplyToLastTell()
     {
         Open();
         Main.RequestFocus = true;
         Pending.Enqueue(() =>
         {
-            var (from, id) = Host.Store.LastIncomingTell;
-            if (from.Length == 0)
+            var partners = RecentTellPartners();
+            var from = replyCycle.Next(partners, Environment.TickCount64);
+            var (lastFrom, lastId) = Host.Store.LastIncomingTell;
+            if (string.IsNullOrEmpty(from)) from = lastFrom;
+            if (string.IsNullOrEmpty(from))
             {
                 SetStatus("No tell received yet this session.", StatusKind.Info);
                 Input.RequestFocus();
                 return;
             }
-            TellSeenId = Math.Max(TellSeenId, id);
+            if (TellTarget.SamePerson(from, lastFrom)) TellSeenId = Math.Max(TellSeenId, lastId);
             SwitchTellTabIfOnOtherPartner(from);
             Input.StartTell(from);
         });
@@ -301,8 +306,11 @@ public sealed class ChatUi : IChatUi
             Style.MentionKey = mm.Key;
         }
         Style.Timestamps = s.ShowTimestamps;
+        Style.Clock = s.TimestampClock;
         Style.H24 = s.Use24HourClock;
         Style.Seconds = s.ShowSeconds;
+        Style.NameMode = s.NameDisplay;
+        Style.GameLogNameType = Host.GameLogNameType;
         Style.BoldSenders = s.BoldSenders;
         Style.TextMarks = s.TextMarks;
         Style.PartyTags = s.PartyTags;
@@ -508,6 +516,12 @@ public sealed class ChatUi : IChatUi
         var pinned = TellTabs.CountShown(s.Tabs);
         if (n > 0) Changed(true);
         SetStatus(TellTabs.ClosedAllNote(n, pinned), StatusKind.Info);
+    }
+
+    internal void ClearTab(string? tabId)
+    {
+        if (Host.Store.ClearTab(tabId))
+            SetStatus("Cleared this tab (saved history is kept).", StatusKind.Info);
     }
 
     internal void MarkAllRead()

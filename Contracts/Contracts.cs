@@ -23,7 +23,11 @@ public enum FontRole : byte
 /// <summary>Item facts for the hover tooltip (Lumina Item / EventItem sheet). Strings are plain text.</summary>
 public sealed record ItemTooltip(
     uint ItemId, bool Hq, string Name, uint IconId, int ItemLevel, int EquipLevel,
-    string Category, byte Rarity, string Description, bool Untradable, bool Unique);
+    string Category, byte Rarity, string Description, bool Untradable, bool Unique,
+    bool CanEquip = false, bool UsedInRecipe = false);
+
+/// <summary>Status effect facts for hover tooltips (Lumina Status sheet).</summary>
+public sealed record StatusTooltip(uint StatusId, string Name, uint IconId, string Description);
 
 /// <summary>One frame of controller input as seen by PrimeChat. Pressed = went down this frame.</summary>
 public readonly record struct PadFrame(bool PadMode, GamepadButtons Pressed, GamepadButtons Held, Vector2 LeftStick, Vector2 RightStick);
@@ -82,6 +86,10 @@ public interface IChatHost
     string? KnownWorld(string playerName) => null;
     /// <summary>2026-12-06 pop out: the game's ScreenMode (0 windowed, 1 full screen, 2 borderless windowed), -1 unknown.</summary>
     int GameScreenMode => -1;
+    /// <summary>Game's LogNameType setting (0=Full, 1=Last initial, 2=First initial, 3=Initials).</summary>
+    int GameLogNameType => 0;
+    /// <summary>Real name of Linkshell 1-8 or CWLS 1-8 if joined, else null.</summary>
+    string? SendChannelName(SendChannel channel) => null;
 
     // ---- companion window (DESIGN.md §10) ----
     /// <summary>The companion app is connected right now.</summary>
@@ -107,6 +115,8 @@ public interface IChatHost
     /// draws no card; false: Prime Chat draws its own (the setting, a window outside the game, or the game's tooltip did not
     /// show). The bridge closes the game's tooltip once no item link is hovered (Core/GameItemTip.cs).</summary>
     bool HoverItemInGame(LinkInfo item, HudRect linkRect, bool fromPad) => false;
+    /// <summary>Status effect details for LinkKind.Status tooltips; null if unknown.</summary>
+    StatusTooltip? GetStatusTooltip(uint statusId) => null;
     /// <summary>Quest or Status name for LinkKind.Quest/Status tooltips; null if unknown.</summary>
     string? GetRowName(LinkKind kind, uint rowId);
     /// <summary>2026-12-12 party tags: every job's short name, role and icon from the game's ClassJob sheet (empty until read).</summary>
@@ -115,6 +125,14 @@ public interface IChatHost
     bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size);
     /// <summary>Opens the game map at the link's flag (IGameGui.OpenMapWithMapLink). False if the game refused.</summary>
     bool OpenMap(LinkInfo map);
+    bool TryOnItem(uint itemId) => false;
+    bool CompareItem(uint itemId) => false;
+    bool SearchForItem(uint itemId) => false;
+    bool SearchRecipesUsing(uint itemId) => false;
+    bool OpenQuestJournal(uint questId) => false;
+    bool ExaminePlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
+    bool OpenAdventurerPlate(string name, uint worldId, DateTimeOffset seenAt) => false;
+    bool TargetPlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
     /// <summary>Hands another plugin's link (LinkKind.Plugin) to the plugin that made it, through Dalamud's link handlers, as the
     /// game's chat does on a click. Only on the player's click. NotTaken when no handler took it, Failed when it threw.</summary>
     PluginLinkResult RunPluginLink(LinkInfo link, string text) => PluginLinkResult.NotTaken;
@@ -133,6 +151,10 @@ public interface IChatHost
     void OpenUrl(string url);
     /// <summary>Builds the token + data for "Link in chat" ("[Iron Ingot]" plus the HQ glyph when hq).</summary>
     PendingItemLink MakeItemLink(uint itemId, bool hq);
+    /// <summary>Searches auto-translate phrases matching query into <paramref name="into"/>.</summary>
+    void SearchCompletions(string query, System.Collections.Generic.List<CompletionEntry> into, int max = 20) { into.Clear(); }
+    /// <summary>Searches slash commands (game + plugins) matching query into <paramref name="into"/>.</summary>
+    void SearchCommands(string query, System.Collections.Generic.List<CommandEntry> into, int max = 20) { into.Clear(); }
     /// <summary>Opens the history folder in Windows Explorer (local only).</summary>
     void OpenHistoryFolder();
 

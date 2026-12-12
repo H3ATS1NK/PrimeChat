@@ -207,6 +207,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         offers.Start();
         capture.Start();
         focus.StartTellHook();
+        _ = Completions; // start loading auto-translate phrases off-thread
+        commands.StartLoad();
+        items.WarmRecipes();
         history.Start(Store, Math.Max(0, Settings.RestoreOnStart));
     }
 
@@ -248,10 +251,13 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try
         {
             var s = Settings;
-            if (!s.TellSound && !s.MentionSound) return;
+            if (!s.TellSound && !s.MentionSound && (s.ChannelSoundIds == null || s.ChannelSoundIds.Count == 0)) return;
             var se = 0;
             if (s.TellSound && msg.Channel == ChatChannel.TellIncoming && !msg.FromLocalPlayer) se = s.TellSoundId;
             else if (s.MentionSound && Mentions().Matches(msg)) se = s.MentionSoundId;
+            else if (!msg.FromLocalPlayer && s.ChannelSoundIds != null
+                     && s.ChannelSoundIds.TryGetValue(Channels.GroupOf(msg.Channel), out var groupSe) && groupSe > 0)
+                se = groupSe;
             if (se <= 0) return;
             var now = Environment.TickCount64;
             if (now - lastSoundAt < SoundGapMs) return; // a burst of tells plays one sound
@@ -376,7 +382,6 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     // ================= links =================
 
     public ItemTooltip? GetItemTooltip(uint itemId, bool hq) => items.GetItemTooltip(itemId, hq);
-
     /// <summary>2026-12-12 item link hover (Game/GameItemTooltip.cs). The game's tooltip only where it is safe and makes
     /// sense: the setting, logged in, the game's UI shown, Prime Chat drawn in the game window, a hover inside it, the draw
     /// on the game thread (measured each draw), and an item the game data knows. Otherwise Prime Chat's card.</summary>
@@ -399,9 +404,22 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     /// <summary>Diagnostics: the game's item tooltip for item links.</summary>
     internal GameItemTooltip ItemTip => itemTip;
+
+    public StatusTooltip? GetStatusTooltip(uint statusId) => items.GetStatusTooltip(statusId);
     public string? GetRowName(LinkKind kind, uint rowId) => items.GetRowName(kind, rowId);
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
     public bool OpenMap(LinkInfo map) => links.OpenMap(map);
+    public bool TryOnItem(uint itemId) => VanillaActions.TryOnItem(itemId);
+    public bool CompareItem(uint itemId) => VanillaActions.CompareItem(itemId);
+    public bool SearchForItem(uint itemId) => VanillaActions.SearchForItem(itemId);
+    public bool SearchRecipesUsing(uint itemId) => VanillaActions.SearchRecipesUsing(itemId);
+    public bool OpenQuestJournal(uint questId) => VanillaActions.OpenQuestJournal(questId);
+    public bool ExaminePlayer(string name, uint worldId, DateTimeOffset seenAt) =>
+        VanillaActions.ExaminePlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
+    public bool OpenAdventurerPlate(string name, uint worldId, DateTimeOffset seenAt) =>
+        VanillaActions.OpenAdventurerPlate(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
+    public bool TargetPlayer(string name, uint worldId, DateTimeOffset seenAt) =>
+        VanillaActions.TargetPlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
     public PluginLinkResult RunPluginLink(LinkInfo link, string text) => links.RunPluginLink(link, text);
     public string OpenPartyFinderListing(ulong listingId) => links.OpenPartyFinderListing(listingId);
 
@@ -600,6 +618,38 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         });
         return true;
     }
+    private volatile CompletionIndex completions = CompletionIndex.Empty;
+    private bool completionsRequested;
+
+    private CompletionIndex Completions
+    {
+        get
+        {
+            if (!completionsRequested)
+            {
+                completionsRequested = true;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { completions = CompletionSheet.Build(); }
+                    catch (Exception ex) { BridgeLog.Warn(ex, "completion sheet"); }
+                });
+            }
+            return completions;
+        }
+    }
+
+    private readonly CommandIndex commands = new();
+    private readonly LinkshellNames linkshellNames = new();
+
+    public int GameLogNameType { get; private set; }
+    public string? SendChannelName(SendChannel channel) => linkshellNames.For(channel);
+
+    public void SearchCompletions(string query, List<CompletionEntry> into, int max = 20) =>
+        Completions.Search(query, into, max);
+
+    public void SearchCommands(string query, List<CommandEntry> into, int max = 20) =>
+        commands.Search(query, into, max);
+
     public void OpenUrl(string url) => links.OpenUrl(url);
     public PendingItemLink MakeItemLink(uint itemId, bool hq) => links.MakeItemLink(itemId, hq);
     private Func<uint, bool, PendingItemLink>? makeLinkFn; // one delegate for the per-tick calls (no allocation per tick)
@@ -697,6 +747,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Group pose is different: the game keeps its chat log and input there (emote commands), so the normal
             // rules apply: when Dalamud does not draw PrimeChat in group pose, the game's chat comes back.
             var now = Environment.TickCount64;
+            linkshellNames.Update(loggedIn, now);
+            if (loggedIn && frame % 30 == 0)
+            {
+                try { if (Svc.GameConfig.TryGet(Dalamud.Game.Config.UiConfigOption.LogNameType, out uint lnt)) GameLogNameType = (int)lnt; }
+                catch { }
+            }
             var hidesUi = GameHidesUi();
             lastHidesUi = hidesUi;
             if (hidesUi) gameUiHiddenAt = now;

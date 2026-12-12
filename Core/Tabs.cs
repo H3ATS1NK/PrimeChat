@@ -35,6 +35,8 @@ public sealed class TabDefinition
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Tab";
     public HashSet<ChatChannel> Channels { get; set; } = new();
+    /// <summary>Optional sender relation filter (Local, Party, Alliance, Other...); empty means all sources.</summary>
+    public HashSet<RelationKind> AllowedSources { get; set; } = new();
     public List<FilterRule> Rules { get; set; } = new();
 
     /// <summary>Per-person tell tab: "Name@World" (or "Name" for same world). Null for normal tabs.</summary>
@@ -69,6 +71,9 @@ public sealed class TabDefinition
         if (other == null) return false;
         if (!string.Equals(TellPartner, other.TellPartner, StringComparison.Ordinal)) return false;
         if (!Channels.SetEquals(other.Channels)) return false;
+        var aSrc = AllowedSources ?? new HashSet<RelationKind>();
+        var bSrc = other.AllowedSources ?? new HashSet<RelationKind>();
+        if (!aSrc.SetEquals(bSrc)) return false;
         if (Rules.Count != other.Rules.Count) return false;
         for (var i = 0; i < Rules.Count; i++)
         {
@@ -84,6 +89,7 @@ public sealed class TabDefinition
     {
         var t = (TabDefinition)MemberwiseClone();
         t.Channels = Channels == null ? new HashSet<ChatChannel>() : new HashSet<ChatChannel>(Channels);
+        t.AllowedSources = AllowedSources == null ? new HashSet<RelationKind>() : new HashSet<RelationKind>(AllowedSources);
         t.Rules = Rules == null ? new List<FilterRule>() : Rules.ConvertAll(r => r?.Clone() ?? new FilterRule { Enabled = false });
         return t;
     }
@@ -116,6 +122,7 @@ public sealed class TabMatcher
     }
 
     private readonly HashSet<ChatChannel> channels;
+    private readonly HashSet<RelationKind>? allowedSources;
     private readonly Compiled[] includes;
     private readonly Compiled[] excludes;
     private readonly int[] invalid;
@@ -126,6 +133,7 @@ public sealed class TabMatcher
     {
         TabId = tab?.Id ?? "";
         channels = tab?.Channels != null ? new HashSet<ChatChannel>(tab.Channels) : new HashSet<ChatChannel>();
+        allowedSources = tab?.AllowedSources is { Count: > 0 } ? new HashSet<RelationKind>(tab.AllowedSources) : null;
 
         if (!string.IsNullOrWhiteSpace(tab?.TellPartner))
         {
@@ -184,6 +192,7 @@ public sealed class TabMatcher
         try
         {
             if (!channels.Contains(m.Channel)) return false;
+            if (allowedSources != null && !allowedSources.Contains(m.Source)) return false;
             if (partnerName != null)
             {
                 if (!Channels.IsTell(m.Channel)) return false;

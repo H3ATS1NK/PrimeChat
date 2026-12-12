@@ -22,8 +22,10 @@ public sealed class ChatSettings
     /// <summary>Font size in pixels before global scale. Clamped 12..40 by the UI.</summary>
     public float FontSizePx { get; set; } = 18f;
     public bool ShowTimestamps { get; set; } = true;
+    public TimestampClock TimestampClock { get; set; } = TimestampClock.Local;
     public bool Use24HourClock { get; set; } = true;
     public bool ShowSeconds { get; set; }
+    public NameDisplayMode NameDisplay { get; set; } = NameDisplayMode.Full;
     public bool BoldSenders { get; set; } = true;
     /// <summary>2026-12-11: Discord's text marks (*bold*, _italic_, "speech"...) are drawn as styling (<see cref="Core.TextMarks"/>).
     /// Display only: the message and what is sent keep the marks.</summary>
@@ -135,6 +137,12 @@ public sealed class ChatSettings
     /// <summary>Play a game sound effect (&lt;se.N&gt;, 1-16) when a tell arrives. Off by default.</summary>
     public bool TellSound { get; set; }
     public int TellSoundId { get; set; } = 1;
+    /// <summary>Optional per-channel-group sound effects (1-16, 0 = off).</summary>
+    public Dictionary<ChannelGroup, int> ChannelSoundIds { get; set; } = new();
+    /// <summary>Lock chat window position and size.</summary>
+    public bool LockWindow { get; set; }
+    /// <summary>Ignore mouse clicks on the chat window (click-through).</summary>
+    public bool ClickThrough { get; set; }
     /// <summary>2026-12-10: the input box's default channel follows where you are (see <see cref="Core.AutoChannel"/>).
     /// It changes only when the situation changes and never sends anything.</summary>
     public bool AutoChannel { get; set; } = true;
@@ -277,7 +285,14 @@ public sealed class ChatSettings
         HistoryExcludedChannels ??= new();
         HighlightKeywords ??= new();
         TellPartnerColours ??= new();
+        ChannelSoundIds ??= new();
         Tabs.RemoveAll(t => t == null);
+        foreach (var t in Tabs)
+        {
+            t.Channels ??= new();
+            t.AllowedSources ??= new();
+            t.Rules ??= new();
+        }
         HiddenTellTabs.RemoveAll(t => t == null);
         RepairLayout();
     }
@@ -290,6 +305,8 @@ public sealed class ChatSettings
         if (!Enum.IsDefined(PadButton)) PadButton = PadButtonMode.Auto;
         if (!Enum.IsDefined(PartyTags)) PartyTags = PartyTagMode.ColourAndJob;
         if (!Enum.IsDefined(ItemLinkHover)) ItemLinkHover = ItemHoverStyle.GameTooltip;
+        if (!Enum.IsDefined(TimestampClock)) TimestampClock = TimestampClock.Local;
+        if (!Enum.IsDefined(NameDisplay)) NameDisplay = NameDisplayMode.Full;
     }
 }
 

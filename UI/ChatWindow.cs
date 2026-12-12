@@ -257,7 +257,10 @@ internal sealed class ChatWindow : Window
             var s = ui.Host.Settings;
             var hoverDim = s.DimWhenNotHovered && !IsHovered && !IsFocused && !ui.Input.Active && !ui.PadKeyboard.IsOpen;
             BgAlpha = Math.Clamp(s.WindowOpacity, 0.2f, 1f) * (idle || hoverDim ? Math.Clamp(s.IdleOpacity, 0.05f, 1f) : 1f);
-            Flags = BaseFlags | (s.HideTitleBar ? ImGuiWindowFlags.NoTitleBar : ImGuiWindowFlags.None);
+            Flags = BaseFlags
+                    | (s.HideTitleBar ? ImGuiWindowFlags.NoTitleBar : ImGuiWindowFlags.None)
+                    | (s.LockWindow ? (ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize) : ImGuiWindowFlags.None)
+                    | (s.ClickThrough ? ImGuiWindowFlags.NoMouseInputs : ImGuiWindowFlags.None);
             if (uncollapseFrames > 0)
             {
                 uncollapseFrames--;

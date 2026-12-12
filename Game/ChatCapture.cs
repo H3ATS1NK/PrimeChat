@@ -180,7 +180,7 @@ internal sealed class ChatCapture : IDisposable
                 builder.Text(t.Text ?? "");
                 break;
             case AutoTranslatePayload at:
-                builder.Text(at.Text ?? "");
+                builder.AutoTranslate(at.Text);
                 break;
             case UIForegroundPayload fg:
                 if (fg.IsEnabled)

@@ -758,6 +758,23 @@ public sealed class ChatStore
         }
     }
 
+    /// <summary>Drops all in-memory lines of one tab (logs and history files untouched).</summary>
+    public bool ClearTab(string? tabId)
+    {
+        if (string.IsNullOrEmpty(tabId)) return false;
+        lock (gate)
+        {
+            var t = Find(tabId);
+            if (t == null) return false;
+            t.Feed.Clear();
+            t.Unread = 0;
+            t.FirstUnread = 0;
+            t.Version = t.Epoch = ++stamp;
+            version++;
+            return true;
+        }
+    }
+
     /// <summary>Drops all in-memory messages and unread counts (history files untouched).</summary>
     public void Clear()
     {

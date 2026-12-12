@@ -34,6 +34,9 @@ public readonly struct SenderPrefix
     /// <summary>True when the line shows a sender.</summary>
     public bool Shown => !string.IsNullOrEmpty(Name);
 
+    public SenderPrefix WithNameFormat(NameDisplayMode mode, int gameLogNameType) =>
+        Shown ? new SenderPrefix(Lead, NameFormat.Apply(Name, mode, gameLogNameType), Sep, Party, Alliance) : this;
+
     /// <summary>The whole prefix as one string (for measuring). An icon is not in it: the chat window measures that itself.</summary>
     public override string ToString() => Shown ? Lead + Alliance + Job + Name + Sep : "";
 

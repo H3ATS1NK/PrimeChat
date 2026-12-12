@@ -148,10 +148,12 @@ internal sealed class SettingsWindow : Window
         if (s.ShowTimestamps)
         {
             ImGui.Indent();
+            Choice("Clock", "##pc_clock", (int)s.TimestampClock, v => s.TimestampClock = (TimestampClock)v, ClockNames);
             Check("24-hour clock", s.Use24HourClock, v => s.Use24HourClock = v);
             Check("Show seconds", s.ShowSeconds, v => s.ShowSeconds = v);
             ImGui.Unindent();
         }
+        Choice("Player names", "##pc_names", (int)s.NameDisplay, v => s.NameDisplay = (NameDisplayMode)v, NameDisplayNames);
         Check("Bold sender names", s.BoldSenders, v => s.BoldSenders = v);
         Check("Show Discord text marks as styling", s.TextMarks, v => s.TextMarks = v);
         if (ImGui.IsItemHovered())
@@ -189,6 +191,8 @@ internal sealed class SettingsWindow : Window
         if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
         Check("No border", s.NoBorder, v => s.NoBorder = v);
         PrimeTheme.Tooltip("No line around the chat window, for a minimal look.");
+        Check("Lock window position and size", s.LockWindow, v => s.LockWindow = v);
+        Check("Click-through (ignore mouse)", s.ClickThrough, v => s.ClickThrough = v);
         Check("Dim when idle", s.DimWhenIdle, v => s.DimWhenIdle = v);
         if (s.DimWhenIdle)
         {
@@ -261,6 +265,21 @@ internal sealed class SettingsWindow : Window
     }
 
     private static readonly string[] PartyTagNames = { "Off", "Colour", "Colour + job", "Colour + icon" };
+    private static readonly string[] ClockNames = { "Local", "Server (ST)", "Eorzea (ET)" };
+    private static readonly string[] NameDisplayNames = { "Full", "F. Last", "First L.", "F. L.", "Follow game" };
+    private static readonly ChannelGroup[] SoundGroups =
+    {
+        ChannelGroup.Say, ChannelGroup.Shout, ChannelGroup.Yell, ChannelGroup.Party, ChannelGroup.Alliance,
+        ChannelGroup.FreeCompany, ChannelGroup.Linkshell, ChannelGroup.CrossLinkshell,
+        ChannelGroup.NoviceNetwork, ChannelGroup.PvPTeam, ChannelGroup.Emote,
+    };
+    private static readonly (string Label, RelationKind Kind)[] SourceKinds =
+    {
+        ("You", RelationKind.LocalPlayer),
+        ("Party", RelationKind.PartyMember),
+        ("Alliance", RelationKind.AllianceMember),
+        ("Other players", RelationKind.OtherPlayer),
+    };
     private static readonly string[] TabRowNames = { "Top", "Bottom" };
     private static readonly string[] PickerNames = { "Short tag", "Full name" };
     private static readonly string[] ItemHoverNames = { "Game tooltip", "Prime Chat" };
@@ -346,6 +365,29 @@ internal sealed class SettingsWindow : Window
         Hint("It stays until you have seen the tell. Ctrl+R (or /pchat reply) answers the last tell from anywhere in Prime Chat.");
         Check("Play a sound for an incoming tell", s.TellSound, v => s.TellSound = v);
         if (s.TellSound) SoundPicker("##pc_tsnd", s.TellSoundId, v => s.TellSoundId = v);
+
+        if (ImGui.CollapsingHeader("Channel notification sounds"))
+        {
+            Hint("Optional sound effect per channel group (0 = Off, 1-16 = <se.N>).");
+            foreach (var g in SoundGroups)
+            {
+                ImGui.PushID((int)g);
+                var cur = s.ChannelSoundIds.TryGetValue(g, out var val) ? Math.Clamp(val, 0, 16) : 0;
+                ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
+                if (ImGui.SliderInt(Channels.GroupName(g), ref cur, 0, 16, cur == 0 ? "Off" : "<se.%d>"))
+                {
+                    if (cur <= 0) s.ChannelSoundIds.Remove(g);
+                    else s.ChannelSoundIds[g] = Math.Clamp(cur, 1, 16);
+                }
+                if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+                if (cur > 0)
+                {
+                    ImGui.SameLine();
+                    if (PrimeTheme.SmallButton("Test")) ui.Host.PreviewSound(cur);
+                }
+                ImGui.PopID();
+            }
+        }
     }
 
     /// <summary>The game's chat sound effects 1-16 (like &lt;se.1&gt;), with a Test button. Played only for you.</summary>
@@ -618,6 +660,22 @@ internal sealed class SettingsWindow : Window
             if (PrimeTheme.SmallButton("Reset channels to the preset"))
             {
                 tab.Channels = TabPresets.Create(tab.PresetKey).Channels;
+                Changed(true);
+            }
+        }
+
+        // ---- sources
+        Header("Sender sources");
+        Hint("Leave all unchecked to show every sender. Checked items limit this tab to those sources.");
+        var srcs = tab.AllowedSources ??= new HashSet<RelationKind>();
+        for (var i = 0; i < SourceKinds.Length; i++)
+        {
+            var (label, kind) = SourceKinds[i];
+            if (i > 0) ImGui.SameLine();
+            var on = srcs.Contains(kind);
+            if (ImGui.Checkbox(label + "##src", ref on))
+            {
+                if (on) srcs.Add(kind); else srcs.Remove(kind);
                 Changed(true);
             }
         }

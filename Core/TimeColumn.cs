@@ -24,14 +24,23 @@ public static class TimeColumn
     /// digit d, plus the space after the time. measure: the width of a string in the font the time is drawn in. Ten (or
     /// twenty) measures; the caller keeps the result per font and format.
     /// </summary>
-    public static float Width(bool h24, bool seconds, Func<string, float> measure)
+    public static float Width(bool h24, bool seconds, Func<string, float> measure) =>
+        Width(h24, seconds, TimestampClock.Local, measure);
+
+    public static float Width(bool h24, bool seconds, TimestampClock clock, Func<string, float> measure)
     {
         var w = 0f;
         var suffixes = h24 ? new[] { "" } : new[] { " AM", " PM" };
+        var zone = clock switch
+        {
+            TimestampClock.ServerUtc => " ST",
+            TimestampClock.Eorzea => " ET",
+            _ => "",
+        };
         for (var d = '0'; d <= '9'; d++)
         {
             var digits = new string(d, 2) + ":" + new string(d, 2) + (seconds ? ":" + new string(d, 2) : "");
-            foreach (var s in suffixes) w = Math.Max(w, measure(digits + s + " "));
+            foreach (var s in suffixes) w = Math.Max(w, measure(digits + s + zone + " "));
         }
         return w;
     }

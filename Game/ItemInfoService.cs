@@ -21,15 +21,59 @@ internal sealed class ItemInfoService
     private const uint EventItemStart = 2_000_000;
 
     private readonly Dictionary<(uint Id, bool Hq), ItemTooltip?> tips = new();
+    private readonly Dictionary<uint, StatusTooltip?> statuses = new();
     private readonly Dictionary<(LinkKind Kind, uint Id), string?> names = new();
     private readonly Dictionary<(uint Id, bool Hq), Dalamud.Interface.Textures.ISharedImmediateTexture> icons = new(); // draw thread only
+    private volatile HashSet<uint>? recipeIngredients;
+    private bool recipesRequested;
+
+    public void WarmRecipes()
+    {
+        if (recipesRequested) return;
+        recipesRequested = true;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var sheet = Svc.Data.GetExcelSheet<Recipe>();
+                if (sheet == null) return;
+                var set = new HashSet<uint>();
+                foreach (var row in sheet)
+                {
+                    foreach (var ing in row.Ingredient)
+                    {
+                        if (ing.RowId != 0) set.Add(ing.RowId);
+                    }
+                }
+                recipeIngredients = set;
+            }
+            catch (Exception ex) { BridgeLog.Warn(ex, "recipe ingredient index"); }
+        });
+    }
+
+    public StatusTooltip? GetStatusTooltip(uint statusId)
+    {
+        if (statusId == 0) return null;
+        if (statuses.TryGetValue(statusId, out var cached)) return cached;
+        StatusTooltip? tip = null;
+        try
+        {
+            if (Svc.Data.GetExcelSheet<Status>().TryGetRow(statusId, out var st))
+                tip = new StatusTooltip(statusId, Clean(st.Name.ExtractText()), st.Icon, Clean(st.Description.ExtractText()));
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "status tooltip lookup"); }
+        if (statuses.Count >= MaxCache) statuses.Clear();
+        statuses[statusId] = tip;
+        return tip;
+    }
 
     public ItemTooltip? GetItemTooltip(uint itemId, bool hq)
     {
         var key = (itemId, hq);
-        if (tips.TryGetValue(key, out var cached)) return cached;
+        if (tips.TryGetValue(key, out var cached))
+            return cached == null || cached.UsedInRecipe || recipeIngredients == null ? cached : cached with { UsedInRecipe = recipeIngredients.Contains(itemId) };
         ItemTooltip? tip = null;
-        try { tip = Build(itemId, hq); }
+        try { tip = Build(itemId, hq, recipeIngredients?.Contains(itemId) ?? false); }
         catch (Exception ex) { BridgeLog.Warn(ex, "item tooltip lookup"); }
         if (tips.Count >= MaxCache) tips.Clear();
         tips[key] = tip;
@@ -89,7 +133,7 @@ internal sealed class ItemInfoService
         }
     }
 
-    private static ItemTooltip? Build(uint itemId, bool hq)
+    private static ItemTooltip? Build(uint itemId, bool hq, bool usedInRecipe)
     {
         if (itemId == 0) return null;
         if (itemId >= EventItemStart)
@@ -102,6 +146,7 @@ internal sealed class ItemInfoService
         try { category = r.ItemUICategory.ValueNullable?.Name.ExtractText() ?? ""; } catch { }
         string description = "";
         try { description = Clean(r.Description.ExtractText()); } catch { }
+        var canEquip = r.EquipSlotCategory.RowId != 0;
         return new ItemTooltip(
             itemId,
             hq && r.CanBeHq,
@@ -113,7 +158,9 @@ internal sealed class ItemInfoService
             r.Rarity,
             description,
             r.IsUntradable,
-            r.IsUnique);
+            r.IsUnique,
+            canEquip,
+            usedInRecipe);
     }
 
     /// <summary>Drops soft hyphens (German item names) so names look and match like the game shows them.</summary>

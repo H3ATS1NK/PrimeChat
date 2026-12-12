@@ -78,6 +78,9 @@ internal struct FontSet
 internal struct LayoutStyle
 {
     public bool Timestamps, H24, Seconds, BoldSenders, TextMarks;
+    public TimestampClock Clock;
+    public NameDisplayMode NameMode;
+    public int GameLogNameType;
     /// <summary>Which lines mention the player (first name, last name, keywords); null = none.</summary>
     public MentionMatcher? Mentions;
     /// <summary>Mentions.Key, for the layout cache key.</summary>
@@ -89,7 +92,8 @@ internal struct LayoutStyle
     /// <summary>Alliance lines show the sender's alliance (Core.AllianceLetters).</summary>
     public bool AllianceTags;
     /// <summary>The flags that change wrapping, as one number for the layout cache key (a setting that is not here never re-measures the feed).</summary>
-    public readonly int FlagsKey => (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0)
+    public readonly int FlagsKey => ((int)Clock << 10) | ((int)NameMode << 12) | ((GameLogNameType & 7) << 15)
+                                    | (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0)
                                     | ((int)PartyTags << 5) | (Jobs is { Count: > 0 } ? 256 : 0) | (AllianceTags ? 512 : 0);
 }
 
@@ -145,6 +149,7 @@ internal sealed class LineLayout
         // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; its menu holds the player's)
         action = ActionLines.HidesName(m, style.TextMarks);
         var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags);
+        who = who.WithNameFormat(style.NameMode, style.GameLogNameType);
         if (who.Shown)
         {
             var senderFont = style.BoldSenders ? BoldOrRegular(who.Name) : FontRole.Regular;
@@ -222,18 +227,20 @@ internal sealed class LineLayout
     /// <summary>Width of the time column at the small font (Core.TimeColumn: every digit, AM and PM), kept per format and font.</summary>
     private float TimeColumnWidth(in LayoutStyle style)
     {
-        var key = (style.H24 ? 1 : 0) | (style.Seconds ? 2 : 0);
+        var key = (style.H24 ? 1 : 0) | (style.Seconds ? 2 : 0) | ((int)style.Clock << 2);
         if (key == timeColKey && Math.Abs(fonts.SmallSize - timeColSize) < 0.01f && fonts.Small.Equals(timeColFont)) return timeColW;
         timeColKey = key;
         timeColSize = fonts.SmallSize;
         timeColFont = fonts.Small;
-        return timeColW = TimeColumn.Width(style.H24, style.Seconds, measureSmall ??= s => Measure(s, FontRole.Small));
+        return timeColW = TimeColumn.Width(style.H24, style.Seconds, style.Clock, measureSmall ??= s => Measure(s, FontRole.Small));
     }
 
     private Func<string, float>? measureSmall;
 
     public static string FormatTime(DateTimeOffset utc, in LayoutStyle style, bool longDate)
     {
+        if (style.Clock != TimestampClock.Local)
+            return ClockFormat.Format(utc, style.Clock, style.H24, style.Seconds, longDate);
         var local = utc.ToLocalTime();
         var fmt = TimeColumn.Format(style.H24, style.Seconds);
         if (longDate) fmt = "yyyy-MM-dd " + fmt;
