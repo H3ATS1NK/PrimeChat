@@ -459,6 +459,7 @@ internal sealed unsafe class InputFocus
     /// <summary>The text to Prime Chat's input; an item placeholder in it brings the game's linked item along.</summary>
     private void HandOver(string text, IChatUi ui, Func<uint, bool, PendingItemLink> makeLink, bool focus)
     {
+        var isLink = GameBox.NeedsTrailingSpace(text, GameLinkWords.Links);
         PendingItemLink? item = null;
         if (GameBox.Contains(text, GameLinkWords.Item))
         {
@@ -470,7 +471,7 @@ internal sealed unsafe class InputFocus
             }
             catch (Exception ex) { BridgeLog.Warn(ex, "read the game's linked item"); } // the placeholder stays: the game fills it in
         }
-        ui.TakeFromGameBox(text, item, GameLinkWords.Item, focus);
+        ui.TakeFromGameBox(text, item, GameLinkWords.Item, focus, isLink);
     }
 
     /// <summary>The box's text (macros as their text, as Dalamud reads them). "" when empty or unreadable.</summary>

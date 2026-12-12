@@ -697,6 +697,7 @@ public static class HistoryCodec
                         w.WriteString("x", Clean(s.Text ?? ""));
                         if (s.Color.HasValue) w.WriteNumber("col", s.Color.Value);
                         if (s.Italic) w.WriteBoolean("it", true);
+                        if (s.InlineIcon != 0) w.WriteNumber("ic", s.InlineIcon);
                         if (s.Link is { Kind: not LinkKind.Plugin }) WriteLink(w, s.Link); // another plugin's link: this session only
                         w.WriteEndObject();
                     }
@@ -778,7 +779,8 @@ public static class HistoryCodec
                 {
                     if (s.ValueKind != JsonValueKind.Object) continue;
                     var text = Str(s, "x");
-                    if (text.Length == 0) continue;
+                    var inlineIcon = Num(s, "ic");
+                    if (text.Length == 0 && inlineIcon == 0) continue;
                     uint? col = s.TryGetProperty("col", out var c) && c.TryGetUInt32(out var cv) ? cv : null;
                     LinkInfo? link = null;
                     if (s.TryGetProperty("l", out var l) && l.ValueKind == JsonValueKind.Object)
@@ -787,7 +789,7 @@ public static class HistoryCodec
                         if (link != null && prevLink != null && LinkEquals(prevLink, link)) link = prevLink;
                     }
                     prevLink = link;
-                    segments.Add(new Segment { Text = text, Color = col, Italic = Bool(s, "it"), Link = link });
+                    segments.Add(new Segment { Text = text, Color = col, Italic = Bool(s, "it"), Link = link, InlineIcon = inlineIcon });
                 }
             }
 

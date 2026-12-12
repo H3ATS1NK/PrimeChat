@@ -32,6 +32,7 @@ internal sealed class ChatCapture : IDisposable
     public ChatCapture(ChatHost host)
     {
         this.host = host;
+        builder.KeepGraphicIcons = true;
     }
 
     public void Start()

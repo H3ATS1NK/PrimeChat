@@ -174,6 +174,8 @@ internal sealed class SettingsWindow : Window
         Check("Date lines between days", s.DayDividers, v => s.DayDividers = v);
         Check("Compact lines (the game's tight line spacing)", s.CompactMode, v => s.CompactMode = v);
         Check("Standard emotes a little dimmer", s.DimEmotes, v => s.DimEmotes = v);
+        Check("Draw game icons inside chat lines", s.InlineGameIcons, v => s.InlineGameIcons = v);
+        Hint("Draws real icons (role, job, mentor, button marks) from the game's icon sheet; off shows text tags like [Tank].");
         Check("Game font for the tab row, its menus and the headings", s.GameFontForUi, v =>
         {
             s.GameFontForUi = v;

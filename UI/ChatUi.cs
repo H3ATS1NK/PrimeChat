@@ -266,11 +266,11 @@ public sealed class ChatUi : IChatUi
         Pending.Enqueue(() => Input.InsertItemLink(link, source));
     }
 
-    public void TakeFromGameBox(string text, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus)
+    public void TakeFromGameBox(string text, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus, bool isLink = true)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         if (focus) { Open(); Main.RequestFocus = true; }
-        Pending.Enqueue(() => Input.TakeFromGameBox(text, item, itemPlaceholders, focus));
+        Pending.Enqueue(() => Input.TakeFromGameBox(text, item, itemPlaceholders, focus, isLink));
     }
 
     public void Dispose()
@@ -316,6 +316,9 @@ public sealed class ChatUi : IChatUi
         Style.PartyTags = s.PartyTags;
         Style.Jobs = Host.Jobs;
         Style.AllianceTags = s.AllianceTags;
+        Style.InlineGameIcons = s.InlineGameIcons;
+        Style.FontIconsReady = Host.FontIconsReady;
+        Style.FontIconAspect = fontIconAspectFn ??= Host.FontIconAspect;
         if (s.MyColour != ownMine || SettingsVersion != ownVersion)
         {
             // your own colours (this PC only): rebuilt when one changes, live while a picker is dragged
@@ -327,6 +330,7 @@ public sealed class ChatUi : IChatUi
     }
 
     private long slashTypedAt = long.MinValue / 2;
+    private Func<uint, float>? fontIconAspectFn;
 
     /// <summary>A '/' character was typed within the last 400 ms (seen in ImGui's input queue).</summary>
     internal bool SlashTypedRecently() => Environment.TickCount64 - slashTypedAt < 400;

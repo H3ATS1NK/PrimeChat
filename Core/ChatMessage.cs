@@ -103,6 +103,9 @@ public sealed class Segment
     /// <summary>The link this run belongs to, or null. Consecutive runs of the same link share the same instance (reference equality).</summary>
     public LinkInfo? Link { get; init; }
 
+    /// <summary>Inline game BitmapFontIcon id (0 = none). Text holds the fallback word (e.g. "[Tank]") if known.</summary>
+    public uint InlineIcon { get; init; }
+
     public static Segment Plain(string text) => new() { Text = text };
 }
 

@@ -73,9 +73,9 @@ public static class TextMarks
         while (i < segments.Count)
         {
             var seg = segments[i];
-            if (seg.Link != null)
+            if (seg.Link != null || seg.InlineIcon != 0)
             {
-                if (seg.Text.Length > 0) result.Add(new MarkPiece(seg, raw, seg.Text, GameItalic(seg)));
+                if (seg.Text.Length > 0 || seg.InlineIcon != 0) result.Add(new MarkPiece(seg, raw, seg.Text, GameItalic(seg)));
                 raw += seg.Text.Length;
                 i++;
                 continue;
@@ -83,7 +83,7 @@ public static class TextMarks
             // a stretch of text segments
             var j = i;
             var sb = new StringBuilder();
-            while (j < segments.Count && segments[j].Link == null) { sb.Append(segments[j].Text); j++; }
+            while (j < segments.Count && segments[j].Link == null && segments[j].InlineIcon == 0) { sb.Append(segments[j].Text); j++; }
             var text = sb.ToString();
             var spans = Parse(text);
             // cut each span at segment boundaries
@@ -268,7 +268,7 @@ public static class TextMarks
         var raw = 0;
         foreach (var s in segments)
         {
-            if (s.Text.Length > 0) result.Add(new MarkPiece(s, raw, s.Text, GameItalic(s)));
+            if (s.Text.Length > 0 || s.InlineIcon != 0) result.Add(new MarkPiece(s, raw, s.Text, GameItalic(s)));
             raw += s.Text.Length;
         }
         return result;

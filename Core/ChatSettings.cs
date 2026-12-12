@@ -161,6 +161,8 @@ public sealed class ChatSettings
     public bool CompactMode { get; set; }
     /// <summary>Emote lines are drawn a little dimmer so conversation stands out.</summary>
     public bool DimEmotes { get; set; } = true;
+    /// <summary>Draw FFXIV bitmap icons (job/role/mentor/button icons) as inline graphics when available.</summary>
+    public bool InlineGameIcons { get; set; } = true;
     /// <summary>No title bar (like the game's chat); search, controller and settings move to the tab row.</summary>
     public bool HideTitleBar { get; set; }
     /// <summary>The game's own font (Axis) for the tab row, its menus and the headings in PrimeChat's windows. The chat text uses <see cref="Font"/>.</summary>

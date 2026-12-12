@@ -90,6 +90,10 @@ public static class GameBox
         return false;
     }
 
+    /// <summary>True when moved game-box text is a link placeholder that wants a trailing space after insertion.</summary>
+    public static bool NeedsTrailingSpace(string? text, IReadOnlyList<string>? linkPlaceholders) =>
+        Contains(text, linkPlaceholders);
+
     /// <summary>
     /// The text with each item placeholder replaced by the item link's token, at most <paramref name="room"/> of them;
     /// each replaced one adds <paramref name="item"/> to <paramref name="added"/> (the input sends each as a real item

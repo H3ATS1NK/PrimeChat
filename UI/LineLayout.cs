@@ -37,6 +37,9 @@ internal struct Run
     public MarkStyle Style;
     /// <summary>A game icon drawn in place of text (a party member's job icon), 0 for a text run. Text is "" then.</summary>
     public uint Icon;
+    /// <summary>An inline bitmap icon from gfdata.gfd / fonticon_ps5.tex (0 = none).</summary>
+    public uint FontIcon;
+    public float FontIconAspect;
 }
 
 /// <summary>A message laid out into visual lines for one width / font generation / settings version.</summary>
@@ -105,8 +108,13 @@ internal struct LayoutStyle
     public JobTable? Jobs;
     /// <summary>Alliance lines show the sender's alliance (Core.AllianceLetters).</summary>
     public bool AllianceTags;
+    /// <summary>Draw inline game icons (role/job/mentor/controller glyphs) as graphics when loaded.</summary>
+    public bool InlineGameIcons;
+    public bool FontIconsReady;
+    public Func<uint, float>? FontIconAspect;
     /// <summary>The flags that change wrapping, as one number for the layout cache key (a setting that is not here never re-measures the feed).</summary>
-    public readonly int FlagsKey => ((int)Clock << 10) | ((int)NameMode << 12) | ((GameLogNameType & 7) << 15)
+    public readonly int FlagsKey => (InlineGameIcons ? (1 << 18) : 0) | (FontIconsReady ? (1 << 19) : 0)
+                                    | ((int)Clock << 10) | ((int)NameMode << 12) | ((GameLogNameType & 7) << 15)
                                     | (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0)
                                     | ((int)PartyTags << 5) | (Jobs is { Count: > 0 } ? 256 : 0) | (AllianceTags ? 512 : 0);
 }
@@ -200,6 +208,15 @@ internal sealed class LineLayout
         foreach (var piece in pieces)
         {
             var seg = piece.Seg;
+            if (seg.InlineIcon != 0 && style.InlineGameIcons && style.FontIconAspect != null)
+            {
+                var asp = style.FontIconAspect(seg.InlineIcon);
+                if (asp > 0f)
+                {
+                    AddFontIcon(seg.InlineIcon, asp, seg.Link);
+                    continue;
+                }
+            }
             var text = piece.Text;
             if (string.IsNullOrEmpty(text)) continue;
             var ck = seg.Color.HasValue ? RunColour.Explicit : RunColour.Channel;
@@ -282,6 +299,15 @@ internal sealed class LineLayout
         if (x + w > width && x > indent + 0.5f) NewLine();
         runs.Add(new Run { Text = "", X = x, W = w, ColourKind = RunColour.Channel, Font = FontRole.Regular, Link = link, Style = mark, Icon = icon });
         x += w;
+    }
+
+    private void AddFontIcon(uint iconId, float aspect, LinkInfo? link)
+    {
+        var iconW = IconSide() * aspect;
+        var adv = iconW + Math.Max(1f, IconSide() * 0.1f);
+        if (x + adv > width && x > indent + 0.5f) NewLine();
+        runs.Add(new Run { Text = "", X = x, W = adv, ColourKind = RunColour.Channel, Font = FontRole.Regular, Link = link, Style = mark, FontIcon = iconId, FontIconAspect = aspect });
+        x += adv;
     }
 
     private void AddPiece(string text, FontRole font, RunColour ck, uint col, LinkInfo? link, bool match, bool noBreak)

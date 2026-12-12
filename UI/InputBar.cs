@@ -173,19 +173,20 @@ internal sealed class InputBar
     /// item placeholder becomes the linked item as one of this box's item links (Core/GameBox.cs; ItemLinkSource.GameChatLink),
     /// up to the usual ten; other placeholders ("&lt;flag&gt;" ...) stay as text and the game fills them in on send.
     /// </summary>
-    public void TakeFromGameBox(string boxText, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus)
+    public void TakeFromGameBox(string boxText, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus, bool isLink = true)
     {
-        var t = (boxText ?? "").Trim();
+        var t = isLink ? (boxText ?? "").Trim() : (boxText ?? "").TrimStart('\r', '\n');
         if (t.Length == 0) return;
         var added = new List<PendingItemLink>(1);
         var link = item != null && ItemLinkPolicy.Allowed(ItemLinkSource.GameChatLink) ? item : null;
         t = GameBox.WithItemLinks(t, itemPlaceholders, link, MaxLinks - pending.Count, added);
         pending.AddRange(added);
         var current = text;
-        var sep = current.Length == 0 || current.EndsWith(' ') ? "" : " ";
-        Append(sep + t + " ");
+        var sep = current.Length == 0 || char.IsWhiteSpace(current[^1]) ? "" : " ";
+        var trail = isLink || added.Count > 0 ? " " : "";
+        Append(sep + t + trail);
         if (focus) { focusRequested = true; moveCursorToEnd = true; }
-        if (current.Trim().Length > 0) ui.SetStatus("Added to the end of your line.", StatusKind.Info);
+        if (current.Trim().Length > 0 && (isLink || added.Count > 0)) ui.SetStatus("Added to the end of your line.", StatusKind.Info);
     }
 
     private const int MaxLinks = 10;

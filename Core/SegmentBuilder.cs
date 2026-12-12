@@ -32,12 +32,17 @@ public sealed class SegmentBuilder
 {
     private readonly struct Run
     {
-        public Run(string text, uint? color, bool italic, LinkInfo? link) { Text = text; Color = color; Italic = italic; Link = link; }
+        public Run(string text, uint? color, bool italic, LinkInfo? link, uint inlineIcon = 0)
+        { Text = text; Color = color; Italic = italic; Link = link; InlineIcon = inlineIcon; }
         public readonly string Text;
         public readonly uint? Color;
         public readonly bool Italic;
         public readonly LinkInfo? Link;
+        public readonly uint InlineIcon;
     }
+
+    /// <summary>When true, preserves graphic icon ids (Core.GfdAtlas) on emitted segments alongside fallback text.</summary>
+    public bool KeepGraphicIcons { get; set; }
 
     private readonly List<Run> runs = new();
     private readonly List<uint?> colors = new(); // null: the line's channel colour
@@ -108,6 +113,16 @@ public sealed class SegmentBuilder
     /// else nothing.</summary>
     public void Icon(uint iconId)
     {
+        if (KeepGraphicIcons)
+        {
+            if (iconId == 0 || iconId > 255) return;
+            FlushCurrent();
+            var w = IconWords.For(iconId);
+            var fallback = w != null ? "[" + w + "]" : "";
+            var col = w != null ? IconWords.Rgba : (colors.Count > 0 ? colors[^1] : null);
+            runs.Add(new Run(fallback, col, italic, link, iconId));
+            return;
+        }
         var word = IconWords.For(iconId);
         if (word == null) return;
         PushColor(IconWords.Rgba);
@@ -151,6 +166,11 @@ public sealed class SegmentBuilder
             result = new List<Segment>(runs.Count + 2);
             foreach (var r in runs)
             {
+                if (r.InlineIcon != 0)
+                {
+                    result.Add(new Segment { Text = r.Text, Color = r.Color, Italic = r.Italic, Link = r.Link, InlineIcon = r.InlineIcon });
+                    continue;
+                }
                 if (r.Link != null) { Emit(result, r.Text, r.Color, r.Italic, r.Link); continue; }
                 var urls = UrlDetector.Find(r.Text);
                 if (urls.Count == 0) { Emit(result, r.Text, r.Color, r.Italic, null); continue; }
@@ -182,7 +202,7 @@ public sealed class SegmentBuilder
         if (into.Count > 0)
         {
             var last = into[^1];
-            if (last.Color == color && last.Italic == italic && ReferenceEquals(last.Link, link))
+            if (last.InlineIcon == 0 && last.Color == color && last.Italic == italic && ReferenceEquals(last.Link, link))
             {
                 into[^1] = new Segment { Text = last.Text + text, Color = color, Italic = italic, Link = link };
                 return;
@@ -199,7 +219,7 @@ public sealed class SegmentBuilder
         if (runs.Count > 0)
         {
             var last = runs[^1];
-            if (last.Color == curColor && last.Italic == curItalic && ReferenceEquals(last.Link, curLink))
+            if (last.InlineIcon == 0 && last.Color == curColor && last.Italic == curItalic && ReferenceEquals(last.Link, curLink))
             {
                 runs[^1] = new Run(last.Text + text, curColor, curItalic, curLink);
                 return;

@@ -209,6 +209,16 @@ internal sealed class LinePainter
                 }
                 continue;
             }
+            if (run.FontIcon != 0)
+            {
+                if (ui.Host.TryGetFontIcon(run.FontIcon, out var tex, out var uv0, out var uv1, out var asp))
+                {
+                    var side = fonts.RegularSize;
+                    var at = new Vector2(p.X + run.X, p.Y + fonts.YOffset(FontRole.Regular));
+                    dl.AddImage(tex, at, at + new Vector2(side * asp, side), uv0, uv1, Theme.MulAlpha(0xFFFFFFFFu, alpha));
+                }
+                continue;
+            }
             var pos = new Vector2(p.X + run.X, p.Y + fonts.YOffset(run.Font));
             if (run.Match) dl.AddRectFilled(new Vector2(p.X + run.X, p.Y), new Vector2(p.X + run.X + run.W, p.Y + lineH), Theme.MatchBg);
             var vtx = run.Style != MarkStyle.None ? MarkDraw.VertexCount(dl) : 0;

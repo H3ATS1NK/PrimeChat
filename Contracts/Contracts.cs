@@ -123,6 +123,12 @@ public interface IChatHost
     JobTable Jobs => JobTable.Empty;
     /// <summary>Game icon texture (cached by Dalamud). False while loading or unknown.</summary>
     bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size);
+    bool FontIconsReady => false;
+    float FontIconAspect(uint iconId) => 0f;
+    bool TryGetFontIcon(uint iconId, out ImTextureID texture, out Vector2 uv0, out Vector2 uv1, out float aspect)
+    {
+        texture = default; uv0 = default; uv1 = default; aspect = 0f; return false;
+    }
     /// <summary>Opens the game map at the link's flag (IGameGui.OpenMapWithMapLink). False if the game refused.</summary>
     bool OpenMap(LinkInfo map);
     bool TryOnItem(uint itemId) => false;
@@ -231,7 +237,7 @@ public interface IChatUi : IDisposable
     /// item placeholder in it becomes <paramref name="item"/>'s link (ItemLinkSource.GameChatLink); other text stays as it
     /// is. focus: put the cursor there (the game's Link opened its box), else the text only waits there. Nothing is sent.
     /// </summary>
-    void TakeFromGameBox(string text, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus) { }
+    void TakeFromGameBox(string text, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus, bool isLink = true) { }
     /// <summary>A line was dropped before the game took it (e.g. logout right after Enter): show why, never "sent".</summary>
     void ReportNotSent(string message) { }
     /// <summary>Good news from the framework thread (e.g. the game took a friend request): show it as info.</summary>

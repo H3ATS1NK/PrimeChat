@@ -209,6 +209,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         focus.StartTellHook();
         _ = Completions; // start loading auto-translate phrases off-thread
         commands.StartLoad();
+        fontIcons.StartLoad();
         items.WarmRecipes();
         System.Threading.Tasks.Task.Run(() =>
         {
@@ -418,6 +419,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public StatusTooltip? GetStatusTooltip(uint statusId) => items.GetStatusTooltip(statusId);
     public string? GetRowName(LinkKind kind, uint rowId) => items.GetRowName(kind, rowId);
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
+    public bool FontIconsReady => fontIcons.Ready;
+    public float FontIconAspect(uint iconId) => fontIcons.AspectOf(iconId);
+    public bool TryGetFontIcon(uint iconId, out ImTextureID texture, out Vector2 uv0, out Vector2 uv1, out float aspect) =>
+        fontIcons.TryGet(iconId, out texture, out uv0, out uv1, out aspect);
     public bool OpenMap(LinkInfo map) => links.OpenMap(map);
     public bool TryOnItem(uint itemId) => VanillaActions.TryOnItem(itemId);
     public bool CompareItem(uint itemId) => VanillaActions.CompareItem(itemId);
@@ -650,6 +655,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     private readonly CommandIndex commands = new();
     private readonly LinkshellNames linkshellNames = new();
+    private readonly FontIconAtlas fontIcons = new();
 
     public int GameLogNameType { get; private set; }
     public string? SendChannelName(SendChannel channel) => linkshellNames.For(channel);
