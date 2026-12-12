@@ -298,6 +298,8 @@ public sealed class ChatUi : IChatUi
         Style.Seconds = s.ShowSeconds;
         Style.BoldSenders = s.BoldSenders;
         Style.TextMarks = s.TextMarks;
+        Style.PartyTags = s.PartyTags;
+        Style.Jobs = Host.Jobs;
         if (s.MyColour != ownMine || SettingsVersion != ownVersion)
         {
             // your own colours (this PC only): rebuilt when one changes, live while a picker is dragged

@@ -649,7 +649,7 @@ public sealed class JsonlHistoryStore : IHistoryStore
 /// <summary>
 /// One message &lt;-&gt; one JSON line. Versioned ("v":1). Short property names; nulls/defaults omitted.
 /// Shape (A owns; documented in docs/dev/DESIGN.md §4.9):
-/// {"v":1,"t":unixMs,"c":channel,"s":src,"g":tgt,"n":"Sender","w":worldId,"W":"World","me":true,
+/// {"v":1,"t":unixMs,"c":channel,"s":src,"g":tgt,"n":"Sender","w":worldId,"W":"World","me":true,"j":senderJob,
 ///  "seg":[{"x":"text","col":rgba,"it":true,"l":{"k":kind,...link fields...}}]}
 /// Link fields (only non-default ones): "i" item id, "hq", "co" collectible, "tt" territory, "m" map, "rx"/"ry" raw
 /// coords, "x"/"y" map coords, "pn" place name, "pl" player name, "wi" world id, "wn" world name, "u" url, "r" row id.
@@ -685,6 +685,7 @@ public static class HistoryCodec
                 if (!string.IsNullOrEmpty(m.SenderWorld)) w.WriteString("W", Clean(m.SenderWorld));
                 if (!string.IsNullOrEmpty(m.SenderHomeWorld) && m.SenderHomeWorld != m.SenderWorld) w.WriteString("H", Clean(m.SenderHomeWorld));
                 if (m.FromLocalPlayer) w.WriteBoolean("me", true);
+                if (m.SenderJob != 0) w.WriteNumber("j", m.SenderJob);
                 if (m.Segments != null && m.Segments.Count > 0)
                 {
                     w.WriteStartArray("seg");
@@ -800,6 +801,7 @@ public static class HistoryCodec
                 SenderWorld = Str(root, "W"),
                 SenderHomeWorld = Str(root, "H") is { Length: > 0 } home ? home : Str(root, "W"),
                 FromLocalPlayer = Bool(root, "me"),
+                SenderJob = (byte)Math.Min(255u, Num(root, "j")),
                 Segments = segments.ToArray(),
             };
         }

@@ -23,6 +23,7 @@ internal sealed class ChatCapture : IDisposable
     private readonly ChatHost host;
     private readonly SegmentBuilder builder = new();
     private readonly StringBuilder nameBuf = new();
+    private readonly PartyRoster roster = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> worldNames = new(); // framework thread and the name menu (draw thread)
     private static readonly byte[] LinkTerminator = SafeTerminator();
     private bool subscribed;
@@ -101,8 +102,13 @@ internal sealed class ChatCapture : IDisposable
             }
             else
             {
-                name = CleanName(sender.TextValue);
-                if (name.Length > 0) SendersNoLink++; // a name without a player link (NPCs, some system lines): no world known
+                // A name without a player link (your own lines, NPCs, some system lines): no world known. Read from the game's
+                // own sender: a plugin that marks names (PartyIcons puts the job's short name before yours) changes this
+                // text, and Prime Chat draws its own marks (Core.PartyTags), so theirs would show twice and break the name.
+                string? original = null;
+                try { original = m.OriginalSender.ExtractText(); } catch (Exception ex) { BridgeLog.Warn(ex, "chat capture: original sender"); }
+                name = CleanName(original ?? sender.TextValue);
+                if (name.Length > 0) SendersNoLink++;
             }
         }
 
@@ -136,8 +142,22 @@ internal sealed class ChatCapture : IDisposable
             SenderWorld = world,
             SenderHomeWorld = homeWorld,
             FromLocalPlayer = fromLocal,
+            SenderJob = JobOf(name, worldId),
             Segments = segments,
         };
+    }
+
+    /// <summary>The sender's job when they are in the player's party or alliance now (Core.PartyTags.JobOf), else 0.
+    /// Read when the line arrives, so the tag shows the job they were on then, in history too.</summary>
+    private byte JobOf(string name, uint worldId)
+    {
+        if (name.Length == 0) return 0;
+        try { return PartyTags.JobOf(roster.Read(), name, worldId); }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "chat capture: party job");
+            return 0;
+        }
     }
 
     private void Walk(Payload p, ChatChannel channel)

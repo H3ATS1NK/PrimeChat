@@ -179,6 +179,7 @@ internal sealed class SettingsWindow : Window
         });
         Hint("Chat lines, the input and the buttons under the chat use the font chosen above.");
 
+        Party();
         MentionsAndTells();
 
         Header("Window");
@@ -244,6 +245,18 @@ internal sealed class SettingsWindow : Window
         Hint("Short tag: the channel as its line tag (FC, LS1, T); click it for every channel.");
     }
 
+    /// <summary>Party tags and the duty entry line (2026-12-12).</summary>
+    private void Party()
+    {
+        var s = S;
+        Header("Party");
+        Choice("Party names", "##pc_partytags", (int)s.PartyTags, v => s.PartyTags = (PartyTagMode)v, PartyTagNames);
+        Hint("Party and alliance members' names in their role colour: tank blue, healer green, DPS red. The job shows as it was when they wrote.");
+        Check("\"Entering\" line when you enter a duty", s.DutyEntryLine, v => s.DutyEntryLine = v);
+        Hint("Shown only here. When PartyIcons prints its own, Prime Chat leaves it to PartyIcons.");
+    }
+
+    private static readonly string[] PartyTagNames = { "Off", "Colour", "Colour + job", "Colour + icon" };
     private static readonly string[] TabRowNames = { "Top", "Bottom" };
     private static readonly string[] PickerNames = { "Short tag", "Full name" };
     private static readonly string[] PadButtonNames = { "Auto", "Always", "Never" };

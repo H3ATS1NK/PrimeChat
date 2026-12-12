@@ -89,7 +89,7 @@ internal sealed class DesktopWindowHost : IDisposable
         }
         lastSnapshotAt = now;
         lastSnapshotRevision = rev;
-        if (!colourChanged && rev == hostRevision && Snapshot != null) return;
+        if (!colourChanged && rev == hostRevision && Snapshot != null && ReferenceEquals(Snapshot.Jobs, host.Jobs)) return; // the job table arrives once, after start
 
         hostRevision = rev;
         var nextRev = (Snapshot?.Revision ?? 0) + 1;
@@ -109,7 +109,9 @@ internal sealed class DesktopWindowHost : IDisposable
             s.DayDividers,
             colCopy,
             s.TextMarks,
-            s.OwnColoursSnapshot());
+            s.OwnColoursSnapshot(),
+            s.PartyTags,
+            host.Jobs);
     }
 
     internal void ReportGeometry(Rectangle bounds, bool onTopState)
@@ -280,7 +282,9 @@ internal sealed record DesktopSnapshot(
     bool DayDividers,
     IReadOnlyDictionary<ChatChannel, uint> ChannelColours,
     bool TextMarks,
-    OwnColours Own)
+    OwnColours Own,
+    PartyTagMode PartyTags,
+    JobTable Jobs)
 {
     public DisplayOptions ToDisplayOptions(bool applySpam) => new()
     {
@@ -304,6 +308,8 @@ internal sealed record DesktopSnapshot(
         ColourOverrides = ChannelColours,
         TextMarks = TextMarks,
         Own = Own,
+        PartyTags = PartyTags,
+        Jobs = Jobs,
         MeasureTwips = measureTwips,
     };
 }

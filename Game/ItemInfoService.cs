@@ -22,6 +22,7 @@ internal sealed class ItemInfoService
 
     private readonly Dictionary<(uint Id, bool Hq), ItemTooltip?> tips = new();
     private readonly Dictionary<(LinkKind Kind, uint Id), string?> names = new();
+    private readonly Dictionary<(uint Id, bool Hq), Dalamud.Interface.Textures.ISharedImmediateTexture> icons = new(); // draw thread only
 
     public ItemTooltip? GetItemTooltip(uint itemId, bool hq)
     {
@@ -69,8 +70,13 @@ internal sealed class ItemInfoService
         if (iconId == 0) return false;
         try
         {
-            var lookup = new GameIconLookup(iconId, hq);
-            var shared = Svc.Textures.GetFromGameIcon(lookup);
+            // the shared texture handle is kept per icon (Dalamud's handles may be stored): job icons are asked for on every
+            // frame a party member's line is on screen, and this way that is one dictionary lookup
+            if (!icons.TryGetValue((iconId, hq), out var shared))
+            {
+                if (icons.Count > 256) icons.Clear();
+                icons[(iconId, hq)] = shared = Svc.Textures.GetFromGameIcon(new GameIconLookup(iconId, hq));
+            }
             if (!shared.TryGetWrap(out var wrap, out _) || wrap == null) return false;
             texture = wrap.Handle;
             size = wrap.Size;

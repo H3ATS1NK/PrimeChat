@@ -2,40 +2,50 @@
 namespace PrimeChat.Core;
 
 /// <summary>
-/// The sender part of a chat line: Lead + Name + Sep (">> " + "Name@World" + ": " for a tell you sent, "Name" + " >> "
-/// for one you got, "Name" + " " for an emote, "Name" + ": " otherwise). The chat window and the desktop window draw it
-/// from here. A grouped line (<see cref="RowBuilder"/>, ShowHeader false) leaves it out but keeps its width, so its text
-/// starts right under the first line's text. Empty for a system line and for an action line (the line is the emote).
+/// The sender part of a chat line: Lead + Job + Name + Sep (">> " + "Name@World" + ": " for a tell you sent, "Name" + " >> "
+/// for one you got, "Name" + " " for an emote, "Name" + ": " otherwise). Job is a party member's job tag ("WHM ", see
+/// <see cref="PartyTags"/>), Party its colour and icon. The chat window and the desktop window draw it from here. A grouped
+/// line (<see cref="RowBuilder"/>, ShowHeader false) leaves it out but keeps its width, so its text starts right under the
+/// first line's text. Empty for a system line and for an action line (the line is the emote).
 /// </summary>
 public readonly struct SenderPrefix
 {
-    public SenderPrefix(string lead, string name, string sep)
+    public SenderPrefix(string lead, string name, string sep, PartyTags.Tag party = default)
     {
         Lead = lead;
         Name = name;
         Sep = sep;
+        Party = party;
     }
 
     public string Lead { get; }
     public string Name { get; }
     public string Sep { get; }
+    /// <summary>The party tag: role colour for the name, job text, job icon (all empty when none).</summary>
+    public PartyTags.Tag Party { get; }
+    /// <summary>The job's short name and a space before the name, or "".</summary>
+    public string Job => Party.Text;
 
     /// <summary>True when the line shows a sender.</summary>
     public bool Shown => !string.IsNullOrEmpty(Name);
 
-    /// <summary>The whole prefix as one string (for measuring).</summary>
-    public override string ToString() => Shown ? Lead + Name + Sep : "";
+    /// <summary>The whole prefix as one string (for measuring). An icon is not in it: the chat window measures that itself.</summary>
+    public override string ToString() => Shown ? Lead + Job + Name + Sep : "";
 
-    public static SenderPrefix Of(ChatMessage m, bool textMarks)
+    public static SenderPrefix Of(ChatMessage m, bool textMarks) => Of(m, textMarks, PartyTagMode.Off, null);
+
+    /// <summary>The sender part with its party tag (<see cref="PartyTags.For"/>).</summary>
+    public static SenderPrefix Of(ChatMessage m, bool textMarks, PartyTagMode partyTags, JobTable? jobs)
     {
         if (m == null || m.SenderName.Length == 0 || ActionLines.HidesName(m, textMarks)) return default;
         var name = m.SenderDisplay;
+        var tag = PartyTags.For(m, partyTags, jobs);
         return m.Channel switch
         {
-            ChatChannel.TellOutgoing => new SenderPrefix(">> ", name, ": "),
-            ChatChannel.TellIncoming or ChatChannel.GmTell => new SenderPrefix("", name, " >> "),
-            ChatChannel.CustomEmote or ChatChannel.StandardEmote => new SenderPrefix("", name, " "),
-            _ => new SenderPrefix("", name, ": "),
+            ChatChannel.TellOutgoing => new SenderPrefix(">> ", name, ": ", tag),
+            ChatChannel.TellIncoming or ChatChannel.GmTell => new SenderPrefix("", name, " >> ", tag),
+            ChatChannel.CustomEmote or ChatChannel.StandardEmote => new SenderPrefix("", name, " ", tag),
+            _ => new SenderPrefix("", name, ": ", tag),
         };
     }
 }

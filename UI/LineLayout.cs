@@ -32,6 +32,8 @@ internal struct Run
     public bool Match;
     /// <summary>Discord-mark style of a body run (bold is already in Font; italic, underline and strikethrough are drawn).</summary>
     public MarkStyle Style;
+    /// <summary>A game icon drawn in place of text (a party member's job icon), 0 for a text run. Text is "" then.</summary>
+    public uint Icon;
 }
 
 /// <summary>A message laid out into visual lines for one width / font generation / settings version.</summary>
@@ -77,8 +79,13 @@ internal struct LayoutStyle
     public MentionMatcher? Mentions;
     /// <summary>Mentions.Key, for the layout cache key.</summary>
     public string MentionKey;
+    /// <summary>How party and alliance members' names are marked (Core.PartyTags).</summary>
+    public PartyTagMode PartyTags;
+    /// <summary>Every job's short name, role and icon (the game's ClassJob sheet); empty until the host has read it.</summary>
+    public JobTable? Jobs;
     /// <summary>The flags that change wrapping, as one number for the layout cache key (a setting that is not here never re-measures the feed).</summary>
-    public readonly int FlagsKey => (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0);
+    public readonly int FlagsKey => (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0)
+                                    | ((int)PartyTags << 5) | (Jobs is { Count: > 0 } ? 256 : 0);
 }
 
 /// <summary>
@@ -132,20 +139,28 @@ internal sealed class LineLayout
         }
         // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; its menu holds the player's)
         action = ActionLines.HidesName(m, style.TextMarks);
-        var who = SenderPrefix.Of(m, style.TextMarks);
+        var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs);
         if (who.Shown)
         {
             var senderFont = style.BoldSenders ? BoldOrRegular(who.Name) : FontRole.Regular;
+            // a party member's tag (Core.PartyTags): the name in its role colour, the job icon or short name before it
+            var party = who.Party;
+            var nameKind = party.Colour.HasValue ? RunColour.Explicit : RunColour.Channel;
+            var nameCol = party.Colour.HasValue ? Theme.PackRgba(party.Colour.Value | 0xFF) : 0u;
             if (header)
             {
                 var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld); // the name menu addresses them on their home world
                 if (who.Lead.Length > 0) AddPiece(who.Lead, FontRole.Regular, RunColour.Channel, 0, null, false, true);
-                AddPiece(who.Name, senderFont, RunColour.Channel, 0, senderLink, false, true);
+                if (party.Icon != 0) AddIcon(party.Icon, senderLink);
+                if (who.Job.Length > 0)
+                    AddPiece(who.Job, FontRole.Small, party.Colour.HasValue ? RunColour.Explicit : RunColour.Muted, nameCol, senderLink, false, true);
+                AddPiece(who.Name, senderFont, nameKind, nameCol, senderLink, false, true);
                 AddPiece(who.Sep, FontRole.Regular, RunColour.Channel, 0, null, false, true);
             }
             else
             {
-                x += Measure(who.Lead, FontRole.Regular) + Measure(who.Name, senderFont) + Measure(who.Sep, FontRole.Regular);
+                x += Measure(who.Lead, FontRole.Regular) + (party.Icon != 0 ? IconAdvance() : 0f) + Measure(who.Job, FontRole.Small)
+                     + Measure(who.Name, senderFont) + Measure(who.Sep, FontRole.Regular);
             }
         }
         indent = x;
@@ -223,6 +238,21 @@ internal sealed class LineLayout
     {
         lineStarts.Add(runs.Count);
         x = indent;
+    }
+
+    /// <summary>An icon's square side: the regular text size, so it sits in the line like a letter.</summary>
+    private float IconSide() => fonts.RegularSize > 0 ? fonts.RegularSize : fonts.TextHeight;
+
+    /// <summary>The room an icon takes: its side and a small gap after it.</summary>
+    private float IconAdvance() => IconSide() * 1.2f;
+
+    /// <summary>A game icon as one run (never split; it goes to the next line only when it does not fit).</summary>
+    private void AddIcon(uint icon, LinkInfo? link)
+    {
+        var w = IconAdvance();
+        if (x + w > width && x > indent + 0.5f) NewLine();
+        runs.Add(new Run { Text = "", X = x, W = w, ColourKind = RunColour.Channel, Font = FontRole.Regular, Link = link, Style = mark, Icon = icon });
+        x += w;
     }
 
     private void AddPiece(string text, FontRole font, RunColour ck, uint col, LinkInfo? link, bool match, bool noBreak)

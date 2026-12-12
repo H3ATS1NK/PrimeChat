@@ -157,6 +157,11 @@ public sealed class ChatSettings
     public PadButtonMode PadButton { get; set; } = PadButtonMode.Auto;
     /// <summary>No line around the chat window (a minimal look). Its menus and tooltips keep theirs.</summary>
     public bool NoBorder { get; set; }
+    /// <summary>2026-12-12: party and alliance members' names in their role colour, with the job's short name (default),
+    /// the job icon, or nothing more (Core.PartyTags).</summary>
+    public PartyTagMode PartyTags { get; set; } = PartyTagMode.ColourAndJob;
+    /// <summary>2026-12-12: one local "Entering &lt;duty&gt;." line when you enter a duty (Core.DutyEntry). Shown here only.</summary>
+    public bool DutyEntryLine { get; set; } = true;
 
     // ---- companion window (a separate desktop app; see docs/dev/DESIGN.md §10) ----
     /// <summary>Lets the PrimeChat Companion app connect (a private named pipe for this Windows user). Off by default.</summary>
@@ -268,6 +273,7 @@ public sealed class ChatSettings
         if (!Enum.IsDefined(ChannelPicker)) ChannelPicker = ChannelPickerStyle.Compact;
         if (!Enum.IsDefined(TabRow)) TabRow = TabRowPosition.Top;
         if (!Enum.IsDefined(PadButton)) PadButton = PadButtonMode.Auto;
+        if (!Enum.IsDefined(PartyTags)) PartyTags = PartyTagMode.ColourAndJob;
     }
 }
 

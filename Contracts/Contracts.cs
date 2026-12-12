@@ -103,6 +103,8 @@ public interface IChatHost
     ItemTooltip? GetItemTooltip(uint itemId, bool hq);
     /// <summary>Quest or Status name for LinkKind.Quest/Status tooltips; null if unknown.</summary>
     string? GetRowName(LinkKind kind, uint rowId);
+    /// <summary>2026-12-12 party tags: every job's short name, role and icon from the game's ClassJob sheet (empty until read).</summary>
+    JobTable Jobs => JobTable.Empty;
     /// <summary>Game icon texture (cached by Dalamud). False while loading or unknown.</summary>
     bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size);
     /// <summary>Opens the game map at the link's flag (IGameGui.OpenMapWithMapLink). False if the game refused.</summary>

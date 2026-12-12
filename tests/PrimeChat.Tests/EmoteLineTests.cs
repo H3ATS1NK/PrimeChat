@@ -139,7 +139,7 @@ public class EmoteLineTests
     {
         // UI/LineLayout.cs is not compiled into the tests: its source must hold no name piece for an action line
         var src = TestSource.Read("UI", "LineLayout.cs");
-        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks);", src); // Core.SenderPrefix leaves the name off an action line
+        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs);", src); // Core.SenderPrefix leaves the name off an action line
         Assert.Contains("if (who.Shown)", src);
         Assert.DoesNotContain("if (action)", src);
         Assert.DoesNotContain("? \">> \" + m.SenderDisplay : m.SenderDisplay", src);
@@ -213,7 +213,7 @@ public class EmoteLineTests
         Assert.Contains("var line = DesktopRtf.LineAt(feedBreaks, feed.GetCharIndexFromPosition(at));", host);
         Assert.Contains("feed.MouseMove += (_, e) => Guard(() => FeedHover(e.Location));", host);
         Assert.Contains("tips.SetToolTip(feed, DesktopRtf.SenderTip(lines, displayRows, feedLineRows, line, feedMarks));", host);
-        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks);", TestSource.Read("Core", "DesktopWindow.cs"));
+        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks,", TestSource.Read("Core", "DesktopWindow.cs"));
     }
 
     // ---- Refuter 2, N1: a message with a line break must not shift the hover ----

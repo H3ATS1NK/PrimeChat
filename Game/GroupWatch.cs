@@ -30,6 +30,7 @@ internal sealed unsafe class GroupWatch
         var playerLoaded = loggedIn && Svc.PlayerState.IsLoaded;
         var betweenAreas = Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51];
         var lp = playerLoaded && !betweenAreas ? Svc.Objects.LocalPlayer : null;
+        DutyReady = lp != null;
         if (lp == null) return AutoChannel.Facts(loggedIn, playerLoaded, betweenAreas, false, DutyKind.None, false, 0, false, false);
 
         var terr = Svc.ClientState.TerritoryType;
@@ -37,6 +38,7 @@ internal sealed unsafe class GroupWatch
         {
             cachedTerritory = terr;
             cachedTerritoryKind = TerritoryKind(terr);
+            cachedTerritoryCfc = TerritoryCfc(terr);
         }
         var gm = GameMain.Instance();
         uint liveCfc = gm != null ? gm->CurrentContentFinderConditionId : 0u;
@@ -48,11 +50,50 @@ internal sealed unsafe class GroupWatch
         namedByDuty ??= BuildNamedByDuty();
         DutyKind? named = namedByDuty.TryGetValue(terr, out var nk) ? nk : null;
         var kind = AutoChannel.ResolveKind(terr, liveCfc, cachedLiveCfcTerritory, cachedLiveKind, cachedTerritoryKind, named);
+        DutyId = DutyEntry.Resolve(terr, liveCfc, cachedLiveCfcTerritory, cachedTerritoryCfc);
+        Territory = terr;
 
         var party = Svc.Party;
         var ch = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)lp.Address;
         var fcTag = ch != null && ch->FreeCompanyTag[0] != 0;
         return AutoChannel.Facts(loggedIn, playerLoaded, betweenAreas, true, kind, Svc.ClientState.IsPvP, party.Length, party.IsAlliance, fcTag);
+    }
+
+    /// <summary>The duty the player is in (ContentFinderCondition row id, 0 for none), from the last Read (Core.DutyEntry.Resolve).</summary>
+    public uint DutyId { get; private set; }
+
+    /// <summary>The territory of the last Read that could see the player.</summary>
+    public uint Territory { get; private set; }
+
+    /// <summary>The last Read could see the player (false on loading screens and while logged out).</summary>
+    public bool DutyReady { get; private set; }
+
+    /// <summary>A duty's name in the client's language ("" when the row is missing).</summary>
+    public static string DutyName(uint cfcId)
+    {
+        if (cfcId == 0) return "";
+        try
+        {
+            return Svc.Data.GetExcelSheet<ContentFinderCondition>().TryGetRow(cfcId, out var cfc) ? cfc.Name.ExtractText() : "";
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "duty name");
+            return "";
+        }
+    }
+
+    private uint cachedTerritoryCfc;
+
+    /// <summary>The territory's own duty link row id (TerritoryType.ContentFinderCondition), 0 when none.</summary>
+    private static uint TerritoryCfc(uint territory)
+    {
+        try { return Svc.Data.GetExcelSheet<TerritoryType>().TryGetRow(territory, out var t) ? t.ContentFinderCondition.RowId : 0u; }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "duty entry: territory duty");
+            return 0;
+        }
     }
 
     /// <summary>The territory's own duty link: TerritoryType.ContentFinderCondition (None when 0).</summary>

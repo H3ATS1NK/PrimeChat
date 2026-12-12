@@ -45,6 +45,12 @@ public sealed class ChatMessage
     /// <summary>Sender world name ("Lamia"), "" if unknown/same world.</summary>
     public string SenderWorld { get; init; } = "";
 
+    /// <summary>
+    /// 2026-12-12 party tags: the sender's job (ClassJob row id) when the line arrived, if they were in your party or alliance
+    /// then (you too, while you have a party); 0 otherwise. Kept in history. See <see cref="PartyTags"/>.
+    /// </summary>
+    public byte SenderJob { get; init; }
+
     /// <summary>True when the local player sent it (Source == LocalPlayer or outgoing tell, or the sender is the local player).</summary>
     public bool FromLocalPlayer { get; init; }
 

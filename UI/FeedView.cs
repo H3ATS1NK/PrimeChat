@@ -197,6 +197,17 @@ internal sealed class LinePainter
                 _ => channelCol,
             };
             col = Theme.MulAlpha(col, alpha);
+            if (run.Icon != 0)
+            {
+                // a party member's job icon (Core.PartyTags), the regular text size; nothing while the texture loads
+                if (ui.Host.TryGetIcon(run.Icon, false, out var tex, out _))
+                {
+                    var side = fonts.RegularSize;
+                    var at = new Vector2(p.X + run.X, p.Y + fonts.YOffset(FontRole.Regular));
+                    dl.AddImage(tex, at, at + new Vector2(side, side), Vector2.Zero, Vector2.One, Theme.MulAlpha(0xFFFFFFFFu, alpha));
+                }
+                continue;
+            }
             var pos = new Vector2(p.X + run.X, p.Y + fonts.YOffset(run.Font));
             if (run.Match) dl.AddRectFilled(new Vector2(p.X + run.X, p.Y), new Vector2(p.X + run.X + run.W, p.Y + lineH), Theme.MatchBg);
             var vtx = run.Style != MarkStyle.None ? MarkDraw.VertexCount(dl) : 0;

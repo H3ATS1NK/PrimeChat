@@ -109,6 +109,10 @@ public sealed class DesktopFeedStyle
     /// <summary>Colours the player picked for their own say and tell lines and for tell partners (null = none).</summary>
     public OwnColours? Own { get; init; }
     public IReadOnlyDictionary<ChatChannel, uint>? ColourOverrides { get; init; }
+    /// <summary>Party and alliance members' names in their role colour, with the job's short name (Core.PartyTags). The
+    /// box draws text only, so the icon choice shows the short name here.</summary>
+    public PartyTagMode PartyTags { get; init; }
+    public JobTable? Jobs { get; init; }
     /// <summary>The width of a string in the box's font, in twips (the desktop window measures it). With it a grouped line's
     /// text starts right under the first line's text; without it (null) a grouped line is only indented.</summary>
     public Func<string, int>? MeasureTwips { get; init; }
@@ -258,7 +262,8 @@ public static class DesktopRtf
                     if ((uint)row.Index >= (uint)messages.Count) break;
                     var m = messages[row.Index];
                     if (m == null) break;
-                    var who = SenderPrefix.Of(m, style.TextMarks);
+                    var who = SenderPrefix.Of(m, style.TextMarks,
+                        style.PartyTags == PartyTagMode.ColourAndIcon ? PartyTagMode.ColourAndJob : style.PartyTags, style.Jobs);
                     var timeText = style.ShowTimestamps ? m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture) : "";
                     var tagText = style.ShowTags ? Channels.ShortTag(m.Channel) : "";
                     if (row.ShowHeader)
@@ -266,7 +271,15 @@ public static class DesktopRtf
                         body.Append(@"\pard");
                         if (style.ShowTimestamps) body.Append(@"\cf1 ").Append(Escape(timeText)).Append(' ');
                         if (style.ShowTags) body.Append(@"\cf4 [").Append(Escape(tagText)).Append("] ");
-                        if (who.Shown) body.Append(@"\cf2 ").Append(Escape(who.ToString()));
+                        if (who.Shown && who.Party.Colour is { } roleRgba)
+                        {
+                            // a party member: the job and the name in the role colour, then the separator as usual
+                            body.Append(@"\cf2 ").Append(Escape(who.Lead))
+                                .Append(@"\cf").Append(ColorId(roleRgba).ToString(CultureInfo.InvariantCulture)).Append(' ')
+                                .Append(Escape(who.Job + who.Name))
+                                .Append(@"\cf2 ").Append(Escape(who.Sep));
+                        }
+                        else if (who.Shown) body.Append(@"\cf2 ").Append(Escape(who.ToString()));
                     }
                     else if (style.MeasureTwips != null && who.Shown)
                     {

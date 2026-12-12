@@ -644,6 +644,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try
         {
             groupFacts = groupWatch.Read(loggedIn);
+            try { DutyEntryLine(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: duty entry line"); }
             // the situation is followed here, every tick, so a logout or a character switch is seen even while the
             // window is not drawn (it is not drawn while logged out); the input box only delivers
             autoChannel.Observe(loggedIn, loggedIn ? Svc.PlayerState.ContentId : 0UL, groupFacts, Environment.TickCount64, Settings);
@@ -740,6 +741,70 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         prof.End(frame);
         Stalls?.NoteOwn(ownT0);
         Stalls?.NoteOwnAlloc(ownA0);
+    }
+
+    // ================= party tags and the duty entry line (2026-12-12) =================
+
+    private volatile JobTable jobs = JobTable.Empty;
+    private bool jobsRequested;
+    private readonly DutyEntry dutyEntry = new();
+
+    /// <summary>Every job's short name, role and icon (Game/JobSheet), read once off the framework thread.</summary>
+    public JobTable Jobs
+    {
+        get
+        {
+            if (!jobsRequested)
+            {
+                jobsRequested = true;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try { jobs = JobSheet.Build(); }
+                    catch (Exception ex) { BridgeLog.Warn(ex, "job sheet"); }
+                });
+            }
+            return jobs;
+        }
+    }
+
+    /// <summary>Framework thread, every tick after GroupWatch.Read: when the player has just entered a duty, one local
+    /// "Entering &lt;duty&gt;." line (setting on). Never sent anywhere. Left to PartyIcons when it prints its own.</summary>
+    private void DutyEntryLine()
+    {
+        var duty = dutyEntry.Observe(loggedIn, groupWatch.DutyReady, groupWatch.Territory, groupWatch.DutyId);
+        if (duty == 0 || !Settings.DutyEntryLine || PartyIconsPrintsDutyLine()) return;
+        var text = DutyEntry.Text(GroupWatch.DutyName(duty));
+        if (text.Length == 0) return;
+        var msg = new ChatMessage
+        {
+            Time = DateTimeOffset.UtcNow,
+            Channel = ChatChannel.SystemMessage,
+            Segments = new[] { Segment.Plain(text) },
+        };
+        Store.Add(msg);
+        AppendHistory(msg);
+    }
+
+    /// <summary>PartyIcons is loaded and prints its own "Entering ..." line (its settings file says so, or has no say).
+    /// Read once per duty entry: a small local file read, never written.</summary>
+    private static bool PartyIconsPrintsDutyLine()
+    {
+        try
+        {
+            var loaded = false;
+            foreach (var p in Svc.PluginInterface.InstalledPlugins)
+                if (p.IsLoaded && string.Equals(p.InternalName, "PartyIcons", StringComparison.Ordinal)) { loaded = true; break; }
+            if (!loaded) return false;
+            var dir = Svc.PluginInterface.ConfigFile.Directory?.FullName;
+            var path = dir == null ? null : System.IO.Path.Combine(dir, "PartyIcons.json");
+            var json = path != null && System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path) : null;
+            return DutyEntry.PartyIconsPrintsIt(json);
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "duty entry: PartyIcons settings");
+            return false;
+        }
     }
 
     private bool GameHidesUi()

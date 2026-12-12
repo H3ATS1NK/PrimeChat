@@ -62,7 +62,8 @@ public class LayoutColumnTests
         Assert.Contains("var fmt = TimeColumn.Format(style.H24, style.Seconds);", layout);
         Assert.Contains("x = Math.Max(x, TimeColumnWidth(style));", layout); // the header line starts its tag at the column
         // grouped lines draw their time in the column too, and keep the name's width so their text starts under the first line's
-        Assert.Contains("x += Measure(who.Lead, FontRole.Regular) + Measure(who.Name, senderFont) + Measure(who.Sep, FontRole.Regular);", layout);
+        Assert.Contains("x += Measure(who.Lead, FontRole.Regular) + (party.Icon != 0 ? IconAdvance() : 0f) + Measure(who.Job, FontRole.Small)", layout);
+        Assert.Contains("+ Measure(who.Name, senderFont) + Measure(who.Sep, FontRole.Regular);", layout);
         Assert.True(layout.IndexOf("if (style.Timestamps || longDate)", StringComparison.Ordinal) < layout.IndexOf("if (header)", StringComparison.Ordinal));
         Assert.DoesNotContain("DigitsTo", layout);
     }
