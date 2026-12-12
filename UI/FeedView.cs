@@ -243,7 +243,7 @@ internal sealed class LinePainter
                 var hovered = ImGui.IsItemHovered();
                 var focused = ImGui.IsItemFocused();
                 if (hovered || (focused && ui.NavVisible)) nextHoveredLink = link;
-                if (hovered || (focused && ui.NavVisible && ui.PadMode)) ui.Links.Tooltip(link, m);
+                if (hovered || (focused && ui.NavVisible && ui.PadMode)) ui.Links.Tooltip(link, m, fromPad: !hovered);
                 if (clicked) ui.Links.Click(link, m);
                 else if (ImGui.IsItemClicked(ImGuiMouseButton.Right) || (focused && ui.ContextPressed)) ui.Links.Context(link, m);
                 ImGui.PopID();

@@ -243,6 +243,8 @@ internal sealed class SettingsWindow : Window
         Hint("Bottom: the tabs and their buttons sit right above the input box.");
         Choice("Channel picker", "##pc_picker", (int)s.ChannelPicker, v => s.ChannelPicker = (ChannelPickerStyle)v, PickerNames);
         Hint("Short tag: the channel as its line tag (FC, LS1, T); click it for every channel.");
+        Choice("Item link hover", "##pc_itemhover", (int)s.ItemLinkHover, v => s.ItemLinkHover = (ItemHoverStyle)v, ItemHoverNames);
+        Hint("Game tooltip: the game's own item details, with what other plugins add (prices, for one). Prime Chat: a short card with the name, level, category and description. Prime Chat's card also shows when the game's tooltip cannot, as in a window outside the game.");
     }
 
     /// <summary>Party tags and the duty entry line (2026-12-12).</summary>
@@ -259,6 +261,7 @@ internal sealed class SettingsWindow : Window
     private static readonly string[] PartyTagNames = { "Off", "Colour", "Colour + job", "Colour + icon" };
     private static readonly string[] TabRowNames = { "Top", "Bottom" };
     private static readonly string[] PickerNames = { "Short tag", "Full name" };
+    private static readonly string[] ItemHoverNames = { "Game tooltip", "Prime Chat" };
     private static readonly string[] PadButtonNames = { "Auto", "Always", "Never" };
 
     /// <summary>One setting with a few named values, as radio buttons on one line (one press each, mouse, keys or pad).</summary>

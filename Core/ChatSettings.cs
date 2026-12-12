@@ -171,6 +171,9 @@ public sealed class ChatSettings
     public PartyTagMode PartyTags { get; set; } = PartyTagMode.ColourAndJob;
     /// <summary>2026-12-12: one local "Entering &lt;duty&gt;." line when you enter a duty (Core.DutyEntry). Shown here only.</summary>
     public bool DutyEntryLine { get; set; } = true;
+    /// <summary>2026-12-12: hovering an item link shows the game's own item tooltip (default), with what other plugins add to
+    /// it, or Prime Chat's own card (Core.GameItemTip). Where the game's tooltip cannot be shown, Prime Chat's card is.</summary>
+    public ItemHoverStyle ItemLinkHover { get; set; } = ItemHoverStyle.GameTooltip;
 
     // ---- companion window (a separate desktop app; see docs/dev/DESIGN.md §10) ----
     /// <summary>Lets the PrimeChat Companion app connect (a private named pipe for this Windows user). Off by default.</summary>
@@ -283,6 +286,7 @@ public sealed class ChatSettings
         if (!Enum.IsDefined(TabRow)) TabRow = TabRowPosition.Top;
         if (!Enum.IsDefined(PadButton)) PadButton = PadButtonMode.Auto;
         if (!Enum.IsDefined(PartyTags)) PartyTags = PartyTagMode.ColourAndJob;
+        if (!Enum.IsDefined(ItemLinkHover)) ItemLinkHover = ItemHoverStyle.GameTooltip;
     }
 }
 

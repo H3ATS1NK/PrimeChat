@@ -122,7 +122,7 @@ public class PluginLinkTests
         Assert.Contains("UsePluginLink(link, LinkText(link, m));", TestSource.Body(ui, "public void Click(LinkInfo link, ChatMessage m)"));
         Assert.Contains("if (ImGui.MenuItem(\"Use the link (\" + link.PluginName + \")\"))\n                {\n                    UsePluginLink(link, text);",
             TestSource.Body(ui, "private void LinkMenu(LinkInfo link, ChatMessage m)").Replace("\r\n", "\n"));
-        Assert.DoesNotContain("PluginLink(", TestSource.Body(ui, "public void Tooltip(LinkInfo link, ChatMessage m)"));
+        Assert.DoesNotContain("PluginLink(", TestSource.Body(ui, "public void Tooltip(LinkInfo link, ChatMessage m, bool fromPad = false)"));
         // in the game side, only the host's pass-through and the action itself
         foreach (var f in Directory.GetFiles(Path.Combine(TestSource.Root(), "Game"), "*.cs"))
             if (Path.GetFileName(f) is not ("ChatHost.cs" or "LinkActions.cs"))

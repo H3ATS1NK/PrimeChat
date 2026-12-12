@@ -28,9 +28,11 @@ internal sealed class LinkInteraction
 
     // ------------------------------------------------------------------ events from the painter
 
-    public void Tooltip(LinkInfo link, ChatMessage m)
+    /// <summary>The link just submitted (the last ImGui item) is hovered, or controller-focused when fromPad.</summary>
+    public void Tooltip(LinkInfo link, ChatMessage m, bool fromPad = false)
     {
         var host = ui.Host;
+        if (link.Kind == LinkKind.Item && GameShowsItem(link, fromPad)) return;
         PrimeTheme.BeginTooltip();
         try
         {
@@ -304,6 +306,21 @@ internal sealed class LinkInteraction
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /// <summary>Settings > "Item link hover": the game's own item tooltip shows this item (true), or Prime Chat's card is
+    /// drawn (false). The link's place is given in game-window coordinates; a window outside the game gives none.</summary>
+    private bool GameShowsItem(LinkInfo link, bool fromPad)
+    {
+        var rect = default(HudRect);
+        var main = ImGui.GetMainViewport();
+        if (ImGui.GetWindowViewport().ID == main.ID)
+        {
+            var min = ImGui.GetItemRectMin() - main.Pos;
+            var max = ImGui.GetItemRectMax() - main.Pos;
+            rect = new HudRect((int)MathF.Round(min.X), (int)MathF.Round(min.Y), (int)MathF.Round(max.X - min.X), (int)MathF.Round(max.Y - min.Y));
+        }
+        return ui.Host.HoverItemInGame(link, rect, fromPad);
+    }
 
     private void ItemTooltip(LinkInfo link, ChatMessage m)
     {

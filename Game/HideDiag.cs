@@ -105,6 +105,12 @@ internal sealed class HideDiag
         sb.Append("InventoryLinkMenu: ").AppendLine(s.InventoryLinkMenu.ToString());
         sb.Append("GameLinksToPrimeChat: ").AppendLine(s.GameLinksToPrimeChat.ToString());
         sb.Append("ChannelCommandSwitches: ").AppendLine(s.ChannelCommandSwitches.ToString());
+        var tip = h.ItemTip;
+        sb.Append("ItemLinkHover: ").Append(s.ItemLinkHover.ToString())
+          .Append(" | game tooltip opens ").Append(tip.Opens.ToString(CultureInfo.InvariantCulture))
+          .Append(", not shown ").Append(tip.Misses.ToString(CultureInfo.InvariantCulture))
+          .Append(", moved ").Append(tip.Moves.ToString(CultureInfo.InvariantCulture))
+          .Append(", given up ").AppendLine(tip.Broken.ToString());
         sb.Append("PoppedOut: ").AppendLine(s.PoppedOut.ToString());
         sb.AppendLine();
         sb.AppendLine("[state]");

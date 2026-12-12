@@ -30,6 +30,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private readonly LinkActions links;
     private readonly NativeChatHider hider = new();
     private readonly HudScooter scooter = new();
+    private readonly GameItemTooltip itemTip = new();
     private readonly FontService fonts;
     private readonly ColourService colours = new();
     private readonly GroupWatch groupWatch = new();
@@ -201,6 +202,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         Svc.ClientState.Logout += OnLogout;
         hider.Start();
         scooter.Start();
+        itemTip.Start();
         colours.Start();
         offers.Start();
         capture.Start();
@@ -374,6 +376,29 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     // ================= links =================
 
     public ItemTooltip? GetItemTooltip(uint itemId, bool hq) => items.GetItemTooltip(itemId, hq);
+
+    /// <summary>2026-12-12 item link hover (Game/GameItemTooltip.cs). The game's tooltip only where it is safe and makes
+    /// sense: the setting, logged in, the game's UI shown, Prime Chat drawn in the game window, a hover inside it, the draw
+    /// on the game thread (measured each draw), and an item the game data knows. Otherwise Prime Chat's card.</summary>
+    public bool HoverItemInGame(LinkInfo item, HudRect linkRect, bool fromPad)
+    {
+        try
+        {
+            var chat = Ui?.InGameHudRect;
+            var canUse = Settings.ItemLinkHover == ItemHoverStyle.GameTooltip && loggedIn && !lastHidesUi
+                && chat is { IsValid: true } && linkRect.IsValid && DrawThreadId == UpdateThreadId
+                && item.Kind == LinkKind.Item && items.GetItemTooltip(item.ItemId, item.Hq) != null;
+            return itemTip.Hover(item, linkRect, chat ?? default, fromPad, frame, canUse, screenW, screenH);
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "item link hover");
+            return false;
+        }
+    }
+
+    /// <summary>Diagnostics: the game's item tooltip for item links.</summary>
+    internal GameItemTooltip ItemTip => itemTip;
     public string? GetRowName(LinkKind kind, uint rowId) => items.GetRowName(kind, rowId);
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
     public bool OpenMap(LinkInfo map) => links.OpenMap(map);
@@ -701,6 +726,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             scooter.Update(wantScoot, chatRect);
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "update: hud scoot"); }
+        try { itemTip.Tick(frame, !scooter.IsActive); } catch (Exception ex) { BridgeLog.Warn(ex, "update: item tooltip"); }
         try { CheckChatOnScreen(ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: chat on screen"); }
         prof.Mark(2);
 
@@ -913,6 +939,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             focus.OnLogout();
             hider.RestoreAll("logout");
             scooter.RestoreAll();
+            itemTip.Reset();
             sender.Clear();
             colours.MarkDirty();
             RefreshIdentity();
@@ -1013,6 +1040,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             try { focus.PadOff(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose controller mode"); }
             // stop re-hiding, unregister the listeners, then restore (in that order)
             try { scooter.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose hud scoot"); }
+            try { itemTip.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose item tooltip"); }
             try { hider.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose native chat restore"); }
             try { diag.Write(this, final: true); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose diag"); }
             focus.DisposeTellHook(); // on the game thread: no "Send Tell" can be running in the hook right now

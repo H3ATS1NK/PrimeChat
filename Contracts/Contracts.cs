@@ -102,6 +102,11 @@ public interface IChatHost
 
     // ---- links ----
     ItemTooltip? GetItemTooltip(uint itemId, bool hq);
+    /// <summary>2026-12-12 item link hover: the draw hovers (or controller-focuses) an item link at linkRect (game-window
+    /// coordinates), every frame it does. True: the game's own item tooltip shows the item (or is about to), so Prime Chat
+    /// draws no card; false: Prime Chat draws its own (the setting, a window outside the game, or the game's tooltip did not
+    /// show). The bridge closes the game's tooltip once no item link is hovered (Core/GameItemTip.cs).</summary>
+    bool HoverItemInGame(LinkInfo item, HudRect linkRect, bool fromPad) => false;
     /// <summary>Quest or Status name for LinkKind.Quest/Status tooltips; null if unknown.</summary>
     string? GetRowName(LinkKind kind, uint rowId);
     /// <summary>2026-12-12 party tags: every job's short name, role and icon from the game's ClassJob sheet (empty until read).</summary>
