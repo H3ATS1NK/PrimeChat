@@ -51,6 +51,10 @@ public sealed class ChatMessage
     /// </summary>
     public byte SenderJob { get; init; }
 
+    /// <summary>2026-12-12 alliance letters: on an alliance chat line, the sender's alliance group when the line arrived
+    /// (1 = A ... 6 = F), 0 when unknown. Kept in history. See <see cref="AllianceLetters"/>.</summary>
+    public byte SenderAlliance { get; init; }
+
     /// <summary>True when the local player sent it (Source == LocalPlayer or outgoing tell, or the sender is the local player).</summary>
     public bool FromLocalPlayer { get; init; }
 

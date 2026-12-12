@@ -130,6 +130,7 @@ internal sealed class ChatCapture : IDisposable
             }
         }
         var segments = builder.Build();
+        var (job, alliance) = GroupFacts(name, worldId, channel);
 
         return new ChatMessage
         {
@@ -142,23 +143,34 @@ internal sealed class ChatCapture : IDisposable
             SenderWorld = world,
             SenderHomeWorld = homeWorld,
             FromLocalPlayer = fromLocal,
-            SenderJob = JobOf(name, worldId),
+            SenderJob = job,
+            SenderAlliance = alliance,
             Segments = segments,
         };
     }
 
-    /// <summary>The sender's job when they are in the player's party or alliance now (Core.PartyTags.JobOf), else 0.
-    /// Read when the line arrives, so the tag shows the job they were on then, in history too.</summary>
-    private byte JobOf(string name, uint worldId)
+    /// <summary>The sender's job when they are in the player's party or alliance now (Core.PartyTags.JobOf), else 0, and on
+    /// an alliance line their alliance group (Core.AllianceLetters.GroupOf), else 0. Read when the line arrives, so the tags
+    /// show what was true then, in history too.</summary>
+    private (byte Job, byte Alliance) GroupFacts(string name, uint worldId, ChatChannel channel)
     {
-        if (name.Length == 0) return 0;
-        try { return PartyTags.JobOf(roster.Read(), name, worldId); }
+        if (name.Length == 0) return (0, 0);
+        try
+        {
+            var members = roster.Read();
+            var job = PartyTags.JobOf(members, name, worldId);
+            var alliance = channel == ChatChannel.Alliance ? AllianceLetters.GroupOf(members, name, worldId) : (byte)0;
+            return (job, alliance);
+        }
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "chat capture: party job");
-            return 0;
+            return (0, 0);
         }
     }
+
+    /// <summary>Diagnostics: the last alliance the roster read (no names).</summary>
+    internal string LastAlliance => roster.LastAlliance;
 
     private void Walk(Payload p)
     {

@@ -96,16 +96,19 @@ public sealed class JobTable
 /// <summary>One party or alliance member as the game lists them: name, home world, current job.</summary>
 public readonly struct RosterEntry
 {
-    public RosterEntry(string name, uint homeWorld, byte job)
+    public RosterEntry(string name, uint homeWorld, byte job, byte group = 0)
     {
         Name = name ?? "";
         HomeWorld = homeWorld;
         Job = job;
+        Group = group;
     }
 
     public string Name { get; }
     public uint HomeWorld { get; }
     public byte Job { get; }
+    /// <summary>Their alliance group in an alliance, 1 = A ... 6 = F; 0 unknown or no alliance (<see cref="AllianceLetters"/>).</summary>
+    public byte Group { get; }
 }
 
 /// <summary>The rules of party tags: who gets one, its colour, its text.</summary>

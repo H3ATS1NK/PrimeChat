@@ -139,7 +139,7 @@ public class EmoteLineTests
     {
         // UI/LineLayout.cs is not compiled into the tests: its source must hold no name piece for an action line
         var src = TestSource.Read("UI", "LineLayout.cs");
-        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs);", src); // Core.SenderPrefix leaves the name off an action line
+        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags);", src); // Core.SenderPrefix leaves the name off an action line
         Assert.Contains("if (who.Shown)", src);
         Assert.DoesNotContain("if (action)", src);
         Assert.DoesNotContain("? \">> \" + m.SenderDisplay : m.SenderDisplay", src);

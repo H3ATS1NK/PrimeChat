@@ -686,6 +686,7 @@ public static class HistoryCodec
                 if (!string.IsNullOrEmpty(m.SenderHomeWorld) && m.SenderHomeWorld != m.SenderWorld) w.WriteString("H", Clean(m.SenderHomeWorld));
                 if (m.FromLocalPlayer) w.WriteBoolean("me", true);
                 if (m.SenderJob != 0) w.WriteNumber("j", m.SenderJob);
+                if (m.SenderAlliance != 0) w.WriteNumber("al", m.SenderAlliance);
                 if (m.Segments != null && m.Segments.Count > 0)
                 {
                     w.WriteStartArray("seg");
@@ -802,6 +803,7 @@ public static class HistoryCodec
                 SenderHomeWorld = Str(root, "H") is { Length: > 0 } home ? home : Str(root, "W"),
                 FromLocalPlayer = Bool(root, "me"),
                 SenderJob = (byte)Math.Min(255u, Num(root, "j")),
+                SenderAlliance = Num(root, "al") is var al && al <= AllianceLetters.MaxGroups ? (byte)al : (byte)0,
                 Segments = segments.ToArray(),
             };
         }

@@ -174,6 +174,9 @@ public sealed class ChatSettings
     /// <summary>2026-12-12: hovering an item link shows the game's own item tooltip (default), with what other plugins add to
     /// it, or Prime Chat's own card (Core.GameItemTip). Where the game's tooltip cannot be shown, Prime Chat's card is.</summary>
     public ItemHoverStyle ItemLinkHover { get; set; } = ItemHoverStyle.GameTooltip;
+    /// <summary>2026-12-12: alliance chat lines show the sender's alliance ("(B)") when the game's group list says it
+    /// (Core.AllianceLetters).</summary>
+    public bool AllianceTags { get; set; } = true;
 
     // ---- companion window (a separate desktop app; see docs/dev/DESIGN.md §10) ----
     /// <summary>Lets the PrimeChat Companion app connect (a private named pipe for this Windows user). Off by default.</summary>

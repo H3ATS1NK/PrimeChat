@@ -113,6 +113,8 @@ public sealed class DesktopFeedStyle
     /// box draws text only, so the icon choice shows the short name here.</summary>
     public PartyTagMode PartyTags { get; init; }
     public JobTable? Jobs { get; init; }
+    /// <summary>Alliance lines show the sender's alliance ("(B) ", Core.AllianceLetters).</summary>
+    public bool AllianceTags { get; init; }
     /// <summary>The width of a string in the box's font, in twips (the desktop window measures it). With it a grouped line's
     /// text starts right under the first line's text; without it (null) a grouped line is only indented.</summary>
     public Func<string, int>? MeasureTwips { get; init; }
@@ -263,7 +265,7 @@ public static class DesktopRtf
                     var m = messages[row.Index];
                     if (m == null) break;
                     var who = SenderPrefix.Of(m, style.TextMarks,
-                        style.PartyTags == PartyTagMode.ColourAndIcon ? PartyTagMode.ColourAndJob : style.PartyTags, style.Jobs);
+                        style.PartyTags == PartyTagMode.ColourAndIcon ? PartyTagMode.ColourAndJob : style.PartyTags, style.Jobs, style.AllianceTags);
                     var timeText = style.ShowTimestamps ? m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture) : "";
                     var tagText = style.ShowTags ? Channels.ShortTag(m.Channel) : "";
                     if (row.ShowHeader)
@@ -276,7 +278,7 @@ public static class DesktopRtf
                             // a party member: the job in the role colour, the name too unless the player picked a colour
                             // for this line (then the name stays as on any line), then the separator as usual
                             var roleId = ColorId(roleRgba).ToString(CultureInfo.InvariantCulture);
-                            body.Append(@"\cf2 ").Append(Escape(who.Lead));
+                            body.Append(@"\cf2 ").Append(Escape(who.Lead + who.Alliance));
                             if (PartyTags.NameColour(who.Party, style.Own?.For(m)).HasValue)
                                 body.Append(@"\cf").Append(roleId).Append(' ').Append(Escape(who.Job + who.Name));
                             else

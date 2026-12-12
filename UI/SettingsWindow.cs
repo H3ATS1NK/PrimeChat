@@ -254,6 +254,8 @@ internal sealed class SettingsWindow : Window
         Header("Party");
         Choice("Party names", "##pc_partytags", (int)s.PartyTags, v => s.PartyTags = (PartyTagMode)v, PartyTagNames);
         Hint("Party and alliance members' names in their role colour: tank blue, healer green, DPS red. The job shows as it was when they wrote.");
+        Check("Alliance letter on alliance lines", s.AllianceTags, v => s.AllianceTags = v);
+        Hint("In an alliance raid: (A), (B), (C) before the sender's name, from the game's alliance list. No letter when the game's list does not give one.");
         Check("\"Entering\" line when you enter a duty", s.DutyEntryLine, v => s.DutyEntryLine = v);
         Hint("Shown only here. When PartyIcons prints its own, Prime Chat leaves it to PartyIcons.");
     }

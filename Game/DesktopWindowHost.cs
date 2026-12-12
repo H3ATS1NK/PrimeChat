@@ -112,7 +112,8 @@ internal sealed class DesktopWindowHost : IDisposable
             s.OwnColoursSnapshot(),
             s.PartyTags,
             host.Jobs,
-            s.ChannelCommandSwitches);
+            s.ChannelCommandSwitches,
+            s.AllianceTags);
     }
 
     internal void ReportGeometry(Rectangle bounds, bool onTopState)
@@ -286,7 +287,8 @@ internal sealed record DesktopSnapshot(
     OwnColours Own,
     PartyTagMode PartyTags,
     JobTable Jobs,
-    bool ChannelCommandSwitches = true)
+    bool ChannelCommandSwitches = true,
+    bool AllianceTags = true)
 {
     public DisplayOptions ToDisplayOptions(bool applySpam) => new()
     {
@@ -312,6 +314,7 @@ internal sealed record DesktopSnapshot(
         Own = Own,
         PartyTags = PartyTags,
         Jobs = Jobs,
+        AllianceTags = AllianceTags,
         MeasureTwips = measureTwips,
     };
 }

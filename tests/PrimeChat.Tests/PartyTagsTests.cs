@@ -210,16 +210,17 @@ public class PartyTagsTests
     public void The_chat_window_draws_the_tag_and_keeps_its_width_on_grouped_lines()
     {
         var layout = TestSource.Read("UI", "LineLayout.cs");
-        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs);", layout);
+        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags);", layout);
         Assert.Contains("if (party.Icon != 0) AddIcon(party.Icon, senderLink);", layout);
-        Assert.Contains("| ((int)PartyTags << 5) | (Jobs is { Count: > 0 } ? 256 : 0);", layout); // a mode change re-measures
+        Assert.Contains("| ((int)PartyTags << 5) | (Jobs is { Count: > 0 } ? 256 : 0) | (AllianceTags ? 512 : 0);", layout); // a mode change re-measures
         var feed = TestSource.Read("UI", "FeedView.cs");
         Assert.Contains("if (ui.Host.TryGetIcon(run.Icon, false, out var tex, out _))", feed);
         var settings = TestSource.Read("UI", "SettingsWindow.cs");
         Assert.Contains("Choice(\"Party names\", \"##pc_partytags\", (int)s.PartyTags", settings);
         Assert.Contains("s.DutyEntryLine", settings);
         var capture = TestSource.Read("Game", "ChatCapture.cs");
-        Assert.Contains("SenderJob = JobOf(name, worldId),", capture);
+        Assert.Contains("var (job, alliance) = GroupFacts(name, worldId, channel);", capture);
+        Assert.Contains("SenderJob = job,", capture);
         Assert.Contains("m.OriginalSender.ExtractText()", capture); // another plugin's marks on a name never reach the name
     }
 

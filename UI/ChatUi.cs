@@ -307,6 +307,7 @@ public sealed class ChatUi : IChatUi
         Style.TextMarks = s.TextMarks;
         Style.PartyTags = s.PartyTags;
         Style.Jobs = Host.Jobs;
+        Style.AllianceTags = s.AllianceTags;
         if (s.MyColour != ownMine || SettingsVersion != ownVersion)
         {
             // your own colours (this PC only): rebuilt when one changes, live while a picker is dragged

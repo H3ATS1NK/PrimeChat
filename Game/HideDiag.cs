@@ -105,6 +105,7 @@ internal sealed class HideDiag
         sb.Append("InventoryLinkMenu: ").AppendLine(s.InventoryLinkMenu.ToString());
         sb.Append("GameLinksToPrimeChat: ").AppendLine(s.GameLinksToPrimeChat.ToString());
         sb.Append("ChannelCommandSwitches: ").AppendLine(s.ChannelCommandSwitches.ToString());
+        sb.Append("AllianceTags: ").AppendLine(s.AllianceTags.ToString());
         var tip = h.ItemTip;
         sb.Append("ItemLinkHover: ").Append(s.ItemLinkHover.ToString())
           .Append(" | game tooltip opens ").Append(tip.Opens.ToString(CultureInfo.InvariantCulture))
@@ -192,6 +193,7 @@ internal sealed class HideDiag
           .Append(", player link without a world ").Append(h.Capture.SendersLinkNoWorld.ToString(CultureInfo.InvariantCulture))
           .Append(", name without a player link ").Append(h.Capture.SendersNoLink.ToString(CultureInfo.InvariantCulture))
           .Append(" | tell tabs that learned their world ").AppendLine(h.Store.TellTabsCompleted.ToString(CultureInfo.InvariantCulture));
+        sb.Append("alliance letters (last alliance read): ").AppendLine(h.Capture.LastAlliance.Length > 0 ? h.Capture.LastAlliance : "none yet");
         sb.Append("game chat box at redirect (counts): had text ").Append(focus.BoxTexts.ToString(CultureInfo.InvariantCulture)).Append(", a /command ").Append(focus.BoxSlashCommands.ToString(CultureInfo.InvariantCulture))
           .Append(", a tell taken ").Append(focus.BoxTells.ToString(CultureInfo.InvariantCulture)).Append(", channel label looked like a tell ").AppendLine(focus.LabelTellish.ToString(CultureInfo.InvariantCulture));
         sb.Append("moved from the game's box to Prime Chat's input (counts): at a redirect ").Append(focus.BoxTextTaken.ToString(CultureInfo.InvariantCulture))
