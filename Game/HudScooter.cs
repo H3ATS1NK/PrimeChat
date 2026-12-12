@@ -37,6 +37,7 @@ internal sealed unsafe class HudScooter : IDisposable
     public bool ScootsTooltips => active && scootTooltips;
     public bool EventsActive => onDynamic != null;
     public int ActiveCount => tracker.ActiveCount;
+    public int ObstacleCount => tracker.ObstacleCount;
     public int TotalScoots => tracker.TotalScoots;
     public int TotalRestores => tracker.TotalRestores;
 
@@ -95,7 +96,7 @@ internal sealed unsafe class HudScooter : IDisposable
         }
     }
 
-    public void Update(bool wantHud, bool wantTooltips, HudRect? chatRect)
+    public void Update(bool wantHud, bool wantTooltips, HudRect? chatRect, IReadOnlyList<HudRect>? extraObstacles = null)
     {
         var dev = Device.Instance();
         if (dev != null)
@@ -129,7 +130,7 @@ internal sealed unsafe class HudScooter : IDisposable
         }
 
         if (active) NoteOverlaps(); else if (overlapNames.Count > 0) lock (overlapNames) overlapNames.Clear();
-        tracker.Update(active, lastChatRect, screenW, screenH, snapshot, commands, scootHud, scootTooltips);
+        tracker.Update(active, lastChatRect, screenW, screenH, snapshot, commands, scootHud, scootTooltips, extraObstacles);
         ApplyCommands(mgr);
     }
 

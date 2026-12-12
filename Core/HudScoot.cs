@@ -76,6 +76,17 @@ public static class HudScootPolicy
         "ItemDetail", "ItemDetailCompare", "ActionDetail", "Tooltip",
     };
 
+    private static readonly HashSet<string> NonObstacleNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ChatLog", "ChatLogPanel_0", "ChatLogPanel_1", "ChatLogPanel_2", "ChatLogPanel_3",
+        "ItemDetail", "ItemDetailCompare", "ActionDetail", "Tooltip",
+        "NamePlate", "FlyText", "PopUpText", "_ScreenFrame", "ScreenFrame", "ScreenFrameSystem",
+        "Filter", "FilterSystem", "Cursor", "CursorAddon", "SoftwareCursor", "PadMouseMode",
+        "DragDrop", "DragDropS", "FadeBack", "FadeMiddle", "FadeFore", "NowLoading",
+        "HudLayoutScreen", "HudLayoutWindow", "_LocationTitle", "_AreaText", "_WideText",
+        "_TextError", "_TextChain", "_Toast",
+    };
+
     private static readonly HashSet<string> PriorityCornerNames = new(StringComparer.Ordinal)
     {
         "_Notification", "HowToNotice", "OperationGuide", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk", "Tooltip",
@@ -85,6 +96,17 @@ public static class HudScootPolicy
     public static bool IsDenied(string name) => DeniedNames.Contains(name);
 
     public static bool IsTooltip(string name) => !string.IsNullOrEmpty(name) && TooltipNames.Contains(name);
+
+    public static bool IsObstacle(in HudAddonSnapshot a, int screenW, int screenH)
+    {
+        if (!a.Visible || string.IsNullOrEmpty(a.Name) || a.Width <= 0 || a.Height <= 0 || screenW <= 0 || screenH <= 0)
+            return false;
+        if (NonObstacleNames.Contains(a.Name))
+            return false;
+        if (a.Width >= (int)(screenW * 0.70f) && a.Height >= (int)(screenH * 0.70f))
+            return false;
+        return true;
+    }
 
     public static bool IsEligible(in HudAddonSnapshot a, int screenW, int screenH)
     {
@@ -111,6 +133,10 @@ public static class HudScootPolicy
         return naturalRect.OverlapArea(chatRect) * 4 >= naturalRect.Area;
     }
 
+    [ThreadStatic] private static List<int>? tlsCandX;
+    [ThreadStatic] private static List<(int Lo, int Hi)>? tlsBlockedY;
+    [ThreadStatic] private static List<int>? tlsCandY;
+
     public static (short X, short Y)? ComputeTarget(
         HudRect natural,
         HudRect chat,
@@ -119,57 +145,167 @@ public static class HudScootPolicy
         IReadOnlyList<HudRect> obstacles,
         int? preferredY = null)
     {
+        var w = natural.Width;
+        var h = natural.Height;
+        if (w <= 0 || h <= 0 || screenW <= 0 || screenH <= 0) return null;
+
         var scootRight = chat.CenterX <= screenW / 2;
-        var x = screenW - natural.X - natural.Width;
-        x = scootRight ? Math.Max(x, chat.Right + Gap) : Math.Min(x, chat.X - Gap - natural.Width);
-        x = Math.Clamp(x, EdgeMargin, Math.Max(EdgeMargin, screenW - EdgeMargin - natural.Width));
+        var x0 = screenW - natural.X - w;
+        x0 = scootRight ? Math.Max(x0, chat.Right + Gap) : Math.Min(x0, chat.X - Gap - w);
+        var minX = EdgeMargin;
+        var maxX = Math.Max(minX, screenW - EdgeMargin - w);
+        var preferredX = Math.Clamp(x0, minX, maxX);
 
         var minY = EdgeMargin;
-        var maxY = Math.Max(minY, screenH - EdgeMargin - natural.Height);
-        var baseY = Math.Clamp(preferredY ?? natural.Y, minY, maxY);
-        var primaryDir = natural.CenterY >= screenH / 2 ? -1 : 1;
+        var maxY = Math.Max(minY, screenH - EdgeMargin - h);
+        var prefY = Math.Clamp(preferredY ?? natural.Y, minY, maxY);
 
-        int resolvedY;
-        if (!TryNudgeY(x, baseY, natural.Width, natural.Height, minY, maxY, primaryDir, chat, obstacles, out resolvedY)
-            && !TryNudgeY(x, baseY, natural.Width, natural.Height, minY, maxY, -primaryDir, chat, obstacles, out resolvedY))
-        {
-            if (new HudRect(x, baseY, natural.Width, natural.Height).Intersects(chat, pad: 2)) return null;
-            resolvedY = baseY;
-        }
-
-        return ((short)Math.Clamp(x, short.MinValue, short.MaxValue), (short)Math.Clamp(resolvedY, short.MinValue, short.MaxValue));
-    }
-
-    private static bool TryNudgeY(
-        int x, int startY, int w, int h, int minY, int maxY, int dir,
-        HudRect chat, IReadOnlyList<HudRect> obstacles, out int outY)
-    {
-        var y = Math.Clamp(startY, minY, maxY);
-        for (var step = 0; step < 16; step++)
-        {
-            var candidate = new HudRect(x, y, w, h);
-            var hit = FindBlocker(candidate, chat, obstacles);
-            if (!hit.HasValue)
-            {
-                outY = y;
-                return true;
-            }
-            var b = hit.Value;
-            var nextY = dir < 0 ? b.Y - Gap - h : b.Bottom + Gap;
-            if (nextY == y || nextY < minY || nextY > maxY) break;
-            y = nextY;
-        }
-        outY = 0;
-        return false;
-    }
-
-    private static HudRect? FindBlocker(HudRect candidate, HudRect chat, IReadOnlyList<HudRect> obstacles)
-    {
-        if (candidate.Intersects(chat, pad: 2)) return chat;
+        var candX = tlsCandX ??= new List<int>(32);
+        candX.Clear();
+        AddDistinctClamped(candX, preferredX, minX, maxX);
+        AddDistinctClamped(candX, maxX, minX, maxX);
+        AddDistinctClamped(candX, minX, minX, maxX);
+        AddDistinctClamped(candX, chat.Right + Gap, minX, maxX);
+        AddDistinctClamped(candX, chat.X - Gap - w, minX, maxX);
         for (var i = 0; i < obstacles.Count; i++)
-            if (candidate.Intersects(obstacles[i], pad: 4))
-                return obstacles[i];
-        return null;
+        {
+            var o = obstacles[i];
+            if (!o.IsValid) continue;
+            AddDistinctClamped(candX, o.X - Gap - w, minX, maxX);
+            AddDistinctClamped(candX, o.Right + Gap, minX, maxX);
+        }
+
+        var blocked = tlsBlockedY ??= new List<(int Lo, int Hi)>(32);
+        var centerBox = new HudRect(screenW * 3 / 8, screenH * 3 / 8, screenW / 4, screenH / 4);
+        var found = false;
+        var bestX = 0;
+        var bestY = 0;
+        var bestScore = long.MaxValue;
+
+        for (var xi = 0; xi < candX.Count; xi++)
+        {
+            var cx = candX[xi];
+            blocked.Clear();
+            AddBlockedY(blocked, chat, cx, w, h, pad: 2, minY, maxY);
+            for (var i = 0; i < obstacles.Count; i++)
+            {
+                if (!obstacles[i].IsValid) continue;
+                AddBlockedY(blocked, obstacles[i], cx, w, h, pad: 4, minY, maxY);
+            }
+
+            if (blocked.Count == 0)
+            {
+                EvaluateCandidate(cx, prefY, w, h, scootRight, screenW, preferredX, prefY, centerBox, ref found, ref bestX, ref bestY, ref bestScore);
+                continue;
+            }
+
+            blocked.Sort((a, b) => a.Lo != b.Lo ? a.Lo.CompareTo(b.Lo) : a.Hi.CompareTo(b.Hi));
+            var freeStart = minY;
+            for (var bi = 0; bi < blocked.Count; bi++)
+            {
+                var (blo, bhi) = blocked[bi];
+                if (blo > freeStart)
+                {
+                    var cy = Math.Clamp(prefY, freeStart, blo - 1);
+                    EvaluateCandidate(cx, cy, w, h, scootRight, screenW, preferredX, prefY, centerBox, ref found, ref bestX, ref bestY, ref bestScore);
+                }
+                if (bhi + 1 > freeStart) freeStart = bhi + 1;
+                if (freeStart > maxY) break;
+            }
+            if (freeStart <= maxY)
+            {
+                var cy = Math.Clamp(prefY, freeStart, maxY);
+                EvaluateCandidate(cx, cy, w, h, scootRight, screenW, preferredX, prefY, centerBox, ref found, ref bestX, ref bestY, ref bestScore);
+            }
+        }
+
+        if (found)
+            return ((short)Math.Clamp(bestX, short.MinValue, short.MaxValue), (short)Math.Clamp(bestY, short.MinValue, short.MaxValue));
+
+        // Fallback if the entire screen is covered by obstacles: avoid chat, minimize total overlap area.
+        var candY = tlsCandY ??= new List<int>(32);
+        candY.Clear();
+        AddDistinctClamped(candY, prefY, minY, maxY);
+        AddDistinctClamped(candY, minY, minY, maxY);
+        AddDistinctClamped(candY, maxY, minY, maxY);
+        AddDistinctClamped(candY, chat.Y - 2 - h, minY, maxY);
+        AddDistinctClamped(candY, chat.Bottom + 2, minY, maxY);
+        for (var i = 0; i < obstacles.Count; i++)
+        {
+            var o = obstacles[i];
+            if (!o.IsValid) continue;
+            AddDistinctClamped(candY, o.Y - 4 - h, minY, maxY);
+            AddDistinctClamped(candY, o.Bottom + 4, minY, maxY);
+        }
+
+        var bestOverlap = long.MaxValue;
+        for (var xi = 0; xi < candX.Count; xi++)
+        {
+            var cx = candX[xi];
+            for (var yi = 0; yi < candY.Count; yi++)
+            {
+                var cy = candY[yi];
+                var r = new HudRect(cx, cy, w, h);
+                if (r.Intersects(chat, pad: 2)) continue;
+                long area = 0;
+                for (var oi = 0; oi < obstacles.Count; oi++)
+                    area += r.OverlapArea(obstacles[oi]);
+                var score = ScoreCandidate(cx, cy, w, h, scootRight, screenW, preferredX, prefY, centerBox);
+                if (!found || area < bestOverlap || (area == bestOverlap && score < bestScore))
+                {
+                    found = true;
+                    bestOverlap = area;
+                    bestScore = score;
+                    bestX = cx;
+                    bestY = cy;
+                }
+            }
+        }
+
+        return found
+            ? ((short)Math.Clamp(bestX, short.MinValue, short.MaxValue), (short)Math.Clamp(bestY, short.MinValue, short.MaxValue))
+            : null;
+    }
+
+    private static void AddDistinctClamped(List<int> list, int value, int min, int max)
+    {
+        var v = Math.Clamp(value, min, max);
+        for (var i = 0; i < list.Count; i++)
+            if (list[i] == v) return;
+        list.Add(v);
+    }
+
+    private static void AddBlockedY(List<(int Lo, int Hi)> list, HudRect b, int cx, int w, int h, int pad, int minY, int maxY)
+    {
+        if (!b.IsValid) return;
+        if (cx >= b.Right + pad || cx + w <= b.X - pad) return;
+        var lo = b.Y - pad - h + 1;
+        var hi = b.Bottom + pad - 1;
+        if (hi < minY || lo > maxY) return;
+        list.Add((Math.Max(minY, lo), Math.Min(maxY, hi)));
+    }
+
+    private static long ScoreCandidate(int cx, int cy, int w, int h, bool scootRight, int screenW, int preferredX, int prefY, HudRect centerBox)
+    {
+        var midX = cx + w / 2;
+        var oppositeHalf = scootRight ? midX >= screenW / 2 : midX <= screenW / 2;
+        long penalty = oppositeHalf ? 0L : screenW;
+        if (new HudRect(cx, cy, w, h).Intersects(centerBox)) penalty += screenW / 2L;
+        return penalty + Math.Abs(cx - preferredX) + Math.Abs(cy - prefY);
+    }
+
+    private static void EvaluateCandidate(
+        int cx, int cy, int w, int h, bool scootRight, int screenW, int preferredX, int prefY, HudRect centerBox,
+        ref bool found, ref int bestX, ref int bestY, ref long bestScore)
+    {
+        var score = ScoreCandidate(cx, cy, w, h, scootRight, screenW, preferredX, prefY, centerBox);
+        if (!found || score < bestScore)
+        {
+            found = true;
+            bestScore = score;
+            bestX = cx;
+            bestY = cy;
+        }
     }
 }
 
@@ -196,6 +332,7 @@ public sealed class HudScootTracker
     private readonly List<HudRect> tempObstacles = new();
 
     public int ActiveCount => tracked.Count;
+    public int ObstacleCount => cachedObstacles.Count;
     public int TotalScoots { get; private set; }
     public int TotalRestores { get; private set; }
 
@@ -209,7 +346,8 @@ public sealed class HudScootTracker
         IReadOnlyList<HudAddonSnapshot> addons,
         List<HudMoveCommand> commands,
         bool scootHud = true,
-        bool scootTooltips = true)
+        bool scootTooltips = true,
+        IReadOnlyList<HudRect>? extraObstacles = null)
     {
         commands.Clear();
         if (!active || (!scootHud && !scootTooltips) || !chatRect.IsValid || screenW <= 0 || screenH <= 0)
@@ -234,6 +372,16 @@ public sealed class HudScootTracker
         candidates.Clear();
         obstacleRects.Clear();
         cachedObstacles.Clear();
+        if (extraObstacles != null)
+        {
+            for (var i = 0; i < extraObstacles.Count; i++)
+            {
+                var er = extraObstacles[i];
+                if (!er.IsValid) continue;
+                cachedObstacles.Add((0, er));
+                obstacleRects.Add(er);
+            }
+        }
 
         var itemDetailIdx = -1;
         var itemDetailCompareIdx = -1;
@@ -308,7 +456,7 @@ public sealed class HudScootTracker
                     }
                     tracked.Remove(a.Id);
                 }
-                if (eligible)
+                if (HudScootPolicy.IsObstacle(a, screenW, screenH))
                 {
                     cachedObstacles.Add((a.Id, naturalRect));
                     obstacleRects.Add(naturalRect);
@@ -412,7 +560,12 @@ public sealed class HudScootTracker
             return null;
         }
 
-        if (!HudScootPolicy.IsEligible(a, screenW, screenH)) return null;
+        if (!HudScootPolicy.IsEligible(a, screenW, screenH))
+        {
+            if (HudScootPolicy.IsObstacle(a, screenW, screenH)) UpsertCachedObstacle(a.Id, new HudRect(nx, ny, a.Width, a.Height));
+            else RemoveCachedObstacle(a.Id);
+            return null;
+        }
 
         var natural = new HudRect(nx, ny, a.Width, a.Height);
         if (!AllowedByScope(a.Name, scootHud, scootTooltips))
@@ -420,14 +573,15 @@ public sealed class HudScootTracker
             if (hasPrev)
             {
                 tracked.Remove(a.Id);
-                UpsertCachedObstacle(a.Id, natural);
+                if (HudScootPolicy.IsObstacle(a, screenW, screenH)) UpsertCachedObstacle(a.Id, natural);
+                else RemoveCachedObstacle(a.Id);
                 if (displacedByUs)
                 {
                     TotalRestores++;
                     return new HudMoveCommand(a.Id, a.Name, prev.OrigX, prev.OrigY, true);
                 }
             }
-            else
+            else if (HudScootPolicy.IsObstacle(a, screenW, screenH))
             {
                 UpsertCachedObstacle(a.Id, natural);
             }
@@ -443,14 +597,15 @@ public sealed class HudScootTracker
             if (hasPrev)
             {
                 tracked.Remove(a.Id);
-                UpsertCachedObstacle(a.Id, natural);
+                if (HudScootPolicy.IsObstacle(a, screenW, screenH)) UpsertCachedObstacle(a.Id, natural);
+                else RemoveCachedObstacle(a.Id);
                 if (displacedByUs)
                 {
                     TotalRestores++;
                     return new HudMoveCommand(a.Id, a.Name, prev.OrigX, prev.OrigY, true);
                 }
             }
-            else
+            else if (HudScootPolicy.IsObstacle(a, screenW, screenH))
             {
                 UpsertCachedObstacle(a.Id, natural);
             }

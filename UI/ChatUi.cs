@@ -97,6 +97,15 @@ public sealed class ChatUi : IChatUi
     public bool PadKeyboardOpen => PadKeyboard.IsOpen && IsOpen;
     public HudRect? InGameHudRect => Main.InGameHudRect;
 
+    public void CollectExtraHudRects(List<HudRect> into)
+    {
+        into.Clear();
+        for (var i = 0; i < extraWindows.Count; i++)
+        {
+            if (extraWindows[i].InGameHudRect is { IsValid: true } r) into.Add(r);
+        }
+    }
+
     // ---- diag.txt only (states and counts)
     internal bool DiagMainOpen => Main.IsOpen;
     internal bool DiagDrawnRecently => Main.DrawnRecently;

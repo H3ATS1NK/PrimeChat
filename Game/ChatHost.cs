@@ -30,6 +30,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private readonly LinkActions links;
     private readonly NativeChatHider hider = new();
     private readonly HudScooter scooter = new();
+    private readonly List<HudRect> extraHudRects = new(4);
     private readonly GameItemTooltip itemTip = new();
     private readonly FontService fonts;
     private readonly ColourService colours = new();
@@ -890,7 +891,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             var canScoot = !lastHidesUi && chatRect is { IsValid: true };
             var wantHud = canScoot && hider.Hiding && s.ScootHudUnderChat;
             var wantTooltips = canScoot && s.ScootTooltipsUnderChat;
-            scooter.Update(wantHud, wantTooltips, chatRect);
+            extraHudRects.Clear();
+            if (wantHud || wantTooltips) ui?.CollectExtraHudRects(extraHudRects);
+            scooter.Update(wantHud, wantTooltips, chatRect, extraHudRects);
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "update: hud scoot"); }
         try { itemTip.Tick(frame, !scooter.ScootsTooltips); } catch (Exception ex) { BridgeLog.Warn(ex, "update: item tooltip"); }

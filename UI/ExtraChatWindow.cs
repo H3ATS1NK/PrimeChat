@@ -20,6 +20,7 @@ internal sealed class ExtraChatWindow : Window
     private bool pushed;
     private bool borderPushed;
     private string lastTabName = "";
+    private volatile object? inGameHudRect;
 
     public ExtraChatWindow(ChatUi ui, ExtraWindowConfig cfg)
         : base("Chat###PrimeChatExtra_" + cfg.Id, BaseFlags)
@@ -38,6 +39,8 @@ internal sealed class ExtraChatWindow : Window
     }
 
     public ExtraWindowConfig Config => cfg;
+
+    internal HudRect? InGameHudRect => IsOpen && inGameHudRect is HudRect { IsValid: true } r ? r : null;
 
     public override bool DrawConditions() => ui.Host.IsLoggedIn;
 
@@ -100,6 +103,25 @@ internal sealed class ExtraChatWindow : Window
 
             var s = ui.Host.Settings;
             var alpha = (s.DimWhenNotHovered && !IsHovered && !IsFocused) ? Math.Clamp(s.IdleOpacity, 0.05f, 1f) : 1f;
+            try
+            {
+                var mainVp = ImGui.GetMainViewport();
+                if (ImGui.GetWindowViewport().ID == mainVp.ID)
+                {
+                    var rel = ImGui.GetWindowPos() - mainVp.Pos;
+                    var sz = ImGui.GetWindowSize();
+                    var hr = new HudRect((int)MathF.Round(rel.X), (int)MathF.Round(rel.Y), (int)MathF.Round(sz.X), (int)MathF.Round(sz.Y));
+                    if (inGameHudRect is not HudRect cur || cur != hr) inGameHudRect = hr;
+                }
+                else
+                {
+                    inGameHudRect = null;
+                }
+            }
+            catch
+            {
+                inGameHudRect = null;
+            }
 
             if (s.HideTitleBar)
             {

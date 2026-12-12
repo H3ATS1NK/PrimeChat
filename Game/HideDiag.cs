@@ -164,6 +164,7 @@ internal sealed class HideDiag
         sb.Append("active: ").Append(scoot.IsActive.ToString())
           .Append(", lifecycle listeners: ").Append(scoot.EventsActive ? "registered" : "not registered")
           .Append(", scooted now: ").Append(scoot.ActiveCount.ToString(CultureInfo.InvariantCulture))
+          .Append(", obstacles: ").Append(scoot.ObstacleCount.ToString(CultureInfo.InvariantCulture))
           .Append(", total scoots: ").Append(scoot.TotalScoots.ToString(CultureInfo.InvariantCulture))
           .Append(", total restores: ").AppendLine(scoot.TotalRestores.ToString(CultureInfo.InvariantCulture));
         sb.Append("positions written: moved ").Append(scoot.MovesWritten.ToString(CultureInfo.InvariantCulture))

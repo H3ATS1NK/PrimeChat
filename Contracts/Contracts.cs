@@ -220,6 +220,8 @@ public interface IChatUi : IDisposable
     bool PadKeyboardOpen => false;
     /// <summary>PrimeChat's settled rectangle in game-client coordinates when drawn inside the game window; null when closed, collapsed or popped out.</summary>
     HudRect? InGameHudRect { get; }
+    /// <summary>Populates <paramref name="into"/> with rectangles of open extra chat windows inside the game viewport.</summary>
+    void CollectExtraHudRects(List<HudRect> into) { }
     void Toggle();
     void Open();
     void OpenSettings();

@@ -357,6 +357,86 @@ public class HudScootTests
         Assert.Equal(2, cmds.Count);
         Assert.All(cmds, c => Assert.True(c.IsRestore));
     }
+
+    [Fact]
+    public void IsObstacle_DetectsAllHudAndOpenWindows_IgnoresSelfAndOverlays()
+    {
+        foreach (var name in new[] { "_ActionBar", "_ActionBar01", "_NaviMap", "_ToDoList", "_PartyList", "_TargetInfo", "_Exp" })
+            Assert.True(HudScootPolicy.IsObstacle(Addon(1, name, 100, 100, 220, 180, hudInit: true), ScreenW, ScreenH), name);
+
+        foreach (var name in new[] { "Inventory", "Character" })
+            Assert.True(HudScootPolicy.IsObstacle(Addon(2, name, 900, 200, 420, 500, framed: true, hudInit: true), ScreenW, ScreenH), name);
+
+        foreach (var name in new[] { "NamePlate", "FlyText", "ChatLog", "ItemDetail", "ActionDetail", "Tooltip" })
+            Assert.False(HudScootPolicy.IsObstacle(Addon(3, name, 100, 100, 240, 140), ScreenW, ScreenH), name);
+
+        // Fullscreen transparent overlays must never count as obstacles.
+        Assert.False(HudScootPolicy.IsObstacle(Addon(4, "_SomeFullOverlay", 0, 0, ScreenW, ScreenH), ScreenW, ScreenH));
+    }
+
+    [Fact]
+    public void Solver2D_FindsInwardUnoccupiedSpace_WhenRightColumnIsPackedWithHud()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        // Pack the entire far-right edge from top to bottom.
+        var navi = Addon(80, "_NaviMap", 1620, 12, 290, 240);
+        var todo = Addon(81, "_ToDoList", 1620, 260, 290, 360);
+        var bar4 = Addon(82, "_ActionBar04", 1620, 628, 290, 340);
+        var mainCmd = Addon(83, "_MainCommand", 1600, 1020, 310, 48);
+        var money = Addon(84, "_Money", 1750, 976, 160, 36);
+        var bag = Addon(85, "_BagWidget", 1590, 976, 150, 36);
+        var detail = Addon(86, "ItemDetail", 24, 720, 320, 260, framed: true, hudInit: false);
+        var skill = Addon(87, "ActionDetail", 40, 740, 300, 180, framed: true, hudInit: false);
+        var addons = new[] { navi, todo, bar4, mainCmd, money, bag, detail, skill };
+
+        var cmds = new List<HudMoveCommand>();
+        tracker.Update(true, chat, ScreenW, ScreenH, addons, cmds, scootHud: false, scootTooltips: true);
+        foreach (var cmd in cmds)
+            for (var i = 0; i < addons.Length; i++)
+                if (addons[i].Id == cmd.Id) addons[i] = addons[i] with { X = cmd.X, Y = cmd.Y };
+
+        Assert.Equal(2, cmds.Count);
+        var detR = new HudRect(addons[6].X, addons[6].Y, addons[6].Width, addons[6].Height);
+        var sklR = new HudRect(addons[7].X, addons[7].Y, addons[7].Width, addons[7].Height);
+
+        Assert.True(detR.X >= chat.Right + HudScootPolicy.Gap);
+        Assert.False(detR.Intersects(chat));
+        Assert.False(sklR.Intersects(chat));
+        Assert.False(detR.Intersects(sklR));
+        for (var i = 0; i < 6; i++)
+        {
+            var obsR = new HudRect(addons[i].X, addons[i].Y, addons[i].Width, addons[i].Height);
+            Assert.False(detR.Intersects(obsR), $"ItemDetail overlaps {addons[i].Name}");
+            Assert.False(sklR.Intersects(obsR), $"ActionDetail overlaps {addons[i].Name}");
+        }
+    }
+
+    [Fact]
+    public void Solver2D_AvoidsOpenInventoryAndExtraChatWindows()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var inv = Addon(90, "Inventory", 1420, 200, 460, 560, framed: true, hudInit: true);
+        var mainCmd = Addon(91, "_MainCommand", 1600, 1020, 310, 48);
+        var detail = Addon(92, "ItemDetail", 40, 720, 320, 280, framed: true, hudInit: false);
+        var extraChat = new HudRect(1080, 620, 330, 420);
+        var addons = new[] { inv, mainCmd, detail };
+
+        var cmds = new List<HudMoveCommand>();
+        tracker.Update(true, chat, ScreenW, ScreenH, addons, cmds, scootHud: false, scootTooltips: true,
+            extraObstacles: new[] { extraChat });
+        foreach (var cmd in cmds)
+            for (var i = 0; i < addons.Length; i++)
+                if (addons[i].Id == cmd.Id) addons[i] = addons[i] with { X = cmd.X, Y = cmd.Y };
+
+        Assert.Single(cmds);
+        var detR = new HudRect(addons[2].X, addons[2].Y, addons[2].Width, addons[2].Height);
+        Assert.False(detR.Intersects(chat));
+        Assert.False(detR.Intersects(extraChat));
+        Assert.False(detR.Intersects(new HudRect(inv.X, inv.Y, inv.Width, inv.Height)));
+        Assert.False(detR.Intersects(new HudRect(mainCmd.X, mainCmd.Y, mainCmd.Width, mainCmd.Height)));
+    }
 }
 
 public class TooltipAndTitleScreenTests
