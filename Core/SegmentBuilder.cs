@@ -13,7 +13,10 @@ namespace PrimeChat.Core;
 ///
 /// Rules (A implements, tests cover):
 ///  - Text() appends to the current run; a run is split whenever colour, italic or link changes.
-///  - PushColor/PopColor form a stack (UIForeground on/off). PopColor on an empty stack is ignored.
+///  - PushColor/PopColor form one stack, as the game's own: UIForeground (&lt;colortype&gt;) on/off and the game's
+///    &lt;color&gt; chunk (Chunk(), Core.SeColors) push and pop the same stack. PushChannelColor pushes "the line's channel
+///    colour" for a colour that cannot be read, so the pop that closes it stays balanced. PopColor on an empty stack is
+///    ignored.
 ///  - BeginLink starts a link; every Text until EndLink belongs to it (same LinkInfo instance).
 ///    BeginLink while a link is open closes the previous one first. EndLink without a link is ignored.
 ///    A link with no text at all produces no segment. Unterminated links end at Build().
@@ -37,7 +40,7 @@ public sealed class SegmentBuilder
     }
 
     private readonly List<Run> runs = new();
-    private readonly List<uint> colors = new();
+    private readonly List<uint?> colors = new(); // null: the line's channel colour
     private readonly StringBuilder current = new();
     private uint? curColor;
     private bool curItalic;
@@ -65,6 +68,26 @@ public sealed class SegmentBuilder
     }
 
     public void PushColor(uint rgba) => colors.Add(rgba);
+
+    /// <summary>A colour Prime Chat cannot read: the text under it keeps the line's channel colour, and the stack stays
+    /// balanced for the pop that closes it.</summary>
+    public void PushChannelColor() => colors.Add(null);
+
+    /// <summary>
+    /// A raw chunk the bridge has no payload class for (Dalamud's RawPayload.Data). The game's &lt;color&gt; chunk pushes or
+    /// pops the colour stack (<see cref="SeColors"/>); anything else is ignored. True when it was a colour chunk.
+    /// </summary>
+    public bool Chunk(ReadOnlySpan<byte> chunk)
+    {
+        switch (SeColors.Read(chunk, out var rgba))
+        {
+            case ColorChange.Push: colors.Add(rgba); return true;
+            case ColorChange.PushChannel: colors.Add(null); return true;
+            case ColorChange.PushSame: colors.Add(colors.Count > 0 ? colors[^1] : null); return true;
+            case ColorChange.Pop: PopColor(); return true;
+            default: return false;
+        }
+    }
 
     public void PopColor()
     {

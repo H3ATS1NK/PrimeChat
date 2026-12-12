@@ -125,7 +125,7 @@ internal sealed class ChatCapture : IDisposable
         {
             foreach (var p in body.Payloads)
             {
-                try { Walk(p, channel); }
+                try { Walk(p); }
                 catch (Exception ex) { BridgeLog.Warn(ex, "chat capture: payload " + p.GetType().Name); }
             }
         }
@@ -160,7 +160,7 @@ internal sealed class ChatCapture : IDisposable
         }
     }
 
-    private void Walk(Payload p, ChatChannel channel)
+    private void Walk(Payload p)
     {
         switch (p)
         {
@@ -175,7 +175,11 @@ internal sealed class ChatCapture : IDisposable
                 {
                     uint rgba;
                     try { rgba = fg.RGBA | 0xFF; } // force opaque: a 0 alpha would make the text invisible
-                    catch { rgba = Channels.DefaultColor(channel); }
+                    catch
+                    {
+                        builder.PushChannelColor(); // not in the colour sheet: the channel colour, and the pop still matches
+                        break;
+                    }
                     builder.PushColor(rgba);
                 }
                 else builder.PopColor();
@@ -231,8 +235,15 @@ internal sealed class ChatCapture : IDisposable
                 break;
             }
             case RawPayload raw:
-                if (IsTerminator(raw)) builder.EndLink();
+            {
+                // the link terminator, or a chunk Dalamud has no class for: the game's <color> and <color(stackcolor)>
+                // share the colour stack with UIForeground (Core.SeColors), so skipping them would leave an item link's
+                // rarity colour on everything after the link
+                var data = raw.Data;
+                if (IsTerminator(data)) builder.EndLink();
+                else builder.Chunk(data);
                 break;
+            }
             case EmphasisItalicPayload it:
                 builder.Italic(it.IsEnabled);
                 break;
@@ -341,11 +352,8 @@ internal sealed class ChatCapture : IDisposable
         return p1;
     }
 
-    private static bool IsTerminator(RawPayload raw)
-    {
-        var d = raw.Data;
-        return d != null && LinkTerminator.Length > 0 && d.AsSpan().SequenceEqual(LinkTerminator);
-    }
+    private static bool IsTerminator(byte[]? d) =>
+        d != null && LinkTerminator.Length > 0 && d.AsSpan().SequenceEqual(LinkTerminator);
 
     private static byte[] SafeTerminator()
     {
