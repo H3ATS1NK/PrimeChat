@@ -129,7 +129,7 @@ internal sealed class InputBar
     public void InsertItemLink(PendingItemLink link, ItemLinkSource source)
     {
         if (link == null || !ItemLinkPolicy.Allowed(source)) return; // only an explicit "Link in chat" (DESIGN §6.4)
-        if (pending.Count >= 10)
+        if (pending.Count >= MaxLinks)
         {
             ui.SetStatus("Too many item links in one line.", StatusKind.Warning);
             return;
@@ -142,6 +142,28 @@ internal sealed class InputBar
         moveCursorToEnd = true;
         if (current.Trim().Length > 0) ui.SetStatus("Item link added to the end of your line.", StatusKind.Info);
     }
+
+    /// <summary>
+    /// What the game wrote into its own chat box (the game's Link, or text left there), put at the end of the line. Each
+    /// item placeholder becomes the linked item as one of this box's item links (Core/GameBox.cs; ItemLinkSource.GameChatLink),
+    /// up to the usual ten; other placeholders ("&lt;flag&gt;" ...) stay as text and the game fills them in on send.
+    /// </summary>
+    public void TakeFromGameBox(string boxText, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus)
+    {
+        var t = (boxText ?? "").Trim();
+        if (t.Length == 0) return;
+        var added = new List<PendingItemLink>(1);
+        var link = item != null && ItemLinkPolicy.Allowed(ItemLinkSource.GameChatLink) ? item : null;
+        t = GameBox.WithItemLinks(t, itemPlaceholders, link, MaxLinks - pending.Count, added);
+        pending.AddRange(added);
+        var current = text;
+        var sep = current.Length == 0 || current.EndsWith(' ') ? "" : " ";
+        Append(sep + t + " ");
+        if (focus) { focusRequested = true; moveCursorToEnd = true; }
+        if (current.Trim().Length > 0) ui.SetStatus("Added to the end of your line.", StatusKind.Info);
+    }
+
+    private const int MaxLinks = 10;
 
     /// <summary>The line typed so far ("" when the box is empty).</summary>
     internal string Draft => text;

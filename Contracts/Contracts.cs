@@ -2,6 +2,7 @@
 // Frozen: changing anything here needs agreement of B and C (and A if a Core type is involved). See DESIGN.md §5.
 // May use Core types, System.*, and Dalamud's ImGui/gamepad value types; never FFXIVClientStructs or Svc.
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.GamePad;
@@ -194,6 +195,12 @@ public interface IChatUi : IDisposable
     void StartTellFromGame(string target);
     /// <summary>Insert an item link token into the input, then focus it. Ignored unless ItemLinkPolicy.Allowed(source): only an explicit "Link in chat".</summary>
     void OfferItemLink(PendingItemLink link, ItemLinkSource source);
+    /// <summary>
+    /// The bridge took what the game wrote into its own chat box (Core/GameBox.cs): add it to the end of the input. Each
+    /// item placeholder in it becomes <paramref name="item"/>'s link (ItemLinkSource.GameChatLink); other text stays as it
+    /// is. focus: put the cursor there (the game's Link opened its box), else the text only waits there. Nothing is sent.
+    /// </summary>
+    void TakeFromGameBox(string text, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus) { }
     /// <summary>A line was dropped before the game took it (e.g. logout right after Enter): show why, never "sent".</summary>
     void ReportNotSent(string message) { }
     /// <summary>Good news from the framework thread (e.g. the game took a friend request): show it as info.</summary>

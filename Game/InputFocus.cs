@@ -5,6 +5,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Game.ClientState.Keys;
+using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Hooking;
 using FFXIVClientStructs.FFXIV.Client.System.String;
 using FFXIVClientStructs.FFXIV.Client.UI.Shell;
@@ -245,7 +246,8 @@ internal sealed unsafe class InputFocus
 
     // ---------------- Enter redirect ----------------
 
-    public void UpdateRedirect(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName)
+    public void UpdateRedirect(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName,
+        Func<uint, bool, PendingItemLink> makeLink)
     {
         try { WatchStraySlash(nativeHidden, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "the game's chat box after a '/'"); }
         var tell = NativeTellTarget(localWorldId, worldName);
@@ -253,24 +255,39 @@ internal sealed unsafe class InputFocus
         try
         {
             if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;
+            var p = Svc.GameGui.GetAddonByName(ChatLogName);
+            if (p.IsNull) return;
+            var chat = (AddonChatLog*)p.Address;
             var m = RaptureAtkModule.Instance();
-            if (m == null || !m->IsTextInputActive()) return;
-            var p = Svc.GameGui.GetAddonByName(NativeChatHider.ChatLogAddon);
-            if (p.IsNull || !m->IsAddonFocused(p.Id)) return;
+            if (m == null || !m->IsTextInputActive() || !m->IsAddonFocused(p.Id))
+            {
+                // Prime Chat owns the input, so nothing may stay in the hidden box, focused or not (the game's Link may
+                // fill it without focusing it, or a draft was there when the box was hidden): it moves to Prime Chat.
+                TakeIdleBox(chat, ui, makeLink);
+                return;
+            }
             // The game's "Send Tell" (Friend List ...) may put "/tell First Last@World " into its own (hidden) chat box
             // and focus it. Take that target before the focus moves and empty the hidden box immediately so a later
-            // Enter does not find it again. Only the target is used; nothing is sent.
-            var chat = (AddonChatLog*)p.Address;
-            var boxTell = TakeTellFromNativeBox(chat, out var boxSlash);
+            // Enter does not find it again. Only the target is used; nothing is sent. Anything else the game wrote there
+            // (its Link: "<item>", "<flag>" ...) moves to Prime Chat's input.
+            var box = ReadNativeBox(chat);
+            var boxTell = box.Kind == GameBoxKind.Tell ? box.Text : "";
+            var boxSlash = box.Kind == GameBoxKind.Slash;
             var tellChanged = tell.Length > 0 && (!nativeTellKnown || !string.Equals(tell, lastNativeTell, StringComparison.OrdinalIgnoreCase));
             m->ClearFocus();
             ClearFocusCalls++;
-            if ((boxTell.Length > 0 || boxSlash) && chat != null)
-            {
-                try { if (chat->TextInput != null) chat->TextInput->SetText(""); }
-                catch (Exception ex) { BridgeLog.Warn(ex, "empty the game's chat box"); }
-            }
+            if (box.Kind != GameBoxKind.Empty) EmptyBox(chat);
             var now = Environment.TickCount64;
+            if (box.Kind == GameBoxKind.Text)
+            {
+                lastRedirect = now;
+                Redirects++;
+                LastRedirectAt = now;
+                BoxTextTaken++;
+                if (tellChanged) { TellPrefills++; ui.StartTellFromGame(tell); }
+                HandOver(box.Text, ui, makeLink, focus: true);
+                return;
+            }
             if (boxSlash)
             {
                 // The key was '/': the game opened its (hidden) box with a '/' in it. The '/' moves to PrimeChat's input
@@ -351,36 +368,131 @@ internal sealed unsafe class InputFocus
     public int LabelTellish { get; private set; } // the hidden box's channel label looked like a tell ("Tell" or "@" in it)
 
     /// <summary>
-    /// "First Last" / "First Last@World" when the hidden game chat box holds a tell command ("/tell ..." or "/t ...",
-    /// what the game's "Send Tell" may write there). "" otherwise (the box is left alone).
+    /// What the hidden game chat box holds as it gets the focus (Core/GameBox.Read): a tell command the game's "Send Tell"
+    /// wrote ("/tell First Last[@World]"), the '/' of the '/' key, or other text (the game's Link). Empty when unreadable.
     /// </summary>
-    private string TakeTellFromNativeBox(AddonChatLog* chat, out bool slashOnly)
+    private GameBoxRead ReadNativeBox(AddonChatLog* chat)
     {
-        slashOnly = false;
         try
         {
-            if (chat == null) return "";
+            if (chat == null) return default;
             var label = chat->CurrentChannelTextNode != null ? chat->CurrentChannelTextNode->NodeText.ToString() : "";
             if (label.Contains('@') || label.Contains("Tell", StringComparison.OrdinalIgnoreCase)) LabelTellish++;
-            if (chat->TextInput == null) return "";
-            var raw = chat->TextInput->AtkComponentInputBase.RawString.ToString().Trim();
-            if (raw.Length == 0) return "";
-            BoxTexts++;
-            if (!raw.StartsWith('/')) return "";
-            BoxSlashCommands++;
-            if (raw == "/") { slashOnly = true; return ""; } // the '/' key opened it: the caller moves the '/' to PrimeChat
-            var parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length != 3) return ""; // exactly what the game writes: "/tell First Last[@World]" (never text after it)
-            var cmd = parts[0].ToLowerInvariant();
-            if (cmd != "/tell" && cmd != "/t") return "";
-            var target = parts[1] + " " + parts[2]; // First Last[@World]; anything after it is not part of the name
-            return TellTarget.TryParse(target, out _, out _) ? target : "";
+            var box = GameBox.Read(BoxText(chat));
+            if (box.Kind != GameBoxKind.Empty) BoxTexts++;
+            if (box.Kind is GameBoxKind.Slash or GameBoxKind.Tell || (box.Kind == GameBoxKind.Text && box.Text.StartsWith('/'))) BoxSlashCommands++;
+            return box;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "read the game's chat box");
+            return default;
+        }
+    }
+
+    // ---------------- what the game writes into its own chat box ----------------
+    // 2026-12-12 (a player: "can't link stuff with pchat, enters the link in vanilla"). The game's Link (an item, the map
+    // flag, a quest, a status, a Party Finder listing) writes a placeholder ("<item>" ...) into the game's own chat box,
+    // which the game fills in when the line is sent. Prime Chat's input sends through the same game call
+    // (UIModule.ProcessChatBoxEntry), so the placeholder works there too; an item placeholder becomes one of Prime Chat's
+    // own item links at once (the game keeps only one linked item; Prime Chat's line can hold several). Two cases:
+    //  - Prime Chat owns the input (the game's chat hidden, its chat key opening Prime Chat): everything in the hidden box
+    //    moves, focused or not (UpdateRedirect, TakeIdleBox). Nothing stays there unseen, nothing is sent from there.
+    //  - Otherwise, with Prime Chat open and GameLinksToPrimeChat on: a box that was empty and now holds only link
+    //    placeholders (what the Link writes, never a typed line) moves (UpdateGameLinks). A box the player is typing in
+    //    is left alone.
+
+    private static ReadOnlySpan<byte> ChatLogName => "ChatLog"u8;
+    private bool boxWasEmpty = true;
+
+    /// <summary>Counts for diag.txt (no text): what moved from the game's box to Prime Chat's input.</summary>
+    public int BoxTextTaken { get; private set; }
+    public int IdleBoxTaken { get; private set; }
+    public int ShownBoxLinksTaken { get; private set; }
+    public int ItemLinksTaken { get; private set; }
+
+    /// <summary>
+    /// Each tick, before the game's chat is shown or hidden for this tick (so a Link into a hidden box never flashes it up):
+    /// the game's Link while Prime Chat does not own the input. Reads only the box's length unless it just filled.
+    /// </summary>
+    public void UpdateGameLinks(bool nativeHidden, ChatSettings s, IChatUi? ui, Func<uint, bool, PendingItemLink> makeLink)
+    {
+        var p = Svc.GameGui.GetAddonByName(ChatLogName);
+        var chat = p.IsNull ? null : (AddonChatLog*)p.Address;
+        if (chat == null || chat->TextInput == null) { boxWasEmpty = true; return; }
+        var empty = chat->TextInput->AtkComponentInputBase.RawString.AsSpan().IsEmpty;
+        var wasEmpty = boxWasEmpty;
+        boxWasEmpty = empty;
+        if (empty || !wasEmpty || ui == null || !s.GameLinksToPrimeChat) return;
+        if (nativeHidden && s.RedirectGameChatKey) return; // Prime Chat owns the input: UpdateRedirect moves everything
+        var raw = BoxText(chat);
+        if (!GameBox.OnlyLinks(raw, GameLinkWords.Links)) return;
+        EmptyBox(chat);
+        boxWasEmpty = true;
+        var m = RaptureAtkModule.Instance();
+        if (m != null && m->IsTextInputActive() && m->IsAddonFocused(p.Id)) { m->ClearFocus(); ClearFocusCalls++; }
+        ShownBoxLinksTaken++;
+        HandOver(raw, ui, makeLink, focus: true);
+    }
+
+    /// <summary>Prime Chat owns the input and the hidden box is not focused: whatever is in it moves to Prime Chat's input
+    /// (with the cursor only when it holds a link, so a moved draft never takes the keyboard from the game).</summary>
+    private void TakeIdleBox(AddonChatLog* chat, IChatUi ui, Func<uint, bool, PendingItemLink> makeLink)
+    {
+        if (chat == null || chat->TextInput == null) return;
+        if (chat->TextInput->AtkComponentInputBase.RawString.AsSpan().IsEmpty) return; // the usual case: no allocation
+        var box = GameBox.Read(BoxText(chat));
+        EmptyBox(chat);
+        if (box.Kind is GameBoxKind.Empty or GameBoxKind.Slash) return; // blank, or a lone '/' left behind: nothing to keep
+        var text = box.Kind == GameBoxKind.Tell ? "/tell " + box.Text : box.Text;
+        var link = GameBox.Contains(text, GameLinkWords.Links);
+        IdleBoxTaken++;
+        if (link)
+        {
+            var now = Environment.TickCount64;
+            lastRedirect = now; // the game may focus its box a tick later: that redirect only focuses
+            LastRedirectAt = now;
+        }
+        HandOver(text, ui, makeLink, focus: link);
+    }
+
+    /// <summary>The text to Prime Chat's input; an item placeholder in it brings the game's linked item along.</summary>
+    private void HandOver(string text, IChatUi ui, Func<uint, bool, PendingItemLink> makeLink, bool focus)
+    {
+        PendingItemLink? item = null;
+        if (GameBox.Contains(text, GameLinkWords.Item))
+        {
+            try
+            {
+                var ag = AgentChatLog.Instance();
+                var linked = ag == null ? null : GameBox.LinkedItem(ag->LinkedItem.ItemId, (byte)ag->LinkedItem.Flags);
+                if (linked is { } li) { item = makeLink(li.ItemId, li.Hq); ItemLinksTaken++; }
+            }
+            catch (Exception ex) { BridgeLog.Warn(ex, "read the game's linked item"); } // the placeholder stays: the game fills it in
+        }
+        ui.TakeFromGameBox(text, item, GameLinkWords.Item, focus);
+    }
+
+    /// <summary>The box's text (macros as their text, as Dalamud reads them). "" when empty or unreadable.</summary>
+    private static string BoxText(AddonChatLog* chat)
+    {
+        try
+        {
+            if (chat == null || chat->TextInput == null) return "";
+            var span = chat->TextInput->AtkComponentInputBase.RawString.AsSpan();
+            return span.IsEmpty ? "" : SeString.Parse(span.ToArray()).TextValue;
         }
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "read the game's chat box");
             return "";
         }
+    }
+
+    private static void EmptyBox(AddonChatLog* chat)
+    {
+        try { if (chat != null && chat->TextInput != null) chat->TextInput->SetText(""); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "empty the game's chat box"); }
     }
 
     /// <summary>

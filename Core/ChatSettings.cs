@@ -100,6 +100,11 @@ public sealed class ChatSettings
     /// <summary>2026-12-06: the inventory right-click entry "Link in chat (Prime Chat)". Off by default: picked by accident (controller), it
     /// appended an item link to whatever the player was typing, and Enter sent it.</summary>
     public bool InventoryLinkMenu { get; set; }
+    /// <summary>2026-12-12: the game's own "Link" (an item, the map flag, a quest, a status, a Party Finder listing) goes into
+    /// Prime Chat's input while Prime Chat is open, also while the game's chat window is shown and its box is not in use.
+    /// While Prime Chat owns the input (the game's chat hidden, its chat key opening Prime Chat) everything the game puts
+    /// into its box moves to Prime Chat whatever this says, so nothing sits unseen in a hidden box.</summary>
+    public bool GameLinksToPrimeChat { get; set; } = true;
     /// <summary>Optional extra focus key (Windows virtual-key code, 0 = none) with modifiers.</summary>
     public int FocusKey { get; set; }
     public bool FocusKeyCtrl { get; set; }

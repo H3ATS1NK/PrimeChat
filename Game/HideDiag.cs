@@ -103,6 +103,7 @@ internal sealed class HideDiag
         sb.Append("RedirectGameChatKey: ").AppendLine(s.RedirectGameChatKey.ToString());
         sb.Append("ScootHudUnderChat: ").AppendLine(s.ScootHudUnderChat.ToString());
         sb.Append("InventoryLinkMenu: ").AppendLine(s.InventoryLinkMenu.ToString());
+        sb.Append("GameLinksToPrimeChat: ").AppendLine(s.GameLinksToPrimeChat.ToString());
         sb.Append("PoppedOut: ").AppendLine(s.PoppedOut.ToString());
         sb.AppendLine();
         sb.AppendLine("[state]");
@@ -186,6 +187,10 @@ internal sealed class HideDiag
           .Append(" | tell tabs that learned their world ").AppendLine(h.Store.TellTabsCompleted.ToString(CultureInfo.InvariantCulture));
         sb.Append("game chat box at redirect (counts): had text ").Append(focus.BoxTexts.ToString(CultureInfo.InvariantCulture)).Append(", a /command ").Append(focus.BoxSlashCommands.ToString(CultureInfo.InvariantCulture))
           .Append(", a tell taken ").Append(focus.BoxTells.ToString(CultureInfo.InvariantCulture)).Append(", channel label looked like a tell ").AppendLine(focus.LabelTellish.ToString(CultureInfo.InvariantCulture));
+        sb.Append("moved from the game's box to Prime Chat's input (counts): at a redirect ").Append(focus.BoxTextTaken.ToString(CultureInfo.InvariantCulture))
+          .Append(", from the hidden box without focus ").Append(focus.IdleBoxTaken.ToString(CultureInfo.InvariantCulture))
+          .Append(", links from the shown box ").Append(focus.ShownBoxLinksTaken.ToString(CultureInfo.InvariantCulture))
+          .Append(", item links made ").AppendLine(focus.ItemLinksTaken.ToString(CultureInfo.InvariantCulture));
         sb.Append("'/' prefills: ").Append(UI.ChatUi.DiagSlashPrefills.ToString(CultureInfo.InvariantCulture))
           .Append(", '/' taken from the game's box: ").Append(focus.BoxSlashTaken.ToString(CultureInfo.InvariantCulture))
           .Append(", late '/' emptied there: ").Append(focus.StraySlashes.ToString(CultureInfo.InvariantCulture))

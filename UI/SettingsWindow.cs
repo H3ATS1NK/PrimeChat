@@ -886,6 +886,8 @@ internal sealed class SettingsWindow : Window
             Check("\"Link in chat (Prime Chat)\" in the inventory right-click menu", s.InventoryLinkMenu, v => s.InventoryLinkMenu = v);
             ImGui.TextColored(Theme.Muted, ui.Host.NativeChatHidden ? "The game's chat window is hidden right now." : "The game's chat window is visible right now.");
         }
+        Check("The game's Link puts links into Prime Chat's input", s.GameLinksToPrimeChat, v => s.GameLinksToPrimeChat = v);
+        Hint("On by default: items, the map flag, quests, statuses and Party Finder listings. Off: they go into the game's own chat box while it is shown.");
 
         Header("Keyboard");
         Check("Stay in the input box after sending", s.StayInInputAfterSend, v => s.StayInInputAfterSend = v);

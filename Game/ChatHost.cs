@@ -577,6 +577,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     }
     public void OpenUrl(string url) => links.OpenUrl(url);
     public PendingItemLink MakeItemLink(uint itemId, bool hq) => links.MakeItemLink(itemId, hq);
+    private Func<uint, bool, PendingItemLink>? makeLinkFn; // one delegate for the per-tick calls (no allocation per tick)
     public void OpenHistoryFolder() => links.OpenFolder(historyDirectory);
 
     // ================= native chat =================
@@ -656,6 +657,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
         var s = Settings;
         var ui = Ui;
+        if (loggedIn)
+        {
+            // the game's Link into its own chat box, before this tick shows or hides that chat (Game/InputFocus.cs)
+            try { focus.UpdateGameLinks(hider.Hiding, s, ui != null && ui.IsOpen ? ui : null, makeLinkFn ??= MakeItemLink); }
+            catch (Exception ex) { BridgeLog.Warn(ex, "update: the game's links"); }
+        }
         try
         {
             // While the game itself hides its UI (cutscene, UI hidden by the player) Dalamud stops drawing PrimeChat,
@@ -704,7 +711,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             var target = ui != null && (ui.IsOpen || GraceActive) ? ui : null;
             try { UpdateNearby(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: nearby player"); }
             try { focus.UpdateGameTell(hider.Hiding, s, target, localWorldId, capture.WorldName, Store.LastIncomingTell.Id); } catch (Exception ex) { BridgeLog.Warn(ex, "update: game Send Tell"); }
-            try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
+            try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName, makeLinkFn ??= MakeItemLink); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
             try { focus.UpdateFocusKey(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: focus key"); }
         }
         prof.Mark(3);

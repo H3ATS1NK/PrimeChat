@@ -261,6 +261,13 @@ public sealed class ChatUi : IChatUi
         Pending.Enqueue(() => Input.InsertItemLink(link, source));
     }
 
+    public void TakeFromGameBox(string text, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        if (focus) { Open(); Main.RequestFocus = true; }
+        Pending.Enqueue(() => Input.TakeFromGameBox(text, item, itemPlaceholders, focus));
+    }
+
     public void Dispose()
     {
         try { Search.Dispose(); } catch (Exception) { /* nothing to recover */ }

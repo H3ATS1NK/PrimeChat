@@ -7,8 +7,9 @@ using PrimeChat.Core;
 namespace PrimeChat.Game;
 
 /// <summary>
-/// The one game-side way for the player to put an item link into PrimeChat's input (never sent until they press Enter):
-/// the inventory right-click entry "Link in chat (Prime Chat)", only with the InventoryLinkMenu setting on.
+/// Prime Chat's own inventory entry for putting an item link into PrimeChat's input (never sent until they press Enter):
+/// "Link in chat (Prime Chat)", only with the InventoryLinkMenu setting on. The game's own "Link" reaches the input
+/// through the game's chat box instead (Game/InputFocus.cs, Core/GameBox.cs).
 /// 2026-12-06: the old watch on IChatGui.LastLinkedItemId is gone. Dalamud sets that value from a hook on
 /// InventoryItem.Copy, which the game calls for every item it copies (moving, sorting, loot, shops, hand-ins), so it put
 /// items into the input the player never chose. Nothing here reacts to hover or to the game's own chat input.

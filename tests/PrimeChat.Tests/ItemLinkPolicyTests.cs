@@ -43,14 +43,15 @@ public class ItemLinkPolicyTests
     [Theory]
     [InlineData(ItemLinkSource.LinkInChatMenu, true)]
     [InlineData(ItemLinkSource.InventoryLinkInChat, true)]
+    [InlineData(ItemLinkSource.GameChatLink, true)]
     [InlineData(ItemLinkSource.GameItemCopy, false)]
     [InlineData(ItemLinkSource.Other, false)]
     public void OnlyAnExplicitLinkInChatIsAllowed(ItemLinkSource source, bool allowed) =>
         Assert.Equal(allowed, ItemLinkPolicy.Allowed(source));
 
     [Fact]
-    public void ExactlyTwoSourcesAreAllowed() =>
-        Assert.Equal(2, Enum.GetValues<ItemLinkSource>().Count(ItemLinkPolicy.Allowed));
+    public void ExactlyThreeSourcesAreAllowed() =>
+        Assert.Equal(3, Enum.GetValues<ItemLinkSource>().Count(ItemLinkPolicy.Allowed));
 
     // ---- source guards: no path in the plugin can add an item by itself
 
