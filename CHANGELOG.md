@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.3.0
+
+- **The game's Link goes into Prime Chat's input.** Linking an item, map flag, quest, status or Party Finder listing
+  now arrives in Prime Chat's input (Settings > Input & controller > "The game's Link puts links into Prime Chat's
+  input", on by default).
+- **A channel command alone switches the channel.** Typing `/s`, `/p`, `/a`, `/y`, `/fc`, `/n`, `/pt`, `/cwl1`-`/cwl8`,
+  or `/t Name` without a message switches Prime Chat's channel and sends nothing (Settings > Input & controller, on by
+  default).
+- **Text after a link keeps its colour.** Closing `<color(stackcolor)>` chunks are tracked on the colour stack so words
+  after an item link return to the channel colour.
+- **Game item tooltips.** Hovering (or controller-focusing) an item link shows the game's own item tooltip by default,
+  so other plugins' additions show too; switches back to Prime Chat's card in Settings > Appearance > Layout > "Item
+  link hover", or automatically when the game's tooltip cannot show.
+- **Alliance letters.** Alliance chat lines show `(A)`, `(B)`, `(C)` before the sender's name when read reliably from
+  the game's alliance list (Settings > Appearance > Party).
+- **Auto-translate and slash-command completion.** Auto-translate phrases show with green/red brackets, and pressing Tab
+  in the input box opens phrase completion from the game's Completion sheet or `/command` completion for game and
+  installed plugin commands.
+- **More vanilla link and player actions.** Item links gain **Try on**, **Compare**, **Search for item** and **Search
+  recipes using this**; quest links open in the Journal; status links show icon and description tooltips; map links
+  can add `<flag>` to chat; player menus add **Examine**, **View Adventurer Plate** and **Target**.
+- **Log Window and input options.** Local / Server (ST) / Eorzea (ET) timestamps, player name formats (including
+  **Follow game**), real Linkshell / CWLS names in the picker, `Ctrl+R` cycling through recent tell partners,
+  `/clearlog` and tab right-click **Clear tab**, per-channel notification sounds, sender source filters per tab,
+  **Lock window position and size**, and **Click-through**.
+
 ## 0.2.2.0
 
 - **The / key starts a command, every time.** Pressing / puts the / in Prime Chat's input, in front of whatever you

@@ -6,7 +6,7 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
-**Playtest build 1 (0.2.2.0).** This is the first build for playtesters. Please send bugs, ideas and anything that
+**Playtest build 1 (0.2.3.0).** This is the first build for playtesters. Please send bugs, ideas and anything that
 felt confusing to the [issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
 is about Prime Chat, what you did and what you saw. Please do not paste chat lines with other players' names.
 
@@ -21,7 +21,7 @@ instructions with troubleshooting, see the
   - Resizable window with its own font and font size (Dalamud font atlas, 12-40 px).
   - Each channel has its own colour. By default these are the colours from the game's Log Window settings, and you can
     change any of them.
-  - Sender names are bold and coloured. Timestamps are optional (24 h, seconds optional).
+  - Sender names are bold and coloured. Timestamps are optional (Local, Server ST, or Eorzea ET; 24 h, seconds optional). Player names support **Follow game** and initials formats.
   - Discord's text marks show as styling: `*bold*`, `_italic_`, `__underline__`, `~~strikethrough~~`, and "speech in
     quotation marks" in italics. Links are never touched, and the line you send is what you typed. Switch it off in
     Settings > Appearance.
@@ -33,7 +33,7 @@ instructions with troubleshooting, see the
   - Lines in a row from the same sender are grouped: the name shows once, and the next lines start right under the
     first line's text, each with its own time. Date lines separate the days.
   - Party and alliance names show in their role colour with the job's short name or icon (Settings > Appearance >
-    Party). Entering a duty shows one local line, "Entering <duty>.", which is never sent.
+    Party), and alliance lines show `(A)`/`(B)`/`(C)` letters. Entering a duty shows one local line, "Entering <duty>.", which is never sent.
   - Spam control per category (loot, loot rolls, combat, crafting, gathering, progress, emotes, NPC, login/logout,
     recruitment): show it, fold it into one "12 loot messages" line (click to expand) or hide it.
   - A "new" marker shows where your unread lines start, and lines that mention your name are highlighted.
@@ -42,8 +42,8 @@ instructions with troubleshooting, see the
 - **Tabs and filters**
   - One-click preset tabs: General, Party, Alliance, Raid, Free Company, Linkshells / CWLS, Tells, System / Loot,
     Combat. The default tabs are General, Party, FC, LS, Tell and Sys, each as wide as its name.
-  - Each tab is a set of channels plus optional include or exclude rules on the text or the sender (plain text or
-    regex).
+  - Each tab is a set of channels plus optional sender source filters and include or exclude rules on the text or the sender (plain text or
+    regex). Right-click a tab to clear its visible lines without deleting saved history.
   - Tabs show unread counts and can be reordered.
   - A tell from someone new can open a tab just for them (up to a cap you set).
   - Everything is set up in one settings window.
@@ -56,9 +56,10 @@ instructions with troubleshooting, see the
   - Files rotate by day and size. The total size and the number of days kept are capped, and you can change both.
   - The last N lines are put back into the chat when the game starts.
 - **Clickable links**
-  - Items: hover for name, icon, item level and more. Click to link the item in your next line.
-  - Map flags: open the game map at the flag.
-  - Players: right-click to send a tell, open their tell tab, copy the name, or show only / hide this player in the tab.
+  - Items: hover for the game's own item tooltip (including what other plugins add) or Prime Chat's card. Right-click to link in chat, **Try on**, **Compare**, **Search for item**, **Search recipes using this**, copy name, or search history. The game's own "Link" also inserts directly into Prime Chat's input.
+  - Map flags: open the game map at the flag, or insert `<flag>` into chat.
+  - Quests & statuses: hover status links for icon and description tooltips; click quest links to open in the Journal.
+  - Players: right-click to send a tell, open their tell tab, **Examine**, **View Adventurer Plate**, **Target**, copy the name, or show only / hide this player in the tab.
     The same menu has **Invite to party**, **Add to Friend List** and **Add to Blacklist**: each runs the game's own
     action, and only when you click it. Add to Friend List and Add to Blacklist work when the player is nearby: Prime
     Chat targets them for a moment, runs the game's command, then puts your previous target back.
@@ -70,8 +71,8 @@ instructions with troubleshooting, see the
   - Any message can be copied.
 - **Sending**
   - The input box sends exactly what you typed, through the game's own chat processing: `/commands`, `/tell`, `/p`,
-    `/fc`, `/l1`, `/cwl1` and so on.
-  - It has a channel picker, a tell target, input history (Up / Down), and remembers the last channel used in each tab.
+    `/fc`, `/l1`, `/cwl1` and so on. Sending a channel command alone switches the channel; `/clearlog` clears the active tab. Press **Tab** for auto-translate phrases (green/red brackets) or `/command` completion, and `Ctrl+R` to cycle through recent tell partners.
+  - It has a channel picker (showing custom Linkshell and CWLS names), a tell target, input history (Up / Down), and remembers the last channel used in each tab.
     The picker shows the channel as its short tag (S, FC, LS1, T); a click opens every channel in a tray. Settings >
     Appearance > Layout can show the full name instead.
   - `/me waves` in say is sent as the game's `/em waves`. In a tell, party, FC or linkshell it is sent there as
@@ -92,7 +93,7 @@ instructions with troubleshooting, see the
   - "Game font for the tab row, its menus and the headings" (on by default) uses the game's Axis font there. Chat
     lines, the input and the buttons under the chat use the chat font you choose.
   - Options: compact lines, dimmer standard emotes, hide the title bar (its buttons move to the end of the tab row),
-    the tab row at the top or the bottom (right above the input box), no border around the window, dim while the
+    the tab row at the top or the bottom (right above the input box), no border around the window, lock window position and size, click-through, dim while the
     mouse is elsewhere.
 - **Mentions and tells**
   - Lines with your name (optionally your last name too, and extra words you choose) are highlighted, with an

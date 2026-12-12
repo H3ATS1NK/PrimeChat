@@ -1,7 +1,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <!-- Layout and ownership: see docs/dev/DESIGN.md. -->
   <PropertyGroup>
-    <Version>0.2.2.0</Version>
+    <Version>0.2.3.0</Version>
     <Description>A bigger, clearer chat window with easy tabs, tell tabs, search and saved history.</Description>
     <Nullable>enable</Nullable>
     <!-- the desktop window (Game/DesktopWindowHost.cs): Dalamud's own runtimeconfig includes Microsoft.WindowsDesktop.App -->
