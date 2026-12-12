@@ -28,8 +28,14 @@ public sealed class ChatSettings
     /// <summary>2026-12-11: Discord's text marks (*bold*, _italic_, "speech"...) are drawn as styling (<see cref="Core.TextMarks"/>).
     /// Display only: the message and what is sent keep the marks.</summary>
     public bool TextMarks { get; set; } = true;
+    /// <summary>Same-sender grouping: lines from one sender in one channel, close in time with no other line between, show
+    /// the name once; the later lines keep their time and tag and start their text under the first line's text.</summary>
     public bool GroupConsecutive { get; set; } = true;
-    public int GroupWindowSeconds { get; set; } = 180;
+    /// <summary>The longest pause inside a group (seconds). 60 (2026-12-12, was 180): with the clock in minutes, a group's
+    /// lines are at most a minute apart, so a group reads as one moment; after a longer pause the name comes back, which
+    /// is when a reader has lost the thread.</summary>
+    public int GroupWindowSeconds { get; set; } = DefaultGroupWindowSeconds;
+    public const int DefaultGroupWindowSeconds = 60;
     public bool DayDividers { get; set; } = true;
     /// <summary>Window background opacity 0.2..1.</summary>
     public float WindowOpacity { get; set; } = 0.9f;
@@ -272,7 +278,10 @@ public sealed class ChatSettings
 public static class ConfigMigration
 {
     /// <summary>The config version this build writes.</summary>
-    public const int CurrentVersion = 5;
+    public const int CurrentVersion = 6;
+
+    /// <summary>The group window's default before config v6.</summary>
+    internal const int OldGroupWindowSeconds = 180;
 
     /// <summary>Applies every step newer than version and raises version to CurrentVersion. True when anything ran.</summary>
     public static bool Apply(ref int version, ChatSettings? s)
@@ -301,6 +310,12 @@ public static class ConfigMigration
             // v5 (0.2.1, the owner 2026-12-11): the default tabs are named "General", "Party", "FC", "LS", "Tell", "Sys". A tab
             // still carrying its old default name gets the new one; a name the player chose stays.
             TabPresets.RenameOldDefaults(s.Tabs);
+        }
+        if (version < 6)
+        {
+            // v6 (2026-12-12, same-sender grouping): the group window's default is 60 s. A window still at the old default
+            // (180 s) gets the new one; any other value is the player's and stays.
+            if (s.GroupWindowSeconds == OldGroupWindowSeconds) s.GroupWindowSeconds = ChatSettings.DefaultGroupWindowSeconds;
         }
         version = CurrentVersion;
         return true;

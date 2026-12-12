@@ -116,54 +116,40 @@ internal sealed class LineLayout
         var mention = style.Mentions != null && style.Mentions.Matches(m);
         var timeWidth = 0f;
 
-        if (header)
+        // A grouped line (same sender, same channel, close in time: Core.RowBuilder) keeps its time and tag in their
+        // columns and leaves the name out, keeping its width: the text starts right under the first line's text.
+        if (style.Timestamps || longDate)
         {
-            if (style.Timestamps || longDate)
-            {
-                AddPiece(FormatTime(m.Time, style, longDate) + " ", FontRole.Small, RunColour.Muted, 0, null, false, true);
-                // one time column: every time takes the width of the widest, so the channel tags start at one x on every line
-                if (!longDate && x < width * 0.3f) x = Math.Max(x, TimeColumnWidth(style));
-                timeWidth = x;
-            }
-            if (tag)
-            {
-                var t = Channels.ShortTag(m.Channel);
-                if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
-            }
-            // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; its menu holds the player's)
-            action = ActionLines.HidesName(m, style.TextMarks);
-            if (m.SenderName.Length > 0 && !action)
+            AddPiece(FormatTime(m.Time, style, longDate) + " ", FontRole.Small, RunColour.Muted, 0, null, false, true);
+            // one time column: every time takes the width of the widest, so the channel tags start at one x on every line
+            if (!longDate && x < width * 0.3f) x = Math.Max(x, TimeColumnWidth(style));
+            timeWidth = x;
+        }
+        if (tag)
+        {
+            var t = Channels.ShortTag(m.Channel);
+            if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
+        }
+        // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; its menu holds the player's)
+        action = ActionLines.HidesName(m, style.TextMarks);
+        var who = SenderPrefix.Of(m, style.TextMarks);
+        if (who.Shown)
+        {
+            var senderFont = style.BoldSenders ? BoldOrRegular(who.Name) : FontRole.Regular;
+            if (header)
             {
                 var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld); // the name menu addresses them on their home world
-                var senderFont = style.BoldSenders ? BoldOrRegular(m.SenderDisplay) : FontRole.Regular;
-                if (m.Channel == ChatChannel.TellOutgoing)
-                {
-                    AddPiece(">> ", FontRole.Regular, RunColour.Channel, 0, null, false, true);
-                    AddPiece(m.SenderDisplay, senderFont, RunColour.Channel, 0, senderLink, false, true);
-                    AddPiece(": ", FontRole.Regular, RunColour.Channel, 0, null, false, true);
-                }
-                else
-                {
-                    AddPiece(m.SenderDisplay, senderFont, RunColour.Channel, 0, senderLink, false, true);
-                    var sep = m.Channel switch
-                    {
-                        ChatChannel.TellIncoming or ChatChannel.GmTell => " >> ",
-                        ChatChannel.CustomEmote or ChatChannel.StandardEmote => " ",
-                        _ => ": ",
-                    };
-                    AddPiece(sep, FontRole.Regular, RunColour.Channel, 0, null, false, true);
-                }
+                if (who.Lead.Length > 0) AddPiece(who.Lead, FontRole.Regular, RunColour.Channel, 0, null, false, true);
+                AddPiece(who.Name, senderFont, RunColour.Channel, 0, senderLink, false, true);
+                AddPiece(who.Sep, FontRole.Regular, RunColour.Channel, 0, null, false, true);
             }
-            indent = x;
-            if (indent > width * 0.45f) indent = Math.Min(timeWidth, width * 0.45f);
+            else
+            {
+                x += Measure(who.Lead, FontRole.Regular) + Measure(who.Name, senderFont) + Measure(who.Sep, FontRole.Regular);
+            }
         }
-        else
-        {
-            // grouped continuation: hanging indent past the time column
-            if (style.Timestamps) timeWidth = TimeColumnWidth(style);
-            indent = Math.Min(timeWidth + fonts.RegularSize, width * 0.45f);
-            x = indent;
-        }
+        indent = x;
+        if (indent > width * 0.45f) indent = Math.Min(timeWidth, width * 0.45f);
 
         // body: pieces of the message's text with the style Discord's marks give them (Core.TextMarks), or one piece per
         // segment when the marks are switched off. Offsets are PlainText offsets, so a search hit lands on the right letters.

@@ -109,6 +109,9 @@ public sealed class DesktopFeedStyle
     /// <summary>Colours the player picked for their own say and tell lines and for tell partners (null = none).</summary>
     public OwnColours? Own { get; init; }
     public IReadOnlyDictionary<ChatChannel, uint>? ColourOverrides { get; init; }
+    /// <summary>The width of a string in the box's font, in twips (the desktop window measures it). With it a grouped line's
+    /// text starts right under the first line's text; without it (null) a grouped line is only indented.</summary>
+    public Func<string, int>? MeasureTwips { get; init; }
 }
 
 /// <summary>The desktop window's feed as RTF (fast to put into a RichTextBox in one go): time, tag, sender, text.</summary>
@@ -158,8 +161,8 @@ public static class DesktopRtf
     }
 
     /// <summary>The hover over the desktop feed: the sender of the row that ends line <paramref name="line"/> when it leaves its name
-    /// off (an action line, <see cref="ActionLines.HidesName"/>), else null. The owner wants no name on the line; who wrote it
-    /// is one point of the mouse away.</summary>
+    /// off (an action line, <see cref="ActionLines.HidesName"/>, or a grouped line under the same sender's first line), else
+    /// null. Who wrote a line without a name is one point of the mouse away.</summary>
     public static string? SenderTip(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, IReadOnlyList<int> lineRows,
         int line, bool textMarks)
     {
@@ -169,8 +172,25 @@ public static class DesktopRtf
         var row = rows[r];
         if (row.Kind != RowKind.Message || (uint)row.Index >= (uint)messages.Count) return null;
         var m = messages[row.Index];
-        if (m == null || !ActionLines.HidesName(m, textMarks)) return null;
+        if (m == null || m.SenderName.Length == 0) return null;
+        if (!ActionLines.HidesName(m, textMarks) && row.ShowHeader) return null;
         return (m.Channel == ChatChannel.TellOutgoing ? ">> " : "") + m.SenderDisplay;
+    }
+
+    /// <summary>Where a grouped line's text starts, in twips: the width of its time, tag and sender as the first line of the
+    /// group writes them (the same sender, so the same width). At most 5 inches, so a long name never pushes the text out.</summary>
+    internal static int GroupIndentTwips(string timeText, string tagText, SenderPrefix who, Func<string, int> measure)
+    {
+        // measured in parts (time, tag, sender): each part repeats from line to line, so the measurer's cache holds them
+        int w;
+        try
+        {
+            w = (timeText.Length > 0 ? measure(timeText + " ") : 0)
+                + (tagText.Length > 0 ? measure("[" + tagText + "] ") : 0)
+                + measure(who.ToString());
+        }
+        catch (Exception) { w = 360; }
+        return Math.Clamp(w, 0, 7200);
     }
 
     /// <summary>
@@ -216,17 +236,17 @@ public static class DesktopRtf
             switch (row.Kind)
             {
                 case RowKind.DayDivider:
-                    body.Append(@"\li0\cf5 --- ")
+                    body.Append(@"\pard\cf5 --- ")
                         .Append(Escape(row.Day.ToString("dddd, d MMMM yyyy", CultureInfo.CurrentCulture)))
                         .Append(@" ---\par ");
                     break;
 
                 case RowKind.UnreadMarker:
-                    body.Append(@"\li0\cf6 --- New messages ---\par ");
+                    body.Append(@"\pard\cf6 --- New messages ---\par ");
                     break;
 
                 case RowKind.FoldSummary:
-                    body.Append(@"\li0\cf4 [")
+                    body.Append(@"\pard\cf4 [")
                         .Append(row.Count.ToString(CultureInfo.InvariantCulture))
                         .Append(' ')
                         .Append(Escape(SpamClassifier.Describe(row.Category, row.Count)))
@@ -238,29 +258,30 @@ public static class DesktopRtf
                     if ((uint)row.Index >= (uint)messages.Count) break;
                     var m = messages[row.Index];
                     if (m == null) break;
+                    var who = SenderPrefix.Of(m, style.TextMarks);
+                    var timeText = style.ShowTimestamps ? m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture) : "";
+                    var tagText = style.ShowTags ? Channels.ShortTag(m.Channel) : "";
                     if (row.ShowHeader)
                     {
-                        body.Append(@"\li0");
-                        if (style.ShowTimestamps)
-                            body.Append(@"\cf1 ").Append(Escape(m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture))).Append(' ');
-                        if (style.ShowTags)
-                            body.Append(@"\cf4 [").Append(Escape(Channels.ShortTag(m.Channel))).Append("] ");
-                        if (m.SenderName.Length > 0 && !ActionLines.HidesName(m, style.TextMarks))
-                        {
-                            var who = Escape(m.SenderDisplay);
-                            if (m.Channel == ChatChannel.TellOutgoing)
-                                body.Append(@"\cf2 >> ").Append(who).Append(": ");
-                            else if (m.Channel is ChatChannel.TellIncoming or ChatChannel.GmTell)
-                                body.Append(@"\cf2 ").Append(who).Append(" >> ");
-                            else if (m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote)
-                                body.Append(@"\cf2 ").Append(who).Append(' ');
-                            else
-                                body.Append(@"\cf2 ").Append(who).Append(": ");
-                        }
+                        body.Append(@"\pard");
+                        if (style.ShowTimestamps) body.Append(@"\cf1 ").Append(Escape(timeText)).Append(' ');
+                        if (style.ShowTags) body.Append(@"\cf4 [").Append(Escape(tagText)).Append("] ");
+                        if (who.Shown) body.Append(@"\cf2 ").Append(Escape(who.ToString()));
+                    }
+                    else if (style.MeasureTwips != null && who.Shown)
+                    {
+                        // a grouped line: time and tag as on the first line, the name left out. A tab stop where the first
+                        // line's text starts (time, tag and name measured in the box's font) puts the text under it; wrapped
+                        // lines hang there too.
+                        var at = GroupIndentTwips(timeText, tagText, who, style.MeasureTwips).ToString(CultureInfo.InvariantCulture);
+                        body.Append(@"\pard\fi-").Append(at).Append(@"\li").Append(at).Append(@"\tx").Append(at);
+                        if (style.ShowTimestamps) body.Append(@"\cf1 ").Append(Escape(timeText)).Append(' ');
+                        if (style.ShowTags) body.Append(@"\cf4 [").Append(Escape(tagText)).Append("] ");
+                        body.Append(@"\tab");
                     }
                     else
                     {
-                        body.Append(@"\li360");
+                        body.Append(@"\pard\li360");
                     }
 
                     var chColId = ColorId(style.Own?.For(m) ?? ChannelColor(m.Channel)); // your own colours first (this PC only)

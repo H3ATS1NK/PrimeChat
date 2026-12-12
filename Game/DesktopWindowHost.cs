@@ -294,7 +294,7 @@ internal sealed record DesktopSnapshot(
         TimeZone = TimeZoneInfo.Local,
     };
 
-    public DesktopFeedStyle ToFeedStyle(float fontPt, bool showTags) => new()
+    public DesktopFeedStyle ToFeedStyle(float fontPt, bool showTags, Func<string, int>? measureTwips = null) => new()
     {
         FontPt = fontPt,
         ShowTags = showTags,
@@ -304,6 +304,7 @@ internal sealed record DesktopSnapshot(
         ColourOverrides = ChannelColours,
         TextMarks = TextMarks,
         Own = Own,
+        MeasureTwips = measureTwips,
     };
 }
 
@@ -343,6 +344,12 @@ internal sealed class DesktopForm : Form
     private int[] feedBreaks = Array.Empty<int>();       // char index of each line end in feed.Text, for the hover
     private bool feedMarks = true;
     private int tipLine = -1;
+    // grouped lines start their text under the first line's text (Core.DesktopRtf.GroupIndentTwips): measured in the feed's
+    // own font (the RTF's Segoe UI at FontPt), once per string; only when the feed is rebuilt, never per frame
+    private readonly Font feedFont = new("Segoe UI", FontPt);
+    private readonly Dictionary<string, int> twipsCache = new();
+    private Func<string, int>? measureFn;
+    private const TextFormatFlags MeasureFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
     private readonly HashSet<long> noExpandedFolds = new();
     private readonly InputHistory history = new(100);
     private bool recallingHistory;
@@ -795,7 +802,8 @@ internal sealed class DesktopForm : Form
 
             var firstRow = Math.Max(0, displayRows.Count - MaxLines);
             var showTags = shown?.ShowChannelTag ?? true;
-            var style = snap != null ? snap.ToFeedStyle(FontPt, showTags) : new DesktopFeedStyle { FontPt = FontPt, ShowTags = showTags };
+            var measure = measureFn ??= MeasureTwips;
+            var style = snap != null ? snap.ToFeedStyle(FontPt, showTags, measure) : new DesktopFeedStyle { FontPt = FontPt, ShowTags = showTags, MeasureTwips = measure };
             feed.Rtf = DesktopRtf.BuildFeed(lines, displayRows, firstRow, style, feedLineRows);
             feedMarks = style.TextMarks;
             feedBreaks = DesktopRtf.LineBreaks(feed.Text);
@@ -812,6 +820,28 @@ internal sealed class DesktopForm : Form
             SendMessage(feed.Handle, WmSetRedraw, (IntPtr)1, IntPtr.Zero);
             feed.Invalidate();
         }
+    }
+
+    /// <summary>Width of <paramref name="s"/> in the feed's font, in twips. GDI drops trailing spaces from a measure, so they
+    /// are added one space width each.</summary>
+    private int MeasureTwips(string s)
+    {
+        if (twipsCache.TryGetValue(s, out var w)) return w;
+        using var g = feed.CreateGraphics();
+        var big = new Size(int.MaxValue, int.MaxValue);
+        var trimmed = s.TrimEnd(' ');
+        var px = trimmed.Length > 0 ? TextRenderer.MeasureText(g, trimmed, feedFont, big, MeasureFlags).Width : 0;
+        var spaces = s.Length - trimmed.Length;
+        if (spaces > 0)
+        {
+            var space = TextRenderer.MeasureText(g, "x x", feedFont, big, MeasureFlags).Width
+                        - TextRenderer.MeasureText(g, "xx", feedFont, big, MeasureFlags).Width;
+            px += spaces * Math.Max(0, space);
+        }
+        w = (int)Math.Round(px * 1440.0 / Math.Max(1f, g.DpiX));
+        if (twipsCache.Count > 512) twipsCache.Clear();
+        twipsCache[s] = w;
+        return w;
     }
 
     private void FeedHover(Point at)
@@ -831,7 +861,7 @@ internal sealed class DesktopForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Dispose(); uiFont.Dispose(); tips.Dispose(); tabMenu.Dispose(); }
+        if (disposing) { timer.Dispose(); uiFont.Dispose(); feedFont.Dispose(); tips.Dispose(); tabMenu.Dispose(); }
         base.Dispose(disposing);
     }
 

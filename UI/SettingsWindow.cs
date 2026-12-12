@@ -157,12 +157,15 @@ internal sealed class SettingsWindow : Window
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("*bold* or **bold**, _italic_, __underline__, ~~strikethrough~~; \"speech\" in italics; `backticks` stay as typed.\nMarks change only how lines look here: they are sent as you typed them.");
         Check("Group messages from the same sender", s.GroupConsecutive, v => s.GroupConsecutive = v);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("One sender, one channel, no other line between: the name shows once.\nThe next lines start under the first line's text.");
         if (s.GroupConsecutive)
         {
             ImGui.Indent();
             var gw = s.GroupWindowSeconds;
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
             if (ImGui.SliderInt("Group window", ref gw, 10, 900, "%d s")) s.GroupWindowSeconds = Math.Clamp(gw, 0, 3600);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("A longer pause shows the name again. Default 60 s.");
             if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
             ImGui.Unindent();
         }

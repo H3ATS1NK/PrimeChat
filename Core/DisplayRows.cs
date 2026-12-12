@@ -104,7 +104,7 @@ public sealed class DisplayOptions
 {
     public bool GroupConsecutive { get; init; } = true;
     /// <summary>Two messages group only if the gap is at most this.</summary>
-    public TimeSpan GroupWindow { get; init; } = TimeSpan.FromMinutes(3);
+    public TimeSpan GroupWindow { get; init; } = TimeSpan.FromSeconds(ChatSettings.DefaultGroupWindowSeconds);
     /// <summary>Per-category mode; missing categories = Show. Ignored when ApplySpam is false.</summary>
     public IReadOnlyDictionary<SpamCategory, SpamMode> Spam { get; init; } = new Dictionary<SpamCategory, SpamMode>();
     public bool ApplySpam { get; init; } = true;

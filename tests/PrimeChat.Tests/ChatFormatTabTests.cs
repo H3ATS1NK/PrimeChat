@@ -32,7 +32,7 @@ public class ChatFormatTabTests
         };
         var v = 4;
         Assert.True(ConfigMigration.Apply(ref v, s));
-        Assert.Equal(5, v);
+        Assert.Equal(ConfigMigration.CurrentVersion, v);
         Assert.Equal(new[] { "General", "Party", "FC", "LS", "Tell", "Loot and stuff", "System / Loot", "Tells" }, s.Tabs.Select(t => t.Name));
 
         // runs once: a later rename back to the old name stays
