@@ -145,6 +145,8 @@ public sealed class ChatSettings
     // ---- layout (2026-12-12 tester requests) ----
     /// <summary>The input bar's channel picker: the short tag with a tray of every channel (default), or the full name in a list.</summary>
     public ChannelPickerStyle ChannelPicker { get; set; } = ChannelPickerStyle.Compact;
+    /// <summary>The tab row above the chat lines (default, as before) or under them, right above the input box.</summary>
+    public TabRowPosition TabRow { get; set; } = TabRowPosition.Top;
 
     // ---- companion window (a separate desktop app; see docs/dev/DESIGN.md §10) ----
     /// <summary>Lets the PrimeChat Companion app connect (a private named pipe for this Windows user). Off by default.</summary>
@@ -254,6 +256,7 @@ public sealed class ChatSettings
     public void RepairLayout()
     {
         if (!Enum.IsDefined(ChannelPicker)) ChannelPicker = ChannelPickerStyle.Compact;
+        if (!Enum.IsDefined(TabRow)) TabRow = TabRowPosition.Top;
     }
 }
 

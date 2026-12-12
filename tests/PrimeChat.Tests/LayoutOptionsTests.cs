@@ -89,3 +89,53 @@ public class ChannelTrayTests
     }
 }
 
+
+public class TabRowPositionTests
+{
+    [Fact]
+    public void Top_is_the_default_so_nothing_moves_for_current_players()
+    {
+        Assert.Equal(TabRowPosition.Top, new ChatSettings().TabRow);
+        Assert.Equal(TabRowPosition.Top, JsonConvert.DeserializeObject<ChatSettings>("{}")!.TabRow);
+        Assert.Equal(TabRowPosition.Top, JsonConvert.DeserializeObject<ChatSettings>("{\"TabRow\":7}")!.TabRow);
+        var back = JsonConvert.DeserializeObject<ChatSettings>(JsonConvert.SerializeObject(new ChatSettings { TabRow = TabRowPosition.Bottom }))!;
+        Assert.Equal(TabRowPosition.Bottom, back.TabRow);
+    }
+
+    [Fact]
+    public void At_the_bottom_the_row_sits_right_above_the_input_and_the_lines_fill_the_rest()
+    {
+        // content from y=30, 400 high; tab row 28; input + status 40 under it
+        var y = WindowLayout.BottomTabRowY(contentTop: 30, contentHeight: 400, tabRowHeight: 28, belowHeight: 40, minFeedHeight: 44);
+        Assert.Equal(30 + 400 - 40 - 28, y);
+        Assert.Equal(30 + 400, y + 28 + 40); // row and input end at the window's bottom
+        // the lines go from the top (or under a search row) to the row, less ImGui's gap after them
+        Assert.Equal(y - 30 - 6, WindowLayout.FeedHeightAbove(y, cursorY: 30, itemSpacingY: 6, lineHeight: 22));
+        Assert.Equal(y - 64 - 6, WindowLayout.FeedHeightAbove(y, cursorY: 64, itemSpacingY: 6, lineHeight: 22));
+    }
+
+    [Fact]
+    public void A_tiny_window_keeps_room_for_lines_above_the_row()
+    {
+        var y = WindowLayout.BottomTabRowY(30, 60, 28, 40, 44);
+        Assert.Equal(30 + 44, y); // never above the top, never less than the minimum for the lines
+        Assert.Equal(22, WindowLayout.FeedHeightAbove(y, cursorY: 70, itemSpacingY: 6, lineHeight: 22)); // at least one line
+        Assert.Equal(30, WindowLayout.BottomTabRowY(30, 10, 28, 40, -5)); // a nonsense minimum counts as 0
+    }
+
+    [Fact]
+    public void The_window_draws_the_tab_row_first_in_both_places()
+    {
+        var src = TestSource.Read("UI", "ChatWindow.cs");
+        var draw = TestSource.Body(src, "private void DrawInner()");
+        // the row is drawn before the tab on screen is read, the lines and the input: one tab per frame for all of them
+        var row = draw.IndexOf("DrawTabRow();", StringComparison.Ordinal);
+        Assert.True(row > 0);
+        Assert.True(row < draw.IndexOf("var tab = Tabs.Current;", StringComparison.Ordinal));
+        Assert.True(row < draw.IndexOf("feed.Draw(", StringComparison.Ordinal));
+        Assert.True(row < draw.IndexOf("ui.Input.Draw();", StringComparison.Ordinal));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(draw, @"Tabs\.Draw\(|DrawTabRow\(\);"));
+        Assert.Contains("settings.TabRow == TabRowPosition.Bottom", draw);
+        Assert.Contains("TabRow", TestSource.Read("UI", "SettingsWindow.cs"));
+    }
+}

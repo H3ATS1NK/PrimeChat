@@ -233,13 +233,16 @@ internal sealed class SettingsWindow : Window
     {
         var s = S;
         Header("Layout");
+        Choice("Tab row", "##pc_tabrow", (int)s.TabRow, v => s.TabRow = (TabRowPosition)v, TabRowNames);
+        Hint("Bottom: the tabs and their buttons sit right above the input box.");
         Choice("Channel picker", "##pc_picker", (int)s.ChannelPicker, v => s.ChannelPicker = (ChannelPickerStyle)v, PickerNames);
         Hint("Short tag: the channel as its line tag (FC, LS1, T); click it for every channel.");
     }
 
-    /// <summary>One setting with a few named values, as radio buttons on one line (one press each, mouse, keys or pad).</summary>
+    private static readonly string[] TabRowNames = { "Top", "Bottom" };
     private static readonly string[] PickerNames = { "Short tag", "Full name" };
 
+    /// <summary>One setting with a few named values, as radio buttons on one line (one press each, mouse, keys or pad).</summary>
     private void Choice(string label, string id, int value, Action<int> set, string[] names)
     {
         ImGui.AlignTextToFramePadding();

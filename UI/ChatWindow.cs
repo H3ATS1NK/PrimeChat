@@ -381,9 +381,20 @@ internal sealed class ChatWindow : Window
         HandleKeys();
         NoticeTellTabCap(store, settings);
 
-        // ---- tabs (and their menus) in the game font when "Game font for the tab row, menus and buttons" is on
-        using (PrimeTheme.Font(PrimeFont.Body))
-            Tabs.Draw();
+        // ---- tabs (and their menus) in the game font when "Game font for the tab row, menus and buttons" is on.
+        // At the bottom (setting): drawn first all the same, at its place above the input bar, so the tab on screen is
+        // settled before the lines and the input are drawn (Core.WindowLayout); the cursor then goes back to the top.
+        var tabsBelow = settings.TabRow == TabRowPosition.Bottom;
+        var contentTop = ImGui.GetCursorPosY();
+        var tabRowY = contentTop;
+        if (tabsBelow)
+        {
+            var below = ui.Input.Height + StatusHeight();
+            tabRowY = WindowLayout.BottomTabRowY(contentTop, ImGui.GetContentRegionAvail().Y, TabRowHeight(), below, ui.Fonts.LineHeight * 2);
+            ImGui.SetCursorPosY(tabRowY);
+        }
+        DrawTabRow();
+        if (tabsBelow) ImGui.SetCursorPosY(contentTop);
         var tab = Tabs.Current;
         if (tab != null)
         {
@@ -423,14 +434,25 @@ internal sealed class ChatWindow : Window
         }
 
         // ---- feed / results
-        var statusH = StatusHeight();
-        var bottom = ui.Input.Height + statusH;
-        var feedSize = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y - bottom));
+        Vector2 feedSize;
+        if (tabsBelow)
+        {
+            feedSize = new Vector2(0, WindowLayout.FeedHeightAbove(tabRowY, ImGui.GetCursorPosY(), ImGui.GetStyle().ItemSpacing.Y, ui.Fonts.LineHeight));
+        }
+        else
+        {
+            var statusH = StatusHeight();
+            var bottom = ui.Input.Height + statusH;
+            feedSize = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y - bottom));
+        }
         if (ui.Search.IsOpen) ui.Search.DrawResults(feedSize, ui.Fonts, alpha);
         else if (tab != null) feed.Draw(tab, feedSize, ui.Fonts, alpha);
         else ImGui.Dummy(feedSize);
 
         UpdateTellSeen(tab);
+
+        // the tab row at the bottom was drawn already: the input goes under it
+        if (tabsBelow) ImGui.SetCursorPosY(tabRowY + TabRowHeight());
 
         // ---- input + status
         ui.Input.Draw();
@@ -444,6 +466,20 @@ internal sealed class ChatWindow : Window
         // ---- the on-screen keyboard of controller mode (its own window beside this one; nothing when closed)
         ui.PadKeys.Draw();
     }
+
+    private float tabRowH; // the tab row's height as last drawn (its gap below included)
+
+    /// <summary>Draws the tab row where the cursor is and measures it (the row at the bottom is placed by this height).</summary>
+    private void DrawTabRow()
+    {
+        var y = ImGui.GetCursorPosY();
+        using (PrimeTheme.Font(PrimeFont.Body))
+            Tabs.Draw();
+        tabRowH = ImGui.GetCursorPosY() - y;
+    }
+
+    /// <summary>The tab row's height: as measured last frame (it changes only with the font or a wrapped empty row).</summary>
+    private float TabRowHeight() => tabRowH > 0 ? tabRowH : ImGui.GetFrameHeightWithSpacing();
 
     private void GatherFonts()
     {
