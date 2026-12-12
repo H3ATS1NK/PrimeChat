@@ -398,6 +398,125 @@ internal sealed class InputBar
 
     private void DrawChannelPicker()
     {
+        if (ui.Host.Settings.ChannelPicker == ChannelPickerStyle.Compact) DrawChannelTag();
+        else DrawChannelList();
+    }
+
+    /// <summary>The player picked a channel in the picker (list or tray).</summary>
+    private void PickFromPicker(SendChannel c)
+    {
+        channel = c;
+        keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
+        auto.HandChoice(ui.CurrentTab?.Id);
+        RememberChannel();
+        if (c != SendChannel.Tell || tellTarget.Length > 0) { focusRequested = true; moveCursorToEnd = true; }
+    }
+
+    // ---- compact picker: the short tag, and a tray of every channel (Core.ChannelTray)
+    private const string TrayPopup = "##pc_chantray";
+    private bool trayUp = true;
+    private float widestTag;
+    private float widestTagFontSize = -1;
+
+    /// <summary>Width of the widest short tag at the current font size ("PvP", "LS1", "CW1"), cached: the button never
+    /// changes width with the channel, so the input box beside it never moves.</summary>
+    private float WidestTag()
+    {
+        var fs = ImGui.GetFontSize();
+        if (fs != widestTagFontSize)
+        {
+            widestTagFontSize = fs;
+            widestTag = 0;
+            foreach (var c in AllChannels) widestTag = Math.Max(widestTag, ImGui.CalcTextSize(ChannelTray.Tag(c)).X);
+        }
+        return widestTag;
+    }
+
+    /// <summary>The channel as its short tag in the channel's colour. A click, Enter on it or the pad's A opens the tray.</summary>
+    private void DrawChannelTag()
+    {
+        var col = ui.Host.ChannelColour(SendChannels.ToChatChannel(channel));
+        var w = WidestTag() + ImGui.GetStyle().FramePadding.X * 2;
+        ImGui.PushStyleColor(ImGuiCol.Text, col);
+        bool clicked;
+        try { clicked = ImGui.Button(ChannelTray.CompactLabel(channel), new Vector2(w, 0)); }
+        finally { ImGui.PopStyleColor(); }
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        if (clicked)
+        {
+            var style = ImGui.GetStyle();
+            var trayH = (ChannelTray.Rows + 1) * ImGui.GetFrameHeightWithSpacing() + style.WindowPadding.Y * 2 + style.ItemSpacing.Y;
+            trayUp = ChannelTray.OpensUpward(min.Y, ImGui.GetWindowViewport().Pos.Y, trayH);
+            ImGui.OpenPopup(TrayPopup);
+        }
+        else if (!ImGui.IsPopupOpen(TrayPopup))
+        {
+            PrimeTheme.Tooltip(ChannelTray.Tip(channel));
+        }
+        DrawTray(min, max);
+    }
+
+    /// <summary>Every channel in four short columns, each in its colour, the current one marked and focused for the pad.
+    /// Esc, the pad's B or a click elsewhere closes it.</summary>
+    private void DrawTray(Vector2 min, Vector2 max)
+    {
+        var gap = ImGui.GetStyle().ItemSpacing.Y * 0.5f;
+        // ImGui drops this when the tray is not open, so nothing carries over to the next window
+        if (trayUp) ImGui.SetNextWindowPos(new Vector2(min.X, min.Y - gap), ImGuiCond.Always, new Vector2(0f, 1f));
+        else ImGui.SetNextWindowPos(new Vector2(min.X, max.Y + gap), ImGuiCond.Always, Vector2.Zero);
+        if (!ImGui.BeginPopup(TrayPopup)) return;
+        try
+        {
+            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
+            var columns = ChannelTray.Columns;
+            if (!ImGui.BeginTable("##pc_traytable", columns.Count, ImGuiTableFlags.SizingFixedFit)) return;
+            try
+            {
+                ImGui.TableNextRow();
+                for (var i = 0; i < columns.Count; i++)
+                {
+                    ImGui.TableNextColumn();
+                    ImGui.TextColored(Theme.Muted, ChannelTray.Headings[i]);
+                }
+                for (var r = 0; r < ChannelTray.Rows; r++)
+                {
+                    ImGui.TableNextRow();
+                    for (var i = 0; i < columns.Count; i++)
+                    {
+                        ImGui.TableNextColumn();
+                        var column = columns[i];
+                        if (r < column.Length) TrayEntry(column[r]);
+                    }
+                }
+            }
+            finally
+            {
+                ImGui.EndTable();
+            }
+        }
+        finally
+        {
+            ImGui.EndPopup();
+        }
+    }
+
+    private void TrayEntry(SendChannel c)
+    {
+        var selected = c == channel;
+        ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(c)));
+        bool picked;
+        try { picked = ImGui.Selectable(ChannelTray.TrayLabel(c), selected); }
+        finally { ImGui.PopStyleColor(); }
+        if (selected) ImGui.SetItemDefaultFocus();
+        if (!picked) return;
+        PickFromPicker(c);
+        ImGui.CloseCurrentPopup();
+    }
+
+    // ---- full picker: the channel's name in a drop-down list
+    private void DrawChannelList()
+    {
         var label = SendChannels.Label(channel);
         var col = ui.Host.ChannelColour(SendChannels.ToChatChannel(channel));
         ImGui.SetNextItemWidth(WidestChannelLabel() + ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2);
@@ -412,14 +531,7 @@ internal sealed class InputBar
             {
                 ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(c)));
                 var selected = c == channel;
-                if (ImGui.Selectable(SendChannels.Label(c), selected))
-                {
-                    channel = c;
-                    keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
-                    auto.HandChoice(ui.CurrentTab?.Id);
-                    RememberChannel();
-                    if (c != SendChannel.Tell || tellTarget.Length > 0) { focusRequested = true; moveCursorToEnd = true; }
-                }
+                if (ImGui.Selectable(SendChannels.Label(c), selected)) PickFromPicker(c);
                 ImGui.PopStyleColor();
                 if (selected) ImGui.SetItemDefaultFocus();
             }

@@ -142,6 +142,10 @@ public sealed class ChatSettings
     /// <summary>The game's own font (Axis) for the tab row, its menus and the headings in PrimeChat's windows. The chat text uses <see cref="Font"/>.</summary>
     public bool GameFontForUi { get; set; } = true;
 
+    // ---- layout (2026-12-12 tester requests) ----
+    /// <summary>The input bar's channel picker: the short tag with a tray of every channel (default), or the full name in a list.</summary>
+    public ChannelPickerStyle ChannelPicker { get; set; } = ChannelPickerStyle.Compact;
+
     // ---- companion window (a separate desktop app; see docs/dev/DESIGN.md §10) ----
     /// <summary>Lets the PrimeChat Companion app connect (a private named pipe for this Windows user). Off by default.</summary>
     public bool CompanionEnabled { get; set; }
@@ -243,6 +247,13 @@ public sealed class ChatSettings
         TellPartnerColours ??= new();
         Tabs.RemoveAll(t => t == null);
         HiddenTellTabs.RemoveAll(t => t == null);
+        RepairLayout();
+    }
+
+    /// <summary>A hand-edited or newer config may hold a layout value this build does not know: it gets the default.</summary>
+    public void RepairLayout()
+    {
+        if (!Enum.IsDefined(ChannelPicker)) ChannelPicker = ChannelPickerStyle.Compact;
     }
 }
 

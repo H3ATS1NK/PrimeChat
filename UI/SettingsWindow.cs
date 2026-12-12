@@ -213,6 +213,8 @@ internal sealed class SettingsWindow : Window
         if (ReleaseGates.CompanionLink) CompanionControls(); // not in a release build: the companion app is not distributed
 #endif
 
+        Layout();
+
         Header("Tabs and memory");
         Check("Open a tab for each person who sends you a tell", s.AutoTellTabs, v => { s.AutoTellTabs = v; ui.Host.Store.AutoTellTabs = v; });
         var mt = s.MaxTellTabs;
@@ -224,6 +226,35 @@ internal sealed class SettingsWindow : Window
         if (ImGui.SliderInt("Messages kept in memory", ref mem, 500, 50000)) s.MaxMessagesInMemory = Math.Clamp(mem, 500, 50000);
         if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
         Hint("Applies after the plugin reloads. Older lines stay searchable in the history.");
+    }
+
+    /// <summary>Where the window's parts go and how they look (2026-12-12 tester requests).</summary>
+    private void Layout()
+    {
+        var s = S;
+        Header("Layout");
+        Choice("Channel picker", "##pc_picker", (int)s.ChannelPicker, v => s.ChannelPicker = (ChannelPickerStyle)v, PickerNames);
+        Hint("Short tag: the channel as its line tag (FC, LS1, T); click it for every channel.");
+    }
+
+    /// <summary>One setting with a few named values, as radio buttons on one line (one press each, mouse, keys or pad).</summary>
+    private static readonly string[] PickerNames = { "Short tag", "Full name" };
+
+    private void Choice(string label, string id, int value, Action<int> set, string[] names)
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(label);
+        ImGui.PushID(id);
+        for (var i = 0; i < names.Length; i++)
+        {
+            ImGui.SameLine();
+            if (ImGui.RadioButton(names[i], value == i) && value != i)
+            {
+                set(i);
+                Changed();
+            }
+        }
+        ImGui.PopID();
     }
 
     private void MentionsAndTells()

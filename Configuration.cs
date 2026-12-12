@@ -213,5 +213,6 @@ public sealed class Configuration : IPluginConfiguration
         s.HistoryMaxTotalMb = Math.Clamp(s.HistoryMaxTotalMb, 8, 4096);
         s.HistoryMaxFileMb = Math.Clamp(s.HistoryMaxFileMb, 1, 64);
         s.RestoreOnStart = Math.Clamp(s.RestoreOnStart, 0, 20_000);
+        s.RepairLayout();
     }
 }

@@ -169,7 +169,7 @@ public class InputAimTests
         var input = TestSource.Read("UI", "InputBar.cs");
                 Assert.Contains("keep.HandPick();", TestSource.Body(input, "public void SetChannel(SendChannel c, string? target, bool focus)")); // menus, StartTell
         Assert.Contains("keep.HandPick();", TestSource.Body(input, "public void CycleChannel(int dir)")); // Ctrl+Up / Ctrl+Down
-        var picker = TestSource.Body(input, "private void DrawChannelPicker()");
+        var picker = TestSource.Body(input, "private void PickFromPicker(SendChannel c)"); // the list and the tray
         Before(picker, "channel = c;", "keep.HandPick();");
         var person = TestSource.Body(input, "private void DrawTellTarget()");
         Assert.Contains("if (ImGui.IsItemEdited()) keep.HandPick();", person); // typing a person
