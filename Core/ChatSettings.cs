@@ -113,6 +113,10 @@ public sealed class ChatSettings
     public int InputHistorySize { get; set; } = 100;
     /// <summary>Keep the cursor in the input after a line was sent (off: leave the box like the game's chat does).</summary>
     public bool StayInInputAfterSend { get; set; }
+    /// <summary>2026-12-12: a channel command alone ("/p", "/s", "/fc", "/t First Last@World") switches Prime Chat's channel
+    /// and sends nothing, as in the game (Core/ChannelCommand.cs). Off: it goes to the game as typed (only the game's own
+    /// hidden channel switches).</summary>
+    public bool ChannelCommandSwitches { get; set; } = true;
     /// <summary>The chat window was open when the game/plugin last stopped: it opens again at load.</summary>
     public bool WindowOpen { get; set; } = true;
     /// <summary>Leave controller mode automatically when combat starts.</summary>

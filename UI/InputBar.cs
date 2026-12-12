@@ -666,6 +666,31 @@ internal sealed class InputBar
             return;
         }
 
+        // A channel command alone ("/p", "/t First Last@World") switches the channel and sends nothing, as in the game
+        // (Core/ChannelCommand.cs). With a message it goes out below, once, as typed.
+        if (ui.Host.Settings.ChannelCommandSwitches && ChannelCommand.TryAlone(typed, out var switchTo, out var switchTarget))
+        {
+            if (switchTarget is { } person)
+            {
+                // a tell: on another person's tell tab, that person's tab (or a tab for tells) first, as for Reply; next frame
+                ui.Pending.Enqueue(() =>
+                {
+                    ui.SwitchTellTabIfOnOtherPartner(person);
+                    SetChannel(SendChannel.Tell, person, false);
+                });
+            }
+            else SetChannel(switchTo, null, false);
+            history.Add(typed.Trim());
+            history.ResetCursor();
+            text = "";
+            pendingAppend = null;
+            pendingReplace = null;
+            pending.Clear();
+            ui.SetStatus("", StatusKind.Info);
+            focusRequested = ui.Host.Settings.StayInInputAfterSend;
+            return;
+        }
+
         var isCommand = typed.TrimStart().StartsWith('/');
         // 2026-12-06 tell world: the game wants "First Last@World" on every typed tell, own world included. Prepare is
         // shared with the companion window, so both inputs turn a typed line into the same OutgoingLine.

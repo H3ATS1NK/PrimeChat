@@ -104,6 +104,7 @@ internal sealed class HideDiag
         sb.Append("ScootHudUnderChat: ").AppendLine(s.ScootHudUnderChat.ToString());
         sb.Append("InventoryLinkMenu: ").AppendLine(s.InventoryLinkMenu.ToString());
         sb.Append("GameLinksToPrimeChat: ").AppendLine(s.GameLinksToPrimeChat.ToString());
+        sb.Append("ChannelCommandSwitches: ").AppendLine(s.ChannelCommandSwitches.ToString());
         sb.Append("PoppedOut: ").AppendLine(s.PoppedOut.ToString());
         sb.AppendLine();
         sb.AppendLine("[state]");

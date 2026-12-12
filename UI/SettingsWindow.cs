@@ -892,6 +892,8 @@ internal sealed class SettingsWindow : Window
         Header("Keyboard");
         Check("Stay in the input box after sending", s.StayInInputAfterSend, v => s.StayInInputAfterSend = v);
         Hint("Off (default): like the game's chat, Enter sends and leaves the box, so WASD moves your character again.");
+        Check("A channel command alone switches the channel", s.ChannelCommandSwitches, v => s.ChannelCommandSwitches = v);
+        Hint("On by default, as in the game: /s, /p, /a, /y, /fc, /n, /pt, /cwl1 to /cwl8, or /t First Last@World, with no message, switches the channel and sends nothing.");
         var current = Array.FindIndex(FocusKeys, k => k.Vk == s.FocusKey);
         if (current < 0) current = 0;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);

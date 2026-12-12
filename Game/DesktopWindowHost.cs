@@ -111,7 +111,8 @@ internal sealed class DesktopWindowHost : IDisposable
             s.TextMarks,
             s.OwnColoursSnapshot(),
             s.PartyTags,
-            host.Jobs);
+            host.Jobs,
+            s.ChannelCommandSwitches);
     }
 
     internal void ReportGeometry(Rectangle bounds, bool onTopState)
@@ -284,7 +285,8 @@ internal sealed record DesktopSnapshot(
     bool TextMarks,
     OwnColours Own,
     PartyTagMode PartyTags,
-    JobTable Jobs)
+    JobTable Jobs,
+    bool ChannelCommandSwitches = true)
 {
     public DisplayOptions ToDisplayOptions(bool applySpam) => new()
     {
@@ -718,6 +720,7 @@ internal sealed class DesktopForm : Form
         {
             var text = input.Text;
             if (text.Trim().Length == 0) return;
+            if (TakeChannelCommand(text)) return; // "/p" alone switches the channel, sends nothing
             var ch = SelectedChannel;
             var who = ch == SendChannel.Tell ? target.Text.Trim() : null;
             if (ch == SendChannel.Tell && string.IsNullOrEmpty(who)) { SetStatus("Type the name to send a tell to (Name@World)."); return; }
@@ -730,6 +733,21 @@ internal sealed class DesktopForm : Form
             waitingText = text;
             SetStatus("Sending...");
         });
+    }
+
+    /// <summary>A channel command alone ("/p", "/t First Last@World") switches this window's channel and sends nothing, as
+    /// in the chat window and the game (Core/ChannelCommand.cs). False: the line goes out as typed.</summary>
+    private bool TakeChannelCommand(string text)
+    {
+        if (!(host.Snapshot?.ChannelCommandSwitches ?? true) || !ChannelCommand.TryAlone(text, out var switchTo, out var switchTarget)) return false;
+        for (var i = 0; i < SendChannels.All.Count; i++)
+            if (SendChannels.All[i] == switchTo) { channelBox.SelectedIndex = i; break; }
+        if (switchTarget != null) target.Text = switchTarget;
+        picker.ChannelPicked(); // the player's own pick, also when the channel was already this one
+        history.Add(text.Trim());
+        input.Clear();
+        SetStatus(IdleText);
+        return true;
     }
 
     private void OnTick()

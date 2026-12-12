@@ -226,7 +226,7 @@ public sealed class ChatUi : IChatUi
     }
 
     /// <summary>When replying/starting a tell to someone else while viewing another person's tell tab, switch tabs instead of sending on their tab.</summary>
-    private void SwitchTellTabIfOnOtherPartner(string target)
+    internal void SwitchTellTabIfOnOtherPartner(string target)
     {
         var cur = CurrentTab;
         if (cur?.TellPartner == null || TellTarget.SamePerson(cur.TellPartner, target)) return;
