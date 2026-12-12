@@ -183,6 +183,8 @@ internal sealed class SettingsWindow : Window
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
         if (ImGui.SliderFloat("Background opacity", ref op, 0.2f, 1f, "%.2f")) s.WindowOpacity = Math.Clamp(op, 0.2f, 1f);
         if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        Check("No border", s.NoBorder, v => s.NoBorder = v);
+        PrimeTheme.Tooltip("No line around the chat window, for a minimal look.");
         Check("Dim when idle", s.DimWhenIdle, v => s.DimWhenIdle = v);
         if (s.DimWhenIdle)
         {

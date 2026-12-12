@@ -272,6 +272,13 @@ internal sealed class ChatWindow : Window
             UpdatePadButton(s);
             PrimeTheme.PushWindow(compact: s.CompactMode, bgAlpha: BgAlpha);
             pushed = true;
+            if (s.NoBorder)
+            {
+                // popped in PostDraw before the theme, like the theme itself (Dalamud keeps PreDraw..PostDraw balanced);
+                // the on-screen keyboard, a window begun inside this one, is borderless with it
+                ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
+                borderPushed = true;
+            }
         }
         catch (Exception ex)
         {
@@ -283,6 +290,7 @@ internal sealed class ChatWindow : Window
     {
         RunCloseGate();
         // Dalamud calls PostDraw even when the window is collapsed, so the pushes stay balanced.
+        PopBorder();
         if (!pushed) return;
         pushed = false;
         try { PrimeTheme.PopWindow(); }
@@ -363,6 +371,17 @@ internal sealed class ChatWindow : Window
         {
             ui.ReportError(ex, "window close");
         }
+    }
+
+    private bool borderPushed;
+
+    /// <summary>Takes back the "No border" style (Settings > Appearance > No border), before the theme is popped.</summary>
+    private void PopBorder()
+    {
+        if (!borderPushed) return;
+        borderPushed = false;
+        try { ImGui.PopStyleVar(); }
+        catch (Exception ex) { ui.ReportError(ex, "window border"); }
     }
 
     public override void Draw()

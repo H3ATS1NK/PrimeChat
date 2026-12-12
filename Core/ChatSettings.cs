@@ -149,6 +149,8 @@ public sealed class ChatSettings
     public TabRowPosition TabRow { get; set; } = TabRowPosition.Top;
     /// <summary>The controller-mode button: once a controller is used this session (default), always, or never.</summary>
     public PadButtonMode PadButton { get; set; } = PadButtonMode.Auto;
+    /// <summary>No line around the chat window (a minimal look). Its menus and tooltips keep theirs.</summary>
+    public bool NoBorder { get; set; }
 
     // ---- companion window (a separate desktop app; see docs/dev/DESIGN.md §10) ----
     /// <summary>Lets the PrimeChat Companion app connect (a private named pipe for this Windows user). Off by default.</summary>
