@@ -147,6 +147,8 @@ public sealed class ChatSettings
     public ChannelPickerStyle ChannelPicker { get; set; } = ChannelPickerStyle.Compact;
     /// <summary>The tab row above the chat lines (default, as before) or under them, right above the input box.</summary>
     public TabRowPosition TabRow { get; set; } = TabRowPosition.Top;
+    /// <summary>The controller-mode button: once a controller is used this session (default), always, or never.</summary>
+    public PadButtonMode PadButton { get; set; } = PadButtonMode.Auto;
 
     // ---- companion window (a separate desktop app; see docs/dev/DESIGN.md §10) ----
     /// <summary>Lets the PrimeChat Companion app connect (a private named pipe for this Windows user). Off by default.</summary>
@@ -257,6 +259,7 @@ public sealed class ChatSettings
     {
         if (!Enum.IsDefined(ChannelPicker)) ChannelPicker = ChannelPickerStyle.Compact;
         if (!Enum.IsDefined(TabRow)) TabRow = TabRowPosition.Top;
+        if (!Enum.IsDefined(PadButton)) PadButton = PadButtonMode.Auto;
     }
 }
 

@@ -191,8 +191,11 @@ internal sealed class TabBar
             // no title bar: its buttons live here (same order as the title bar: search, controller, pop out, settings)
             if (IconTab(FontAwesomeIcon.Search, "##pc_tsearch", flags)) ui.Search.ToggleFromButton();
             Tip(ui.Search.IsOpen ? "Close search" : "Search (Ctrl+F)");
-            if (IconTab(FontAwesomeIcon.Gamepad, "##pc_tpad", flags)) ui.Pad.Toggle();
-            Tip(ui.Host.Pad.PadMode ? "Leave controller mode" : "Controller mode (optional; /pchat pad)");
+            if (ui.Main.PadButtonShown)
+            {
+                if (IconTab(FontAwesomeIcon.Gamepad, "##pc_tpad", flags)) ui.Pad.Toggle();
+                Tip(ui.Host.Pad.PadMode ? "Leave controller mode" : "Controller mode (optional; /pchat pad)");
+            }
             if (IconTab(settings.PoppedOut ? FontAwesomeIcon.CompressAlt : FontAwesomeIcon.ExternalLinkAlt, "##pc_tpop", flags)) ui.Main.TogglePopOut();
             var blocked = ui.Main.Blocked;
             Tip(settings.PoppedOut
@@ -274,7 +277,7 @@ internal sealed class TabBar
         }
         var style = ImGui.GetStyle();
         var gap = style.ItemInnerSpacing.X;
-        var avail = ImGui.GetContentRegionAvail().X - TrailingWidth(settings, gap) - style.FramePadding.X;
+        var avail = ImGui.GetContentRegionAvail().X - TrailingWidth(settings, gap, ui.Main.PadButtonShown) - style.FramePadding.X;
         var menuW = ImGui.CalcTextSize(MoreLabelWidest).X + style.FramePadding.X * 2 + 1f;
         var active = ChatUi.IndexOfTab(tabs, landing.Pending ?? Current?.Id);
         if (active < 0) active = ChatUi.IndexOfTab(tabs, Current?.Id); // a pending tab removed this frame
@@ -285,8 +288,8 @@ internal sealed class TabBar
     private const string MoreLabelWidest = "» 99+";
     private static readonly FontAwesomeIcon[] TitleIcons = { FontAwesomeIcon.Search, FontAwesomeIcon.Gamepad, FontAwesomeIcon.ExternalLinkAlt, FontAwesomeIcon.Cog };
 
-    /// <summary>The width the fixed buttons at the end of the strip take (search, pad, pop out, settings, filter, +).</summary>
-    private static float TrailingWidth(ChatSettings settings, float gap)
+    /// <summary>The width the fixed buttons at the end of the strip take (search, pad when shown, pop out, settings, filter, +).</summary>
+    private static float TrailingWidth(ChatSettings settings, float gap, bool padButton)
     {
         var pad = ImGui.GetStyle().FramePadding.X * 2 + 1f;
         var w = ImGui.CalcTextSize("+").X + pad + gap;
@@ -297,6 +300,7 @@ internal sealed class TabBar
             if (settings.HideTitleBar)
                 foreach (var icon in TitleIcons)
                 {
+                    if (icon == FontAwesomeIcon.Gamepad && !padButton) continue;
                     var actual = icon == FontAwesomeIcon.ExternalLinkAlt && settings.PoppedOut ? FontAwesomeIcon.CompressAlt : icon;
                     w += ImGui.CalcTextSize(actual.ToIconString()).X + pad + gap;
                 }

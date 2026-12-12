@@ -139,3 +139,65 @@ public class TabRowPositionTests
         Assert.Contains("TabRow", TestSource.Read("UI", "SettingsWindow.cs"));
     }
 }
+
+public class PadButtonTests
+{
+    [Fact]
+    public void Auto_hides_the_button_until_a_controller_is_used_and_keeps_it_after()
+    {
+        var p = new PadPresence();
+        Assert.False(PadPresence.ShowButton(PadButtonMode.Auto, p.Seen, padModeOn: false));
+        Assert.False(p.Note(false, System.Numerics.Vector2.Zero, System.Numerics.Vector2.Zero));
+        Assert.False(p.Note(false, new System.Numerics.Vector2(0.2f, -0.3f), new System.Numerics.Vector2(15f, 20f))); // drift, both ranges
+        Assert.True(p.Note(true, System.Numerics.Vector2.Zero, System.Numerics.Vector2.Zero)); // a button
+        Assert.True(PadPresence.ShowButton(PadButtonMode.Auto, p.Seen, false));
+        Assert.True(p.Note(false, System.Numerics.Vector2.Zero, System.Numerics.Vector2.Zero)); // stays for the session
+    }
+
+    [Fact]
+    public void A_stick_pushed_past_half_way_counts_in_either_of_Dalamuds_ranges()
+    {
+        Assert.True(new PadPresence().Note(false, new System.Numerics.Vector2(0f, 0.6f), System.Numerics.Vector2.Zero));
+        Assert.True(new PadPresence().Note(false, System.Numerics.Vector2.Zero, new System.Numerics.Vector2(-70f, 0f)));
+        Assert.False(new PadPresence().Note(false, new System.Numerics.Vector2(float.NaN, 0f), System.Numerics.Vector2.Zero));
+    }
+
+    [Fact]
+    public void Always_and_Never_ignore_the_pad_and_Auto_shows_it_while_controller_mode_is_on()
+    {
+        Assert.True(PadPresence.ShowButton(PadButtonMode.Always, false, false));
+        Assert.False(PadPresence.ShowButton(PadButtonMode.Never, true, true));
+        Assert.True(PadPresence.ShowButton(PadButtonMode.Auto, false, padModeOn: true)); // switched on from Settings: the way out is there
+        Assert.True(PadPresence.ShowButton((PadButtonMode)9, true, false)); // an unknown value acts as Auto
+    }
+
+    [Fact]
+    public void Auto_is_the_default_and_survives_a_save()
+    {
+        Assert.Equal(PadButtonMode.Auto, new ChatSettings().PadButton);
+        Assert.Equal(PadButtonMode.Auto, JsonConvert.DeserializeObject<ChatSettings>("{}")!.PadButton);
+        Assert.Equal(PadButtonMode.Auto, JsonConvert.DeserializeObject<ChatSettings>("{\"PadButton\":200}")!.PadButton);
+        var back = JsonConvert.DeserializeObject<ChatSettings>(JsonConvert.SerializeObject(new ChatSettings { PadButton = PadButtonMode.Never }))!;
+        Assert.Equal(PadButtonMode.Never, back.PadButton);
+    }
+
+    [Fact]
+    public void Both_places_of_the_button_follow_the_setting_and_controller_mode_stays_in_Settings()
+    {
+        var win = TestSource.Read("UI", "ChatWindow.cs");
+        Assert.Contains("UpdatePadButton(s);", TestSource.Body(win, "public override void PreDraw()"));
+        var update = TestSource.Body(win, "private void UpdatePadButton(ChatSettings s)");
+        Assert.Contains("padPresence.Note(pad.Held != 0, pad.LeftStick, pad.RightStick);", update);
+        Assert.Contains("PadPresence.ShowButton(s.PadButton, padPresence.Seen, pad.PadMode)", update);
+        // the title bar list is swapped only when the choice changes: no list per frame
+        Assert.Contains("if (show == PadButtonShown) return;", TestSource.Body(win, "private void ShowPadButton(bool show)"));
+        var bar = TestSource.Read("UI", "TabBar.cs");
+        var trailing = TestSource.Body(bar, "private void TrailingButtons(ChatSettings settings)");
+        Assert.True(trailing.IndexOf("if (ui.Main.PadButtonShown)", StringComparison.Ordinal) < trailing.IndexOf("##pc_tpad", StringComparison.Ordinal));
+        Assert.Contains("TrailingWidth(settings, gap, ui.Main.PadButtonShown)", bar);
+        var settings = TestSource.Read("UI", "SettingsWindow.cs");
+        var controller = TestSource.Body(settings, "private void InputAndController()");
+        Assert.Contains("ui.Pad.Toggle()", controller); // the settings button is not tied to the window's button
+        Assert.Contains("s.PadButton", controller);
+    }
+}

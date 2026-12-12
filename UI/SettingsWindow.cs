@@ -241,6 +241,7 @@ internal sealed class SettingsWindow : Window
 
     private static readonly string[] TabRowNames = { "Top", "Bottom" };
     private static readonly string[] PickerNames = { "Short tag", "Full name" };
+    private static readonly string[] PadButtonNames = { "Auto", "Always", "Never" };
 
     /// <summary>One setting with a few named values, as radio buttons on one line (one press each, mouse, keys or pad).</summary>
     private void Choice(string label, string id, int value, Action<int> set, string[] names)
@@ -910,6 +911,8 @@ internal sealed class SettingsWindow : Window
         ImGui.TextColored(Theme.Muted, padOn ? "On: the pad controls Prime Chat." : "Off: the pad controls the game.");
         if (ui.Pad.NotAvailable) ImGui.TextColored(Theme.Warning, PadNav.Unavailable);
         Check("Leave controller mode when combat starts", s.PadModeExitOnCombat, v => s.PadModeExitOnCombat = v);
+        Choice("Controller button", "##pc_padbutton", (int)s.PadButton, v => s.PadButton = (PadButtonMode)v, PadButtonNames);
+        Hint("The gamepad button on the window. Auto shows it from your first controller press this session. Controller mode is always here and on /pchat pad.");
         Hint("Tip: put /pchat pad in a macro on your cross hotbar. To type, open the on-screen keyboard: the Keyboard button after the input, or A on the input.");
         PadTable();
     }

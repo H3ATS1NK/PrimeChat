@@ -77,6 +77,12 @@ internal sealed class ChatWindow : Window
         // our own X (see RequestClose): Dalamud's X cannot be told apart from its controller-B close
         ShowCloseButton = false;
         DisableFadeInFadeOut = true; // an undone close must not leave Dalamud's fade-out snapshot behind
+        var padButton = new TitleBarButton
+        {
+            Icon = FontAwesomeIcon.Gamepad, Priority = 2,
+            Click = _ => ui.Pad.Toggle(),
+            ShowTooltip = () => TitleTip(ui.Host.Pad.PadMode ? "Leave controller mode" : "Controller mode (optional; /pchat pad)"),
+        };
         TitleBarButtons = new List<TitleBarButton>
         {
             new()
@@ -91,12 +97,7 @@ internal sealed class ChatWindow : Window
                 Click = _ => ui.Search.ToggleFromButton(),
                 ShowTooltip = () => TitleTip(ui.Search.IsOpen ? "Close search" : "Search (Ctrl+F)"),
             },
-            new()
-            {
-                Icon = FontAwesomeIcon.Gamepad, Priority = 2,
-                Click = _ => ui.Pad.Toggle(),
-                ShowTooltip = () => TitleTip(ui.Host.Pad.PadMode ? "Leave controller mode" : "Controller mode (optional; /pchat pad)"),
-            },
+            padButton,
             new()
             {
                 Icon = FontAwesomeIcon.ExternalLinkAlt, Priority = 3,
@@ -114,6 +115,35 @@ internal sealed class ChatWindow : Window
                 ShowTooltip = () => TitleTip("Settings"),
             },
         };
+        // the same buttons without the controller one: swapped in PreDraw only when the choice changes (no list per frame)
+        withPadButton = TitleBarButtons;
+        withoutPadButton = new List<TitleBarButton>(withPadButton);
+        withoutPadButton.Remove(padButton);
+        PadButtonShown = true;
+        ShowPadButton(PadPresence.ShowButton(initSettings.PadButton, false, false));
+    }
+
+    private readonly List<TitleBarButton> withPadButton;
+    private readonly List<TitleBarButton> withoutPadButton;
+    private readonly PadPresence padPresence = new();
+
+    /// <summary>The controller-mode button is shown this frame (title bar, or the tab row without one). Settings > Input &amp;
+    /// controller > Controller button (Core.PadPresence).</summary>
+    internal bool PadButtonShown { get; private set; }
+
+    private void ShowPadButton(bool show)
+    {
+        if (show == PadButtonShown) return;
+        PadButtonShown = show;
+        TitleBarButtons = show ? withPadButton : withoutPadButton;
+    }
+
+    /// <summary>Once per frame, before the title bar is drawn: a controller in use shows the button (Auto).</summary>
+    private void UpdatePadButton(ChatSettings s)
+    {
+        var pad = ui.Host.Pad;
+        padPresence.Note(pad.Held != 0, pad.LeftStick, pad.RightStick);
+        ShowPadButton(PadPresence.ShowButton(s.PadButton, padPresence.Seen, pad.PadMode));
     }
 
     /// <summary>Title-bar button tooltips (Dalamud calls these while the button is hovered).</summary>
@@ -239,6 +269,7 @@ internal sealed class ChatWindow : Window
                 Collapsed = null;
             }
             PreparePopOut(s);
+            UpdatePadButton(s);
             PrimeTheme.PushWindow(compact: s.CompactMode, bgAlpha: BgAlpha);
             pushed = true;
         }
