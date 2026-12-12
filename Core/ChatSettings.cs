@@ -278,7 +278,7 @@ public sealed class ChatSettings
 public static class ConfigMigration
 {
     /// <summary>The config version this build writes.</summary>
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 7;
 
     /// <summary>The group window's default before config v6.</summary>
     internal const int OldGroupWindowSeconds = 180;
@@ -316,6 +316,12 @@ public static class ConfigMigration
             // v6 (2026-12-12, same-sender grouping): the group window's default is 60 s. A window still at the old default
             // (180 s) gets the new one; any other value is the player's and stays.
             if (s.GroupWindowSeconds == OldGroupWindowSeconds) s.GroupWindowSeconds = ChatSettings.DefaultGroupWindowSeconds;
+        }
+        if (version < 7)
+        {
+            // v7 (2026-12-12, loot notices split): gil is its own channel (ChatChannel.LootGil). A tab that showed loot notices
+            // shows gil too, and history that skipped loot notices skips gil too: nothing changes until the player chooses.
+            LootKinds.AddGilWhereLoot(s);
         }
         version = CurrentVersion;
         return true;

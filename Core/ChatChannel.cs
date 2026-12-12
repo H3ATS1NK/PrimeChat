@@ -32,6 +32,10 @@ public enum ChatChannel : ushort
     GmLinkshell5 = 90, GmLinkshell6 = 91, GmLinkshell7 = 92, GmLinkshell8 = 93, GmNoviceNetwork = 94,
     CrossLinkShell2 = 101, CrossLinkShell3 = 102, CrossLinkShell4 = 103, CrossLinkShell5 = 104,
     CrossLinkShell6 = 105, CrossLinkShell7 = 106, CrossLinkShell8 = 107,
+
+    /// <summary>Prime Chat's own, not a game chat type: a loot notice that is gil (Core.LootKinds). The game's LogKind sheet
+    /// ends at 110 and Dalamud's XivChatType at 107, so the game never sends it.</summary>
+    LootGil = 250,
 }
 
 /// <summary>Mirror of Dalamud.Game.Text.XivChatRelationKind (byte), same values.</summary>
@@ -67,7 +71,7 @@ public static class Channels
         ChatChannel.CustomEmote, ChatChannel.StandardEmote,
         ChatChannel.Echo, ChatChannel.SystemMessage, ChatChannel.SystemError, ChatChannel.ErrorMessage,
         ChatChannel.Urgent, ChatChannel.Notice, ChatChannel.PeriodicRecruitmentNotification,
-        ChatChannel.LootNotice, ChatChannel.LootRoll, ChatChannel.RetainerSale,
+        ChatChannel.LootNotice, ChatChannel.LootGil, ChatChannel.LootRoll, ChatChannel.RetainerSale,
         ChatChannel.Progress, ChatChannel.Crafting, ChatChannel.Gathering, ChatChannel.GatheringSystemMessage,
         ChatChannel.NPCDialogue, ChatChannel.NPCDialogueAnnouncements,
         ChatChannel.Alarm, ChatChannel.GlamourNotifications, ChatChannel.Sign, ChatChannel.RandomNumber,
@@ -92,6 +96,7 @@ public static class Channels
         if (v == 37 || v is >= 101 and <= 107) return ChannelGroup.CrossLinkshell;
         if (v is >= 41 and <= 49) return ChannelGroup.Combat;
         if (v is >= 80 and <= 94) return ChannelGroup.Gm;
+        if (c == ChatChannel.LootGil) return ChannelGroup.Loot;
         return c switch
         {
             ChatChannel.Say => ChannelGroup.Say,
@@ -176,7 +181,8 @@ public static class Channels
             ChatChannel.GatheringSystemMessage => "Gathering system",
             ChatChannel.ErrorMessage => "Error",
             ChatChannel.NPCDialogue => "NPC dialogue",
-            ChatChannel.LootNotice => "Loot notice",
+            ChatChannel.LootNotice => "Item loot",
+            ChatChannel.LootGil => "Gil",
             ChatChannel.Progress => "Progress",
             ChatChannel.LootRoll => "Loot rolls",
             ChatChannel.Crafting => "Crafting",
@@ -213,6 +219,7 @@ public static class Channels
         if (v is >= 101 and <= 107) return CwTags[v - 101];
         if (v is >= 41 and <= 49) return "Cbt";
         if (v is >= 80 and <= 94) return "GM";
+        if (c == ChatChannel.LootGil) return "Gil";
         return c switch
         {
             ChatChannel.Say => "S",
@@ -281,6 +288,7 @@ public static class Channels
             ChatChannel.ErrorMessage => 0xFF4A4AFF,
             ChatChannel.Urgent => 0xFF4A4AFF,
             ChatChannel.LootNotice => 0xFFDE73FF,
+            ChatChannel.LootGil => 0xF0B44CFF, // amber: apart from the item loot yellow
             ChatChannel.Progress => 0xFFDE73FF,
             _ => 0xEEEEEEFF,
         };

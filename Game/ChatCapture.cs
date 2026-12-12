@@ -26,6 +26,7 @@ internal sealed class ChatCapture : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> worldNames = new(); // framework thread and the name menu (draw thread)
     private static readonly byte[] LinkTerminator = SafeTerminator();
     private bool subscribed;
+    private volatile GilTemplates? gilTemplates; // the gil notices in the client's language (Game/GilSheet), built once off this thread
 
     public ChatCapture(ChatHost host)
     {
@@ -36,6 +37,19 @@ internal sealed class ChatCapture : IDisposable
     {
         if (subscribed) return;
         Svc.Chat.ChatMessageUnhandled += OnChat;
+        if (gilTemplates == null)
+        {
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    var t = GilSheet.Build();
+                    gilTemplates = t;
+                    BridgeLog.Info("gil notices: " + t.Count + " from the LogMessage sheet");
+                }
+                catch (Exception ex) { BridgeLog.Warn(ex, "gil notices"); }
+            });
+        }
         subscribed = true;
     }
 
@@ -114,7 +128,7 @@ internal sealed class ChatCapture : IDisposable
         return new ChatMessage
         {
             Time = time,
-            Channel = channel,
+            Channel = LootKinds.Classify(channel, segments, gilTemplates), // a loot notice that is gil gets its own channel
             Source = (RelationKind)(byte)m.SourceKind,
             Target = (RelationKind)(byte)m.TargetKind,
             SenderName = name,

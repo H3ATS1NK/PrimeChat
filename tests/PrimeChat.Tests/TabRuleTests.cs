@@ -182,7 +182,7 @@ public class TabRuleTests
     {
         static string Snap(string key) => string.Join(",", TabPresets.Create(key).Channels.Select(c => (int)c).OrderBy(v => v));
 
-        Assert.Equal("2,3,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,28,29,30,32,36,37,56,57,58,60,62,68,69,71,74,80,101,102,103,104,105,106,107",
+        Assert.Equal("2,3,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,28,29,30,32,36,37,56,57,58,60,62,68,69,71,74,80,101,102,103,104,105,106,107,250",
             Snap(TabPresets.General));
         Assert.Equal("14,32,74", Snap(TabPresets.Party));
         Assert.Equal("15", Snap(TabPresets.Alliance));
@@ -190,7 +190,7 @@ public class TabRuleTests
         Assert.Equal("24,69,70", Snap(TabPresets.FreeCompany));
         Assert.Equal("16,17,18,19,20,21,22,23,37,101,102,103,104,105,106,107", Snap(TabPresets.Linkshells));
         Assert.Equal("12,13,80", Snap(TabPresets.Tells));
-        Assert.Equal("2,3,54,55,56,57,58,59,60,62,64,65,66,67,71,72,73,74,75,76,77,78,79", Snap(TabPresets.SystemLoot));
+        Assert.Equal("2,3,54,55,56,57,58,59,60,62,64,65,66,67,71,72,73,74,75,76,77,78,79,250", Snap(TabPresets.SystemLoot));
         Assert.Equal("41,42,43,44,45,46,47,48,49", Snap(TabPresets.Combat));
     }
 

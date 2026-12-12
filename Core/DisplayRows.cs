@@ -41,7 +41,8 @@ public static class SpamClassifier
         if (Channels.IsCombat(c)) return SpamCategory.Combat;
         switch (c)
         {
-            case ChatChannel.LootNotice: return SpamCategory.Loot;
+            case ChatChannel.LootNotice:
+            case ChatChannel.LootGil: return SpamCategory.Loot;
             case ChatChannel.LootRoll: return SpamCategory.LootRolls;
             case ChatChannel.Crafting: return SpamCategory.Crafting;
             case ChatChannel.Gathering:

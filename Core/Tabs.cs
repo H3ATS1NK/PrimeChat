@@ -271,7 +271,7 @@ public static class TabPresets
                     ChatChannel.Party, ChatChannel.CrossParty, ChatChannel.Alliance, ChatChannel.FreeCompany,
                     ChatChannel.NoviceNetwork, ChatChannel.CustomEmote, ChatChannel.StandardEmote, ChatChannel.Echo,
                     ChatChannel.SystemMessage, ChatChannel.SystemError, ChatChannel.ErrorMessage, ChatChannel.Urgent,
-                    ChatChannel.Notice, ChatChannel.LootNotice, ChatChannel.RetainerSale,
+                    ChatChannel.Notice, ChatChannel.LootNotice, ChatChannel.LootGil, ChatChannel.RetainerSale,
                     ChatChannel.FreeCompanyAnnouncement, ChatChannel.PvPTeam, ChatChannel.NPCDialogueAnnouncements,
                     ChatChannel.RandomNumber,
                 });
@@ -302,7 +302,7 @@ public static class TabPresets
                 s.UnionWith(new[]
                 {
                     ChatChannel.SystemMessage, ChatChannel.SystemError, ChatChannel.ErrorMessage, ChatChannel.Urgent,
-                    ChatChannel.Notice, ChatChannel.LootNotice, ChatChannel.LootRoll, ChatChannel.Progress,
+                    ChatChannel.Notice, ChatChannel.LootNotice, ChatChannel.LootGil, ChatChannel.LootRoll, ChatChannel.Progress,
                     ChatChannel.Crafting, ChatChannel.Gathering, ChatChannel.GatheringSystemMessage, ChatChannel.RetainerSale,
                     ChatChannel.Echo, ChatChannel.Alarm, ChatChannel.PeriodicRecruitmentNotification,
                     ChatChannel.RandomNumber, ChatChannel.Sign, ChatChannel.GlamourNotifications, ChatChannel.NoviceNetworkSystem,
