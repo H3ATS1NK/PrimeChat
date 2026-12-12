@@ -6,7 +6,7 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
-**Playtest build 1 (0.2.1.0).** This is the first build for playtesters. Please send bugs, ideas and anything that
+**Playtest build 1 (0.2.2.0).** This is the first build for playtesters. Please send bugs, ideas and anything that
 felt confusing to the [issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
 is about Prime Chat, what you did and what you saw. Please do not paste chat lines with other players' names.
 
@@ -30,7 +30,10 @@ instructions with troubleshooting, see the
     holds the player's menu; in the desktop window, point at it to see who wrote it.
   - Pick a colour for your own say and tell lines (Settings > Colours) and one for each tell partner (right-click their
     tell tab).
-  - Lines in a row from the same sender are grouped, with date lines between days.
+  - Lines in a row from the same sender are grouped: the name shows once, and the next lines start right under the
+    first line's text, each with its own time. Date lines separate the days.
+  - Party and alliance names show in their role colour with the job's short name or icon (Settings > Appearance >
+    Party). Entering a duty shows one local line, "Entering <duty>.", which is never sent.
   - Spam control per category (loot, loot rolls, combat, crafting, gathering, progress, emotes, NPC, login/logout,
     recruitment): show it, fold it into one "12 loot messages" line (click to expand) or hide it.
   - A "new" marker shows where your unread lines start, and lines that mention your name are highlighted.
@@ -69,6 +72,8 @@ instructions with troubleshooting, see the
   - The input box sends exactly what you typed, through the game's own chat processing: `/commands`, `/tell`, `/p`,
     `/fc`, `/l1`, `/cwl1` and so on.
   - It has a channel picker, a tell target, input history (Up / Down), and remembers the last channel used in each tab.
+    The picker shows the channel as its short tag (S, FC, LS1, T); a click opens every channel in a tray. Settings >
+    Appearance > Layout can show the full name instead.
   - `/me waves` in say is sent as the game's `/em waves`. In a tell, party, FC or linkshell it is sent there as
     `*waves*`, so it stays in that conversation.
 - **The game's chat window is hidden while Prime Chat is open** (on by default; you can turn it off in the settings).
@@ -87,7 +92,8 @@ instructions with troubleshooting, see the
   - "Game font for the tab row, its menus and the headings" (on by default) uses the game's Axis font there. Chat
     lines, the input and the buttons under the chat use the chat font you choose.
   - Options: compact lines, dimmer standard emotes, hide the title bar (its buttons move to the end of the tab row),
-    dim while the mouse is elsewhere.
+    the tab row at the top or the bottom (right above the input box), no border around the window, dim while the
+    mouse is elsewhere.
 - **Mentions and tells**
   - Lines with your name (optionally your last name too, and extra words you choose) are highlighted, with an
     optional sound.
@@ -188,7 +194,8 @@ writes `diag.txt` and `diag.prev.txt` there (plugin version, local time, states,
 screen and window sizes, and the names of game windows and HUD parts; no chat text and no player names) and logs short timing lines at Debug level. Delete `diag.on` to turn it off again.
 
 **Controller (optional).** Turn controller mode on with the gamepad button in the title bar, `/pchat pad`, or the
-settings. It needs "plugin gamepad input" turned on in Dalamud's settings. While it is on:
+settings. The gamepad button shows once a controller is used this session (Settings > Input & controller > Controller
+button: Auto, Always or Never). It needs "plugin gamepad input" turned on in Dalamud's settings. While it is on:
 
 | Button | What it does |
 |---|---|
@@ -281,6 +288,7 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
 - **Combat lines**
   - Combat lines that no tab shows are kept only in a smaller separate buffer (half of "Messages kept in memory"). That
     is enough for search and for a Combat tab added later.
-  - Combat lines are not written to history by default. You can change this in History > Channels not saved.
-- **Loot detection** in System messages uses English wording ("You obtain"). You can edit the keywords for other client
+  - Combat lines (damage, healing, buffs and debuffs) are not written to history by default. You can change this in History > Channels not saved.
+- **Gil and item loot** are told apart by the game's own loot text, in all four client languages. **Loot detection** in System
+  messages uses English wording ("You obtain"). You can edit the keywords for other client
   languages.

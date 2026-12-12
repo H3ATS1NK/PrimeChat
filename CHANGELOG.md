@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.2.0
+
+- **The / key starts a command, every time.** Pressing / puts the / in Prime Chat's input, in front of whatever you
+  type next, and the game's own chat box stays empty. A line that began with the / key but lost its / on the way is
+  not sent: it stays in the box with its / back. Ordinary lines are never held.
+- **Battle lines are not errors.** Defeats, revives, "calls for help" and "You sense a hostile presence!" are the
+  game's battle system messages. They now show under Combat, in the game's colour for them, not as red errors.
+- **Compact channel picker.** The channel shows as its short tag (S, FC, LS1, CW1, T). A click, Enter or the pad's A
+  opens a tray with every channel in four short columns. Settings > Appearance > Layout > Channel picker: Short tag
+  (default) or Full name.
+- **Tab row at the top or the bottom.** Bottom puts the tabs right above the input box. Settings > Appearance >
+  Layout > Tab row.
+- **Controller button when you use a controller.** Auto (default) shows the gamepad button once a controller is used
+  this session; Always and Never are there too. Settings > Input & controller > Controller button.
+- **No border.** A minimal look without the line around the chat window. Settings > Appearance > Window.
+- **Same-sender grouping.** Lines from one sender show the name once, and the next lines start right under the first
+  line's text, each with its own time. The group window is now 60 seconds; a window still at the old 180 seconds
+  moves to 60 once, and any other value stays.
+- **Gil and item loot apart.** Under Loot there are "Item loot" and "Gil", each with its own tab filter and colour.
+  A tab that showed loot notices shows gil too, and history that skipped loot notices skips gil too.
+- **Party tags.** Party and alliance names show in their role colour with the job's short name or icon
+  (Settings > Appearance > Party). Entering a duty shows one local line, "Entering <duty>.", which is never sent.
+
 ## 0.2.1.0
 
 - **Typing on the controller.** In controller mode, A on the input box (or its **Keyboard** button) opens an
