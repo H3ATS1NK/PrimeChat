@@ -194,6 +194,7 @@ internal sealed class LinePainter
             {
                 RunColour.Explicit => run.Colour,
                 RunColour.Muted => mutedCol,
+                RunColour.Role => own.HasValue ? channelCol : run.Colour, // the picked colour wins (Core.PartyTags.NameColour)
                 _ => channelCol,
             };
             col = Theme.MulAlpha(col, alpha);

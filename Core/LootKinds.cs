@@ -124,12 +124,18 @@ public sealed class GilTemplates
 }
 
 /// <summary>
-/// Which loot notices are gil. Game facts (read 2026-12-12 from the client's sheets with Lumina, all four languages):
-/// the gil notices are LogMessage rows of LogKind 62 (1257, 1258, 1417, 1605, 2163, 2244, 2246); their amount is a
-/// number macro and the word is Item row 1's name ("gil", "Gil", "gil"/"gils", "ギル"), not an item link. Item loot rows
-/// name the item through an Item macro instead. The same rule picks the same seven rows in English, German, French and
-/// Japanese. Second source: Dalamud's XivChatType gives 62 as LootNotice, 60 as ErrorMessage and 71 as RetainerSale,
-/// which agrees with the LogKind of every matching sheet row. Item 1 is gil in the Item sheet.
+/// Which loot notices are gil gains. Game facts (read 2026-12-12 from the client's sheets with Lumina, all four
+/// languages): the loot notices (LogKind 62) whose text names gil are LogMessage rows 1257, 1258, 1417, 1605, 2163, 2244
+/// and 2246; the word is Item row 1's name ("gil", "Gil", "gil"/"gils", "ギル"), not an item link, and item loot rows
+/// name the item through an Item macro instead. Six of them carry the amount as a number macro: the gains. Row 1257
+/// ("Unable to obtain gil.") has no amount: it says gil was not gained, so it stays with item loot, where hiding the
+/// gil lines never hides it. The rule picks the same six rows in English, German, French and Japanese.
+///
+/// Second source, live lines: the English lines this PC's Prime Chat history kept from play (6-12 Dec 2026, 2,392 loot
+/// notices) were run through templates built from the installed client's sheets. All 1,529 gil gains, in four shapes
+/// (rows 1258/1605, 2163, 2244, 2246, the bonuses with "# experience points and # gil"), match; none of the 863 other
+/// loot lines does, the 11 that name an item with "gil" in it ("Vigil") included. Row 1417 (the Preferred World bonus)
+/// was not in that history. German, French and Japanese lines were not captured: their live match is not known.
 /// </summary>
 public static class LootKinds
 {
@@ -140,12 +146,12 @@ public static class LootKinds
     public const ushort LootNoticeKind = (ushort)ChatChannel.LootNotice;
 
     /// <summary>
-    /// A LogMessage row is a gil notice when it is a loot notice and its literal text names gil (one of Item 1's names in
-    /// the client's language: Name, Singular, Plural). Case-insensitive.
+    /// A LogMessage row is a gil gain when it is a loot notice, it carries an amount (a number macro), and its literal text
+    /// names gil (one of Item 1's names in the client's language: Name, Singular, Plural). Case-insensitive.
     /// </summary>
-    public static bool IsGilRow(uint logKind, IEnumerable<string>? literals, IReadOnlyList<string>? gilWords)
+    public static bool IsGilRow(uint logKind, IEnumerable<string>? literals, IReadOnlyList<string>? gilWords, bool hasAmount)
     {
-        if (logKind != LootNoticeKind || literals == null || gilWords == null) return false;
+        if (logKind != LootNoticeKind || !hasAmount || literals == null || gilWords == null) return false;
         foreach (var lit in literals)
         {
             if (string.IsNullOrEmpty(lit)) continue;

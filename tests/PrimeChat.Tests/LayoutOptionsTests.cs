@@ -148,18 +148,48 @@ public class PadButtonTests
         var p = new PadPresence();
         Assert.False(PadPresence.ShowButton(PadButtonMode.Auto, p.Seen, padModeOn: false));
         Assert.False(p.Note(false, System.Numerics.Vector2.Zero, System.Numerics.Vector2.Zero));
-        Assert.False(p.Note(false, new System.Numerics.Vector2(0.2f, -0.3f), new System.Numerics.Vector2(15f, 20f))); // drift, both ranges
+        Assert.False(p.Note(false, new System.Numerics.Vector2(1f, -1f), new System.Numerics.Vector2(15f, 20f))); // drift
         Assert.True(p.Note(true, System.Numerics.Vector2.Zero, System.Numerics.Vector2.Zero)); // a button
         Assert.True(PadPresence.ShowButton(PadButtonMode.Auto, p.Seen, false));
         Assert.True(p.Note(false, System.Numerics.Vector2.Zero, System.Numerics.Vector2.Zero)); // stays for the session
     }
 
-    [Fact]
-    public void A_stick_pushed_past_half_way_counts_in_either_of_Dalamuds_ranges()
+    [Theory] // Dalamud's raw readings (Core.PadStick): growing pushes count from half way on, never a reading of 1 or 2
+    [InlineData(0f, 0f, false)]
+    [InlineData(1f, 0f, false)]
+    [InlineData(0f, -1f, false)]
+    [InlineData(-1f, 1f, false)]
+    [InlineData(2f, 0f, false)]
+    [InlineData(49f, 0f, false)]
+    [InlineData(50f, 0f, true)]
+    [InlineData(0f, -60f, true)]
+    [InlineData(99f, 99f, true)]
+    [InlineData(float.NaN, 80f, false)]
+    [InlineData(float.PositiveInfinity, 0f, false)]
+    public void A_stick_counts_once_pushed_past_half_way(float x, float y, bool seen)
     {
-        Assert.True(new PadPresence().Note(false, new System.Numerics.Vector2(0f, 0.6f), System.Numerics.Vector2.Zero));
-        Assert.True(new PadPresence().Note(false, System.Numerics.Vector2.Zero, new System.Numerics.Vector2(-70f, 0f)));
-        Assert.False(new PadPresence().Note(false, new System.Numerics.Vector2(float.NaN, 0f), System.Numerics.Vector2.Zero));
+        Assert.Equal(seen, new PadPresence().Note(false, new System.Numerics.Vector2(x, y), System.Numerics.Vector2.Zero));
+        Assert.Equal(seen, new PadPresence().Note(false, System.Numerics.Vector2.Zero, new System.Numerics.Vector2(x, y)));
+    }
+
+    [Fact]
+    public void The_stick_range_is_raw_and_grows_with_the_push()
+    {
+        Assert.Equal(new System.Numerics.Vector2(0.01f, -0.5f), PadStick.Unit(new System.Numerics.Vector2(1f, -50f)));
+        Assert.Equal(new System.Numerics.Vector2(1f, -1f), PadStick.Unit(new System.Numerics.Vector2(150f, -300f)));
+        Assert.Equal(System.Numerics.Vector2.Zero, PadStick.Unit(new System.Numerics.Vector2(float.NaN, 10f)));
+        var last = -1f;
+        for (var r = 0; r <= 100; r++) // never a jump back down as the stick moves out
+        {
+            var p = PadStick.Push(new System.Numerics.Vector2(r, 0f));
+            Assert.True(p >= last);
+            last = p;
+        }
+        // the three stick readers all go through it
+        Assert.Contains("PadStick.Unit(pad.RightStick).Y", TestSource.Read("UI", "PadNav.cs"));
+        Assert.DoesNotContain("1.5f", TestSource.Read("UI", "PadNav.cs"));
+        Assert.DoesNotContain("1.5f", TestSource.Read("Core", "PadKeyboard.cs"));
+        Assert.DoesNotContain("1.5f", TestSource.Read("Core", "PadPresence.cs"));
     }
 
     [Fact]

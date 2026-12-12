@@ -175,6 +175,11 @@ public static class PartyTags
         };
     }
 
+    /// <summary>The colour (0xRRGGBBAA) the sender's name takes from its tag, or null. A colour the player picked for the
+    /// line (<see cref="OwnColours.For"/>: their own say and tell lines, a tell partner's tells) wins: the name keeps it,
+    /// and the job's short name or icon still shows the role.</summary>
+    public static uint? NameColour(Tag tag, uint? own) => own.HasValue ? null : tag.Colour;
+
     /// <summary>What a line shows on its sender's name. Colour null = the channel colour.</summary>
     public readonly struct Tag
     {

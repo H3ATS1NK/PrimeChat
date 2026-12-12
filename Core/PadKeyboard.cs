@@ -182,13 +182,11 @@ public sealed class PadKeyboard
         return -1;
     }
 
-    /// <summary>The left stick as a direction: past half way, along its larger axis (up is positive Y). Dalamud reports
-    /// -1..1 or -99..99 depending on version; both work.</summary>
+    /// <summary>The left stick as a direction: past half way, along its larger axis (up is positive Y). x and y are
+    /// Dalamud's raw readings (<see cref="PadStick"/>).</summary>
     public static PadKbButtons StickDir(float x, float y)
     {
-        var m = Math.Max(Math.Abs(x), Math.Abs(y));
-        if (m > 1.5f) { x /= 100f; y /= 100f; m /= 100f; }
-        if (m < 0.5f) return PadKbButtons.None;
+        if (PadStick.Push(new System.Numerics.Vector2(x, y)) < 0.5f) return PadKbButtons.None;
         if (Math.Abs(x) > Math.Abs(y)) return x > 0 ? PadKbButtons.Right : PadKbButtons.Left;
         return y > 0 ? PadKbButtons.Up : PadKbButtons.Down;
     }

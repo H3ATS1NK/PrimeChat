@@ -33,7 +33,7 @@ public enum ChatChannel : ushort
     CrossLinkShell2 = 101, CrossLinkShell3 = 102, CrossLinkShell4 = 103, CrossLinkShell5 = 104,
     CrossLinkShell6 = 105, CrossLinkShell7 = 106, CrossLinkShell8 = 107,
 
-    /// <summary>Prime Chat's own, not a game chat type: a loot notice that is gil (Core.LootKinds). The game's LogKind sheet
+    /// <summary>Prime Chat's own, not a game chat type: a loot notice of gil gained (Core.LootKinds). The game's LogKind sheet
     /// ends at 110 and Dalamud's XivChatType at 107, so the game never sends it.</summary>
     LootGil = 250,
 }

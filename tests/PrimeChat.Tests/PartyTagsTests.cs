@@ -162,6 +162,50 @@ public class PartyTagsTests
         Assert.DoesNotContain("WAR", plain);
     }
 
+    private const uint Pink = 0xF096BEFF, Gold = 0xE6C478FF;
+
+    [Fact]
+    public void A_colour_the_player_picked_wins_over_the_role_colour_on_the_name()
+    {
+        var tag = PartyTags.For(From("Ada Rook", 24), PartyTagMode.ColourAndJob, Jobs());
+        Assert.Equal(PartyTags.HealerRgba, PartyTags.NameColour(tag, null));
+        Assert.Null(PartyTags.NameColour(tag, Pink));
+        Assert.Null(PartyTags.NameColour(default, null)); // no tag, no colour
+
+        // the order on real lines: your own say and a tell partner's tell keep the picked colour; others get the role
+        var own = new OwnColours(Pink, new Dictionary<string, uint> { ["Bo Finch"] = Gold });
+        var mine = new ChatMessage { Time = T0, Channel = ChatChannel.Say, SenderName = "Ada Rook", SenderJob = 24, FromLocalPlayer = true, Segments = new[] { Segment.Plain("hello") } };
+        var tell = new ChatMessage { Time = T0, Channel = ChatChannel.TellIncoming, SenderName = "Bo Finch", SenderJob = 21, Segments = new[] { Segment.Plain("hey") } };
+        var party = From("Cy Vale", 21);
+        Assert.Null(PartyTags.NameColour(PartyTags.For(mine, PartyTagMode.Colour, Jobs()), own.For(mine)));
+        Assert.Null(PartyTags.NameColour(PartyTags.For(tell, PartyTagMode.Colour, Jobs()), own.For(tell)));
+        Assert.Equal(PartyTags.TankRgba, PartyTags.NameColour(PartyTags.For(party, PartyTagMode.Colour, Jobs()), own.For(party)));
+    }
+
+    [Fact]
+    public void The_desktop_window_keeps_the_name_out_of_the_role_colour_when_the_player_picked_one()
+    {
+        var mine = new ChatMessage { Time = T0, Channel = ChatChannel.Say, SenderName = "Ada Rook", SenderJob = 24, FromLocalPlayer = true, Segments = new[] { Segment.Plain("hello") } };
+        var msgs = new[] { mine };
+        var rows = new[] { new DisplayRow(RowKind.Message, 0, 1, true, default, default) };
+        var style = new DesktopFeedStyle { PartyTags = PartyTagMode.ColourAndJob, Jobs = Jobs(), ShowTimestamps = false, Own = new OwnColours(Pink, null) };
+        var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, style);
+        Assert.Contains(@" WHM \cf2 Ada Rook\cf2 : ", rtf); // the job in the role colour, the name as on any line
+        Assert.DoesNotContain("WHM Ada Rook", rtf);
+        var plain = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle { PartyTags = PartyTagMode.ColourAndJob, Jobs = Jobs(), ShowTimestamps = false });
+        Assert.Contains("WHM Ada Rook", plain); // no picked colour: job and name in the role colour
+    }
+
+    [Fact]
+    public void The_chat_window_gives_the_name_the_picked_colour_at_draw_time()
+    {
+        var layout = TestSource.Read("UI", "LineLayout.cs");
+        Assert.Contains("var nameKind = party.Colour.HasValue ? RunColour.Role : RunColour.Channel;", layout);
+        var feed = TestSource.Read("UI", "FeedView.cs");
+        Assert.Contains("RunColour.Role => own.HasValue ? channelCol : run.Colour,", feed);
+        Assert.Contains("var own = ui.Own.For(m);", feed);
+    }
+
     [Fact]
     public void The_chat_window_draws_the_tag_and_keeps_its_width_on_grouped_lines()
     {

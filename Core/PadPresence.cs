@@ -18,7 +18,7 @@ public enum PadButtonMode : byte
 
 /// <summary>
 /// Has a controller been used this session? Set by the first button held or stick pushed past half way (a resting stick's
-/// drift stays far below that), and kept until the plugin unloads: the button never comes and goes while the player plays.
+/// drift of a few raw steps stays far below that: <see cref="PadStick"/>), and kept until the plugin unloads: the button never comes and goes while the player plays.
 /// Not saved, so a player who stops using a controller does not keep the button.
 /// </summary>
 public sealed class PadPresence
@@ -28,7 +28,7 @@ public sealed class PadPresence
 
     public bool Seen { get; private set; }
 
-    /// <summary>Notes one frame of pad state. Sticks in either of Dalamud's ranges (-1..1 or -99..99). True once seen.</summary>
+    /// <summary>Notes one frame of pad state, sticks as Dalamud's raw readings (<see cref="PadStick"/>). True once seen.</summary>
     public bool Note(bool anyButtonHeld, Vector2 leftStick, Vector2 rightStick)
     {
         if (!Seen && (anyButtonHeld || Pushed(leftStick) || Pushed(rightStick))) Seen = true;
@@ -44,11 +44,5 @@ public sealed class PadPresence
         _ => seen || padModeOn,
     };
 
-    private static bool Pushed(Vector2 v)
-    {
-        if (!float.IsFinite(v.X) || !float.IsFinite(v.Y)) return false;
-        var m = Math.Max(Math.Abs(v.X), Math.Abs(v.Y));
-        if (m > 1.5f) m /= 100f; // the -99..99 range
-        return m >= StickThreshold;
-    }
+    private static bool Pushed(Vector2 raw) => PadStick.Push(raw) >= StickThreshold;
 }

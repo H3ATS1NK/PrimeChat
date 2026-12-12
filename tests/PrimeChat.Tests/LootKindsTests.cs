@@ -9,16 +9,18 @@ public class LootKindsTests
     private static GilPart N => GilPart.Gap(number: true);
     private static GilPart Any => GilPart.Gap(number: false);
 
-    // the shapes of the sheet rows: 1258 (en), 2163 (en, an "if" then a number), 1258 (fr, plural "if"),
-    // 1258 (ja, the number first), 2246 (de, soft hyphen macros inside a word), 1257 (en, no macro at all)
+    // the shapes of the sheet rows: 1258 (en), 2163, 2244 and 2246 (en, an "if" then a number), 1258 (fr, plural "if"),
+    // 1258 (ja, the number first), 2246 (de, soft hyphen macros inside a word). Row 1257 ("Unable to obtain gil.", no
+    // amount) is not a gain: the sheet rule leaves it out (SheetRowRule), so it is not here.
     private static GilTemplates Sheet() => GilTemplates.From(new IReadOnlyList<GilPart>[]
     {
         new[] { T("You obtain "), N, T(" gil.") },
+        new[] { T("A bonus of "), Any, N, T(" gil has been awarded for swift first-time completion of duty objectives.") },
+        new[] { T("A bonus of "), Any, N, T(" gil has been awarded for being an adventurer in need.") },
         new[] { T("A bonus of "), Any, N, T(" gil has been awarded for using the duty roulette.") },
         new[] { T("Vous obtenez "), N, T(" gil"), Any, T(".") },
         new[] { N, T("ギルを手に入れた。") },
         new[] { T("Für deinen Mut, dich einer zufälligen Heraus"), Any, T("forde"), Any, T("rung zu stellen, erhältst du "), Any, N, T(" Gil.") },
-        new[] { T("Unable to obtain gil.") },
     });
 
     [Theory]
@@ -35,9 +37,25 @@ public class LootKindsTests
     [InlineData("ブラックカッパーギルを手に入れた。", false)]
     [InlineData("Für deinen Mut, dich einer zufälligen Heraus­forde­rung zu stellen, erhältst du einen Routine-Bonus von 1.000 und 2.500 Gil.", true)]
     [InlineData("Für deinen Mut, dich einer zufälligen Herausforderung zu stellen, erhältst du 2.500 Gil.", true)]
-    [InlineData("Unable to obtain gil.", true)]
+    [InlineData("Unable to obtain gil.", false)]            // no gil gained: it stays with item loot
     [InlineData("", false)]
     public void TemplatesMatchTheGameText(string text, bool gil) => Assert.Equal(gil, Sheet().Matches(text));
+
+    // Live English lines in the four gil shapes and the item shapes the game printed in play (Prime Chat history,
+    // 6-12 Dec 2026; amounts changed), classified as the capture does.
+    [Theory]
+    [InlineData("You obtain 31 gil.", true)]
+    [InlineData("You obtain 12,480 gil.", true)]
+    [InlineData("A bonus of 41,250 experience points and 1,200 gil has been awarded for swift first-time completion of duty objectives.", true)]
+    [InlineData("A bonus of 8,604 experience points and 1,105 gil has been awarded for being an adventurer in need.", true)]
+    [InlineData("A bonus of 23,040 experience points and 2,940 gil has been awarded for using the duty roulette.", true)]
+    [InlineData("A bonus of 9,540 experience points has been awarded for first-time completion of this duty.", false)]
+    [InlineData("You obtain 52 Allagan tomestones of poetics.", false)]
+    [InlineData("You obtain 13 MGP.", false)]
+    [InlineData("You obtain a pair of Vigil cuffs.", false)] // "gil" inside an item's name
+    [InlineData("You obtain a Vigil eyepatch.", false)]
+    public void LiveLinesSortAsTheyCame(string text, bool gil) =>
+        Assert.Equal(gil ? ChatChannel.LootGil : ChatChannel.LootNotice, LootKinds.Classify(ChatChannel.LootNotice, new[] { Segment.Plain(text) }, Sheet()));
 
     [Fact]
     public void NeighbouringPiecesJoin()
@@ -56,12 +74,14 @@ public class LootKindsTests
     public void SheetRowRule()
     {
         var en = new[] { "Gil", "gil" };
-        Assert.True(LootKinds.IsGilRow(62, new[] { "You obtain ", " gil." }, en));
-        Assert.False(LootKinds.IsGilRow(57, new[] { "You receive ", " gil." }, en));     // a system line, not loot
-        Assert.False(LootKinds.IsGilRow(62, new[] { "You obtain ", "." }, en));           // an item row: the name is a macro
-        Assert.True(LootKinds.IsGilRow(62, new[] { "ギルを手に入れた。" }, new[] { "ギル" }));
-        Assert.True(LootKinds.IsGilRow(62, new[] { "Impossible d'obtenir les gils." }, new[] { "Gil", "gil", "gils" }));
-        Assert.False(LootKinds.IsGilRow(62, null, en));
+        Assert.True(LootKinds.IsGilRow(62, new[] { "You obtain ", " gil." }, en, hasAmount: true));
+        Assert.False(LootKinds.IsGilRow(57, new[] { "You receive ", " gil." }, en, true));     // a system line, not loot
+        Assert.False(LootKinds.IsGilRow(62, new[] { "You obtain ", "." }, en, true));           // an item row: the name is a macro
+        Assert.True(LootKinds.IsGilRow(62, new[] { "ギルを手に入れた。" }, new[] { "ギル" }, true));
+        // row 1257 in every language: names gil with no amount, a notice that gil was not gained
+        Assert.False(LootKinds.IsGilRow(62, new[] { "Unable to obtain gil." }, en, hasAmount: false));
+        Assert.False(LootKinds.IsGilRow(62, new[] { "Impossible d'obtenir les gils." }, new[] { "Gil", "gil", "gils" }, false));
+        Assert.False(LootKinds.IsGilRow(62, null, en, true));
     }
 
     private static Segment Item(uint id, string text) => new() { Text = text, Link = LinkInfo.ForItem(id, false) };

@@ -34,6 +34,7 @@ internal static class GilSheet
             if (row.LogKind.RowId != LootKinds.LootNoticeKind) continue;
             var parts = new List<GilPart>();
             literals.Clear();
+            var amount = false;
             foreach (var p in row.Text)
             {
                 if (p.Type == ReadOnlySePayloadType.Text)
@@ -44,10 +45,12 @@ internal static class GilSheet
                 }
                 else if (p.Type == ReadOnlySePayloadType.Macro)
                 {
-                    parts.Add(GilPart.Gap(p.MacroCode is MacroCode.Kilo or MacroCode.Num));
+                    var number = p.MacroCode is MacroCode.Kilo or MacroCode.Num;
+                    amount |= number;
+                    parts.Add(GilPart.Gap(number));
                 }
             }
-            if (LootKinds.IsGilRow(row.LogKind.RowId, literals, words)) rows.Add(parts);
+            if (LootKinds.IsGilRow(row.LogKind.RowId, literals, words, amount)) rows.Add(parts);
         }
         return GilTemplates.From(rows);
     }

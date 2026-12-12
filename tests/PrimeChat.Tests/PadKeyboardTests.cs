@@ -174,13 +174,18 @@ public sealed class PadKeyboardTests
     }
 
     [Fact]
-    public void StickDir_DeadZoneAndBothScales()
+    public void StickDir_DeadZoneOnTheRawReading()
     {
-        Assert.Equal(PadKbButtons.None, PadKeyboard.StickDir(0.3f, 0.2f));
-        Assert.Equal(PadKbButtons.Right, PadKeyboard.StickDir(0.9f, 0.2f));
-        Assert.Equal(PadKbButtons.Up, PadKeyboard.StickDir(0.1f, 0.8f));
-        Assert.Equal(PadKbButtons.Down, PadKeyboard.StickDir(10f, -90f));
         Assert.Equal(PadKbButtons.None, PadKeyboard.StickDir(30f, 20f));
+        Assert.Equal(PadKbButtons.Right, PadKeyboard.StickDir(90f, 20f));
+        Assert.Equal(PadKbButtons.Up, PadKeyboard.StickDir(10f, 80f));
+        Assert.Equal(PadKbButtons.Down, PadKeyboard.StickDir(10f, -90f));
+        Assert.Equal(PadKbButtons.Left, PadKeyboard.StickDir(-50f, 0f));
+        // a resting stick's drift of a raw 1 or 2 is no direction (it would move the cursor on its own)
+        Assert.Equal(PadKbButtons.None, PadKeyboard.StickDir(1f, 0f));
+        Assert.Equal(PadKbButtons.None, PadKeyboard.StickDir(-1f, 1f));
+        Assert.Equal(PadKbButtons.None, PadKeyboard.StickDir(0.9f, 0.2f));
+        Assert.Equal(PadKbButtons.None, PadKeyboard.StickDir(float.NaN, 90f));
     }
 
     [Fact]

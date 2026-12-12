@@ -16,6 +16,9 @@ internal enum RunColour : byte
     Explicit,
     /// <summary>Theme.Muted (timestamps).</summary>
     Muted,
+    /// <summary>Run.Colour (a party member's role colour on their name), unless the line takes a colour the player picked
+    /// (Core.OwnColours): then that colour, as Core.PartyTags.NameColour says. Resolved at draw time like Channel.</summary>
+    Role,
 }
 
 /// <summary>A styled piece of one visual line. X/W are relative to the line start.</summary>
@@ -143,9 +146,10 @@ internal sealed class LineLayout
         if (who.Shown)
         {
             var senderFont = style.BoldSenders ? BoldOrRegular(who.Name) : FontRole.Regular;
-            // a party member's tag (Core.PartyTags): the name in its role colour, the job icon or short name before it
+            // a party member's tag (Core.PartyTags): the name in its role colour (a colour the player picked for the line
+            // wins, at draw time), the job icon or short name before it in the role colour
             var party = who.Party;
-            var nameKind = party.Colour.HasValue ? RunColour.Explicit : RunColour.Channel;
+            var nameKind = party.Colour.HasValue ? RunColour.Role : RunColour.Channel;
             var nameCol = party.Colour.HasValue ? Theme.PackRgba(party.Colour.Value | 0xFF) : 0u;
             if (header)
             {

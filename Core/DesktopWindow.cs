@@ -273,11 +273,18 @@ public static class DesktopRtf
                         if (style.ShowTags) body.Append(@"\cf4 [").Append(Escape(tagText)).Append("] ");
                         if (who.Shown && who.Party.Colour is { } roleRgba)
                         {
-                            // a party member: the job and the name in the role colour, then the separator as usual
-                            body.Append(@"\cf2 ").Append(Escape(who.Lead))
-                                .Append(@"\cf").Append(ColorId(roleRgba).ToString(CultureInfo.InvariantCulture)).Append(' ')
-                                .Append(Escape(who.Job + who.Name))
-                                .Append(@"\cf2 ").Append(Escape(who.Sep));
+                            // a party member: the job in the role colour, the name too unless the player picked a colour
+                            // for this line (then the name stays as on any line), then the separator as usual
+                            var roleId = ColorId(roleRgba).ToString(CultureInfo.InvariantCulture);
+                            body.Append(@"\cf2 ").Append(Escape(who.Lead));
+                            if (PartyTags.NameColour(who.Party, style.Own?.For(m)).HasValue)
+                                body.Append(@"\cf").Append(roleId).Append(' ').Append(Escape(who.Job + who.Name));
+                            else
+                            {
+                                if (who.Job.Length > 0) body.Append(@"\cf").Append(roleId).Append(' ').Append(Escape(who.Job));
+                                body.Append(@"\cf2 ").Append(Escape(who.Name));
+                            }
+                            body.Append(@"\cf2 ").Append(Escape(who.Sep));
                         }
                         else if (who.Shown) body.Append(@"\cf2 ").Append(Escape(who.ToString()));
                     }

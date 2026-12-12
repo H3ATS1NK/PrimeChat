@@ -98,8 +98,8 @@ internal sealed class PadNav
 
     private void ScrollFeed(PadFrame pad, FeedView feed, float deltaTime)
     {
-        // right stick scrolls the feed, speed by deflection (Dalamud reports roughly -1..1 or -99..99 depending on version)
-        var y = Normalise(pad.RightStick).Y;
+        // right stick scrolls the feed, speed by deflection (Dalamud's raw reading as -1..1: Core.PadStick)
+        var y = PadStick.Unit(pad.RightStick).Y;
         if (Math.Abs(y) > 0.2f)
         {
             var speed = ui.Fonts.LineHeight * 30f; // lines per second at full deflection
@@ -108,11 +108,4 @@ internal sealed class PadNav
     }
 
     private static bool Has(GamepadButtons set, GamepadButtons b) => (set & b) != 0;
-
-    private static Vector2 Normalise(Vector2 v)
-    {
-        var m = Math.Max(Math.Abs(v.X), Math.Abs(v.Y));
-        if (m > 1.5f) v /= 100f;
-        return Vector2.Clamp(v, new Vector2(-1f), new Vector2(1f));
-    }
 }
