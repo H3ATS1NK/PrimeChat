@@ -71,6 +71,11 @@ public static class HudScootPolicy
         "ScenarioTree", "OperationGuide", "HowToNotice", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk", "Tooltip",
     };
 
+    private static readonly HashSet<string> TooltipNames = new(StringComparer.Ordinal)
+    {
+        "ItemDetail", "ItemDetailCompare", "ActionDetail", "Tooltip",
+    };
+
     private static readonly HashSet<string> PriorityCornerNames = new(StringComparer.Ordinal)
     {
         "_Notification", "HowToNotice", "OperationGuide", "ItemDetail", "ItemDetailCompare", "ActionDetail", "MiniTalk", "Tooltip",
@@ -79,15 +84,21 @@ public static class HudScootPolicy
 
     public static bool IsDenied(string name) => DeniedNames.Contains(name);
 
+    public static bool IsTooltip(string name) => !string.IsNullOrEmpty(name) && TooltipNames.Contains(name);
+
     public static bool IsEligible(in HudAddonSnapshot a, int screenW, int screenH)
     {
-        if (string.IsNullOrEmpty(a.Name) || a.IsFramedWindow || DeniedNames.Contains(a.Name)) return false;
+        if (string.IsNullOrEmpty(a.Name) || DeniedNames.Contains(a.Name)) return false;
         if (a.Width <= 0 || a.Height <= 0 || screenW <= 0 || screenH <= 0) return false;
-        if (a.Width > (int)(screenW * 0.48f) || a.Height > (int)(screenH * 0.75f)) return false;
-        return a.IsHudInit
+        var isExtra = ExtraHudNames.Contains(a.Name);
+        if (!isExtra && a.IsFramedWindow) return false;
+        var maxW = isExtra ? 0.60f : 0.48f;
+        var maxH = isExtra ? 0.95f : 0.75f;
+        if (a.Width > (int)(screenW * maxW) || a.Height > (int)(screenH * maxH)) return false;
+        return isExtra
+            || a.IsHudInit
             || a.Name[0] == '_'
-            || a.Name.StartsWith("JobHud", StringComparison.Ordinal)
-            || ExtraHudNames.Contains(a.Name);
+            || a.Name.StartsWith("JobHud", StringComparison.Ordinal);
     }
 
     public static bool ShouldScoot(in HudAddonSnapshot a, HudRect naturalRect, HudRect chatRect)
@@ -196,10 +207,12 @@ public sealed class HudScootTracker
         int screenW,
         int screenH,
         IReadOnlyList<HudAddonSnapshot> addons,
-        List<HudMoveCommand> commands)
+        List<HudMoveCommand> commands,
+        bool scootHud = true,
+        bool scootTooltips = true)
     {
         commands.Clear();
-        if (!active || !chatRect.IsValid || screenW <= 0 || screenH <= 0)
+        if (!active || (!scootHud && !scootTooltips) || !chatRect.IsValid || screenW <= 0 || screenH <= 0)
         {
             for (var i = 0; i < addons.Count; i++)
             {
@@ -244,7 +257,7 @@ public sealed class HudScootTracker
 
         // First determine if ItemDetail is eligible and should scoot so paired ItemDetailCompare follows.
         var scootItemDetailCompareWithDetail = false;
-        if (itemDetailIdx >= 0 && itemDetailCompareIdx >= 0)
+        if (scootTooltips && itemDetailIdx >= 0 && itemDetailCompareIdx >= 0)
         {
             var detail = addons[itemDetailIdx];
             var (dnx, dny, _, _) = ResolveNatural(detail);
@@ -280,7 +293,8 @@ public sealed class HudScootTracker
 
             var naturalRect = new HudRect(nx, ny, a.Width, a.Height);
             var eligible = HudScootPolicy.IsEligible(a, screenW, screenH);
-            var wantsScoot = eligible && (HudScootPolicy.ShouldScoot(a, naturalRect, chatRect)
+            var inScope = eligible && AllowedByScope(a.Name, scootHud, scootTooltips);
+            var wantsScoot = inScope && (HudScootPolicy.ShouldScoot(a, naturalRect, chatRect)
                 || (scootItemDetailCompareWithDetail && i == itemDetailCompareIdx));
 
             if (!wantsScoot)
@@ -368,9 +382,11 @@ public sealed class HudScootTracker
         HudRect chatRect,
         int screenW,
         int screenH,
-        in HudAddonSnapshot a)
+        in HudAddonSnapshot a,
+        bool scootHud = true,
+        bool scootTooltips = true)
     {
-        if (!active || !chatRect.IsValid || screenW <= 0 || screenH <= 0) return null;
+        if (!active || (!scootHud && !scootTooltips) || !chatRect.IsValid || screenW <= 0 || screenH <= 0) return null;
 
         var hasPrev = tracked.TryGetValue(a.Id, out var prev);
         if (hasPrev && !string.Equals(prev.Name, a.Name, StringComparison.Ordinal))
@@ -398,11 +414,30 @@ public sealed class HudScootTracker
 
         if (!HudScootPolicy.IsEligible(a, screenW, screenH)) return null;
 
+        var natural = new HudRect(nx, ny, a.Width, a.Height);
+        if (!AllowedByScope(a.Name, scootHud, scootTooltips))
+        {
+            if (hasPrev)
+            {
+                tracked.Remove(a.Id);
+                UpsertCachedObstacle(a.Id, natural);
+                if (displacedByUs)
+                {
+                    TotalRestores++;
+                    return new HudMoveCommand(a.Id, a.Name, prev.OrigX, prev.OrigY, true);
+                }
+            }
+            else
+            {
+                UpsertCachedObstacle(a.Id, natural);
+            }
+            return null;
+        }
+
         TrackedEntry detailEntry = default;
         var pairScoot = string.Equals(a.Name, "ItemDetailCompare", StringComparison.Ordinal)
             && TryGetTrackedByName("ItemDetail", out detailEntry);
 
-        var natural = new HudRect(nx, ny, a.Width, a.Height);
         if (!pairScoot && !HudScootPolicy.ShouldScoot(a, natural, chatRect))
         {
             if (hasPrev)
@@ -507,6 +542,9 @@ public sealed class HudScootTracker
             }
         }
     }
+
+    private static bool AllowedByScope(string name, bool scootHud, bool scootTooltips) =>
+        HudScootPolicy.IsTooltip(name) ? scootTooltips : scootHud;
 
     private static int CandidatePriority(string name) => name switch
     {

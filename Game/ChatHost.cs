@@ -887,11 +887,13 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try
         {
             var chatRect = ui?.InGameHudRect;
-            var wantScoot = hider.Hiding && s.ScootHudUnderChat && !lastHidesUi && chatRect is { IsValid: true };
-            scooter.Update(wantScoot, chatRect);
+            var canScoot = !lastHidesUi && chatRect is { IsValid: true };
+            var wantHud = canScoot && hider.Hiding && s.ScootHudUnderChat;
+            var wantTooltips = canScoot && s.ScootTooltipsUnderChat;
+            scooter.Update(wantHud, wantTooltips, chatRect);
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "update: hud scoot"); }
-        try { itemTip.Tick(frame, !scooter.IsActive); } catch (Exception ex) { BridgeLog.Warn(ex, "update: item tooltip"); }
+        try { itemTip.Tick(frame, !scooter.ScootsTooltips); } catch (Exception ex) { BridgeLog.Warn(ex, "update: item tooltip"); }
         try { CheckChatOnScreen(ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: chat on screen"); }
         prof.Mark(2);
 

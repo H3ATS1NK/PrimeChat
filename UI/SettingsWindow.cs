@@ -217,6 +217,7 @@ internal sealed class SettingsWindow : Window
         }
         Check("Hide the title bar", s.HideTitleBar, v => s.HideTitleBar = v);
         Hint("Search, controller, pop out and settings then sit at the end of the tab row. Dalamud's pin and click-through menu needs the title bar.");
+        Check("Move item & skill tooltips out from under Prime Chat##wintip", s.ScootTooltipsUnderChat, v => s.ScootTooltipsUnderChat = v);
         if (s.HideNativeChat)
             Check("Scoot HUD elements beneath Prime Chat to the other side##win", s.ScootHudUnderChat, v => s.ScootHudUnderChat = v);
         PopOutControls();
@@ -955,8 +956,9 @@ internal sealed class SettingsWindow : Window
         {
             ImGui.Indent();
             Check("The game's chat key (Enter, /) opens Prime Chat's input instead", s.RedirectGameChatKey, v => s.RedirectGameChatKey = v);
+            Check("Move item & skill tooltips out from under Prime Chat", s.ScootTooltipsUnderChat, v => s.ScootTooltipsUnderChat = v);
             Check("Scoot HUD elements beneath Prime Chat to the other side of the screen", s.ScootHudUnderChat, v => s.ScootHudUnderChat = v);
-            Hint("Off by default. Moves the game's HUD widgets, corner prompts and tooltips out from under Prime Chat, and puts them back when Prime Chat moves or closes (paused during HUD Layout).");
+            Hint("Tooltips move out from under Prime Chat by default. Turn this on as well to scoot the game's other HUD widgets and corner prompts to the opposite side (paused during HUD Layout).");
             ImGui.Unindent();
             Check("\"Link in chat (Prime Chat)\" in the inventory right-click menu", s.InventoryLinkMenu, v => s.InventoryLinkMenu = v);
             ImGui.TextColored(Theme.Muted, ui.Host.NativeChatHidden ? "The game's chat window is hidden right now." : "The game's chat window is visible right now.");

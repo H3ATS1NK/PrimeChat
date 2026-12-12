@@ -99,6 +99,8 @@ public sealed class ChatSettings
     /// <summary>When native chat is hidden and PrimeChat sits over HUD widgets/notices, scoot them to the other side of the screen.
     /// Off by default since 0.2.0 (config version 4 turns it off once for older configs; turning it on afterwards sticks).</summary>
     public bool ScootHudUnderChat { get; set; }
+    /// <summary>Move hover tooltip cards (items, skills/actions, text tooltips) out from under Prime Chat to the other side of the screen. On by default.</summary>
+    public bool ScootTooltipsUnderChat { get; set; } = true;
     /// <summary>2026-12-06: the inventory right-click entry "Link in chat (Prime Chat)". Off by default: picked by accident (controller), it
     /// appended an item link to whatever the player was typing, and Enter sent it.</summary>
     public bool InventoryLinkMenu { get; set; }

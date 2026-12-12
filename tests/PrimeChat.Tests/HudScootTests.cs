@@ -286,6 +286,77 @@ public class HudScootTests
         Assert.Empty(cmds);
         Assert.Equal(0, tracker.ActiveCount);
     }
+
+    [Fact]
+    public void FramedTooltipAddons_AreEligibleAndScoot_WhileFramedPanelsStayPut()
+    {
+        // In game, itemdetail.uld / actiondetail.uld / itemdetailcompare.uld carry a WindowComponent (WindowNode != null).
+        var chat = new HudRect(16, 700, 620, 360);
+        var item = Addon(60, "ItemDetail", 40, 740, 340, 260, framed: true, hudInit: false);
+        var compare = Addon(61, "ItemDetailCompare", 390, 740, 340, 260, framed: true, hudInit: false);
+        var action = Addon(62, "ActionDetail", 50, 780, 320, 180, framed: true, hudInit: false);
+        var inventory = Addon(63, "Inventory", 40, 740, 400, 320, framed: true, hudInit: true);
+
+        Assert.True(HudScootPolicy.IsEligible(item, ScreenW, ScreenH));
+        Assert.True(HudScootPolicy.IsEligible(compare, ScreenW, ScreenH));
+        Assert.True(HudScootPolicy.IsEligible(action, ScreenW, ScreenH));
+        Assert.False(HudScootPolicy.IsEligible(inventory, ScreenW, ScreenH));
+
+        var tracker = new HudScootTracker();
+        var addons = new[] { item, action, inventory };
+        var cmds = ApplyAndStep(tracker, true, chat, addons);
+
+        Assert.Equal(2, cmds.Count);
+        Assert.True(addons[0].X > 1200, $"ItemDetail should scoot right (X={addons[0].X})");
+        Assert.True(addons[1].X > 1200, $"ActionDetail should scoot right (X={addons[1].X})");
+        Assert.Equal(40, addons[2].X); // Inventory stays untouched
+    }
+
+    [Fact]
+    public void TooltipsSetting_DefaultsOn_RoundTripsOff_AndOldJsonDefaultsOn()
+    {
+        Assert.True(new ChatSettings().ScootTooltipsUnderChat);
+
+        var oldConfig = JsonConvert.DeserializeObject<ChatSettings>("{\"HideNativeChat\":true}")!;
+        Assert.True(oldConfig.ScootTooltipsUnderChat);
+
+        var disabled = new ChatSettings { ScootTooltipsUnderChat = false };
+        var back = JsonConvert.DeserializeObject<ChatSettings>(JsonConvert.SerializeObject(disabled))!;
+        Assert.False(back.ScootTooltipsUnderChat);
+    }
+
+    [Fact]
+    public void TooltipsOnlyScope_ScootsTooltipsAroundHudWidgets_AndRestoresWhenDisabled()
+    {
+        var tracker = new HudScootTracker();
+        var chat = new HudRect(16, 700, 620, 360);
+        var mainCmd = Addon(70, "_MainCommand", 1610, 1020, 290, 48);
+        var notify = Addon(71, "_Notification", 24, 960, 220, 60); // overlapping chat, not a tooltip
+        var detail = Addon(72, "ItemDetail", 24, 880, 280, 180, framed: true, hudInit: false);
+        var skill = Addon(73, "ActionDetail", 40, 720, 280, 140, framed: true, hudInit: false);
+        var addons = new[] { mainCmd, notify, detail, skill };
+
+        var cmds = new List<HudMoveCommand>();
+        tracker.Update(true, chat, ScreenW, ScreenH, addons, cmds, scootHud: false, scootTooltips: true);
+        foreach (var cmd in cmds)
+            for (var i = 0; i < addons.Length; i++)
+                if (addons[i].Id == cmd.Id) addons[i] = addons[i] with { X = cmd.X, Y = cmd.Y };
+
+        Assert.Equal(2, cmds.Count);
+        Assert.Equal(24, addons[1].X); // _Notification stayed put because scootHud=false
+        Assert.True(addons[2].X > 1200);
+        Assert.True(addons[3].X > 1200);
+
+        var detailRect = new HudRect(addons[2].X, addons[2].Y, addons[2].Width, addons[2].Height);
+        var cmdRect = new HudRect(mainCmd.X, mainCmd.Y, mainCmd.Width, mainCmd.Height);
+        Assert.False(detailRect.Intersects(cmdRect)); // still avoided _MainCommand obstacle
+
+        // Turning scootTooltips off restores moved tooltips cleanly
+        cmds.Clear();
+        tracker.Update(true, chat, ScreenW, ScreenH, addons, cmds, scootHud: false, scootTooltips: false);
+        Assert.Equal(2, cmds.Count);
+        Assert.All(cmds, c => Assert.True(c.IsRestore));
+    }
 }
 
 public class TooltipAndTitleScreenTests

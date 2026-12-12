@@ -15,7 +15,7 @@ internal sealed unsafe class HudScooter : IDisposable
 {
     private static readonly AddonEvent[] DynamicEvents =
     {
-        AddonEvent.PostSetup, AddonEvent.PostShow, AddonEvent.PostRefresh, AddonEvent.PostUpdate,
+        AddonEvent.PostSetup, AddonEvent.PostShow, AddonEvent.PostRequestedUpdate, AddonEvent.PostRefresh, AddonEvent.PostUpdate, AddonEvent.PreDraw,
     };
 
     private readonly HudScootTracker tracker = new();
@@ -27,11 +27,14 @@ internal sealed unsafe class HudScooter : IDisposable
 
     private IAddonLifecycle.AddonEventDelegate? onDynamic;
     private bool active;
+    private bool scootHud;
+    private bool scootTooltips;
     private HudRect lastChatRect;
     private int screenW;
     private int screenH;
 
     public bool IsActive => active;
+    public bool ScootsTooltips => active && scootTooltips;
     public bool EventsActive => onDynamic != null;
     public int ActiveCount => tracker.ActiveCount;
     public int TotalScoots => tracker.TotalScoots;
@@ -92,7 +95,7 @@ internal sealed unsafe class HudScooter : IDisposable
         }
     }
 
-    public void Update(bool want, HudRect? chatRect)
+    public void Update(bool wantHud, bool wantTooltips, HudRect? chatRect)
     {
         var dev = Device.Instance();
         if (dev != null)
@@ -101,8 +104,10 @@ internal sealed unsafe class HudScooter : IDisposable
             screenH = (int)dev->Height;
         }
         lastChatRect = chatRect ?? default;
-        if (want && IsHudLayoutOpen()) want = false;
-        active = want && lastChatRect.IsValid && screenW > 0 && screenH > 0;
+        if (IsHudLayoutOpen()) { wantHud = false; wantTooltips = false; }
+        scootHud = wantHud;
+        scootTooltips = wantTooltips;
+        active = (wantHud || wantTooltips) && lastChatRect.IsValid && screenW > 0 && screenH > 0;
         if (!active && tracker.ActiveCount == 0) return;
 
         var mgr = StageUnitManager();
@@ -124,7 +129,7 @@ internal sealed unsafe class HudScooter : IDisposable
         }
 
         if (active) NoteOverlaps(); else if (overlapNames.Count > 0) lock (overlapNames) overlapNames.Clear();
-        tracker.Update(active, lastChatRect, screenW, screenH, snapshot, commands);
+        tracker.Update(active, lastChatRect, screenW, screenH, snapshot, commands, scootHud, scootTooltips);
         ApplyCommands(mgr);
     }
 
@@ -177,7 +182,7 @@ internal sealed unsafe class HudScooter : IDisposable
             if (!a->IsVisible && !tracker.IsTracked(a->Id)) return; // cheap early out before the name lookups
             if (IsHudLayoutOpen()) return;
             var snap = ReadSnapshot(a);
-            var cmd = tracker.UpdateSingleDynamic(active, lastChatRect, screenW, screenH, snap);
+            var cmd = tracker.UpdateSingleDynamic(active, lastChatRect, screenW, screenH, snap, scootHud, scootTooltips);
             if (cmd is { } c) { a->SetPosition(c.X, c.Y); NoteMove(c); }
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "hud scoot (event)"); }
@@ -188,7 +193,9 @@ internal sealed unsafe class HudScooter : IDisposable
         var id = a->Id;
         var name = CachedName(id, a);
         var root = a->RootNode;
-        var vis = a->IsVisible && a->IsReady && a->Alpha > 0 && root != null && root->Alpha_2 > 0;
+        var vis = HudScootPolicy.IsTooltip(name)
+            ? a->IsVisible && root != null
+            : a->IsVisible && a->IsReady && a->Alpha > 0 && root != null && root->Alpha_2 > 0;
         var scale = a->Scale > 0 && float.IsFinite(a->Scale) ? a->Scale : 1f;
         var w = (int)MathF.Round(a->GetScaledWidth(true));
         var h = (int)MathF.Round(a->GetScaledHeight(true));
