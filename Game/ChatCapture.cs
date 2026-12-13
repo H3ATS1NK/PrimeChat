@@ -89,13 +89,17 @@ internal sealed class ChatCapture : IDisposable
         uint worldId = 0;
         string world = "";
         string homeWorld = "";
+        uint senderIconId = 0;
         SeString? sender = null;
         try { sender = m.Sender; } catch (Exception ex) { BridgeLog.Warn(ex, "chat capture: sender"); }
         if (sender != null)
         {
             PlayerPayload? pp = null;
             foreach (var p in sender.Payloads)
-                if (p is PlayerPayload x) { pp = x; break; }
+            {
+                if (pp == null && p is PlayerPayload x) pp = x;
+                else if (senderIconId == 0 && p is IconPayload ic && ic.Icon != BitmapFontIcon.None) senderIconId = (uint)ic.Icon;
+            }
             if (pp != null)
             {
                 name = CleanName(pp.PlayerName);
@@ -144,6 +148,7 @@ internal sealed class ChatCapture : IDisposable
             SenderWorld = world,
             SenderHomeWorld = homeWorld,
             FromLocalPlayer = fromLocal,
+            SenderIconId = senderIconId,
             SenderJob = job,
             SenderAlliance = alliance,
             Segments = segments,

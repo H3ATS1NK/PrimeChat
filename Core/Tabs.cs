@@ -248,14 +248,14 @@ public static class SenderRules
 public static class TabPresets
 {
     public const string General = "general", Party = "party", Alliance = "alliance", Raid = "raid", FreeCompany = "fc",
-        Linkshells = "ls", Tells = "tells", SystemLoot = "system", Combat = "combat";
+        Linkshells = "ls", Tells = "tells", Roleplay = "roleplay", SystemLoot = "system", Combat = "combat";
 
     /// <summary>(key, display name) in the order shown on the "Add tab" buttons.</summary>
     public static IReadOnlyList<(string Key, string Name)> All { get; } = new[]
     {
         (General, "General"), (Party, "Party"), (Alliance, "Alliance"), (Raid, "Raid"), (FreeCompany, "Free Company"),
         (Linkshells, "Linkshells / CWLS"),
-        (Tells, "Tells"), (SystemLoot, "System / Loot"), (Combat, "Combat"),
+        (Tells, "Tells"), (SystemLoot, "System / Loot"), (Combat, "Combat"), (Roleplay, "Roleplay"),
     };
 
     private static readonly ChatChannel[] LsAndCwls =
@@ -308,6 +308,15 @@ public static class TabPresets
                 break;
             case Tells:
                 s.UnionWith(TellChannels);
+                break;
+            case Roleplay:
+                s.UnionWith(new[]
+                {
+                    ChatChannel.Say, ChatChannel.CustomEmote, ChatChannel.Yell,
+                    ChatChannel.Party, ChatChannel.CrossParty,
+                    ChatChannel.TellIncoming, ChatChannel.TellOutgoing, ChatChannel.GmTell,
+                    ChatChannel.RandomNumber,
+                });
                 break;
             case SystemLoot:
                 s.UnionWith(new[]
@@ -380,6 +389,11 @@ public static class TabPresets
             case FreeCompany: t.LastSendChannel = SendChannel.FreeCompany; break;
             case Linkshells: t.LastSendChannel = SendChannel.Ls1; break;
             case Tells: t.LastSendChannel = SendChannel.Tell; break;
+            case Roleplay:
+                t.LastSendChannel = SendChannel.Emote;
+                t.ShowChannelTag = false;
+                t.FoldSpam = true;
+                break;
             case SystemLoot:
                 t.FoldSpam = false;
                 t.CountUnread = false;

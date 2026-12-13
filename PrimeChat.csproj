@@ -1,4 +1,4 @@
-<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+﻿<Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <!-- Layout and ownership: see docs/dev/DESIGN.md. -->
   <PropertyGroup>
     <Version>0.2.3.0</Version>
@@ -33,6 +33,9 @@
     <Compile Remove="tests\**" />
     <None Remove="tests\**" />
     <Content Remove="tests\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Icons\*.png" />
   </ItemGroup>
   <!-- the shared base-game look: Shared\PrimeTheme.cs is this repository's own copy (compiled like any other file here),
        kept in step with the Prime plugins' master copy by tools/sync-theme.ps1 in the workspace. Do not edit it here. -->

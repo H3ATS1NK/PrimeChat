@@ -18,7 +18,6 @@ internal sealed class ExtraChatWindow : Window
     private readonly LinkInteraction links;
     private readonly FeedView feed;
     private bool pushed;
-    private bool borderPushed;
     private string lastTabName = "";
     private volatile object? inGameHudRect;
 
@@ -61,13 +60,8 @@ internal sealed class ExtraChatWindow : Window
                     | (s.HideTitleBar ? ImGuiWindowFlags.NoTitleBar : ImGuiWindowFlags.None)
                     | (cfg.LockWindow || s.LockWindow ? (ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize) : ImGuiWindowFlags.None)
                     | (cfg.ClickThrough || s.ClickThrough ? ImGuiWindowFlags.NoMouseInputs : ImGuiWindowFlags.None);
-            PrimeTheme.PushWindow(compact: s.CompactMode, bgAlpha: BgAlpha);
+            ui.Theme.PushWindow(s, BgAlpha ?? Math.Clamp(s.WindowOpacity, 0.2f, 1f), isChatWindow: true, noBorder: s.NoBorder);
             pushed = true;
-            if (s.NoBorder)
-            {
-                ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
-                borderPushed = true;
-            }
         }
         catch (Exception ex)
         {
@@ -77,15 +71,9 @@ internal sealed class ExtraChatWindow : Window
 
     public override void PostDraw()
     {
-        if (borderPushed)
-        {
-            borderPushed = false;
-            try { ImGui.PopStyleVar(); }
-            catch (Exception ex) { ui.ReportError(ex, "extra window border pop"); }
-        }
         if (!pushed) return;
         pushed = false;
-        try { PrimeTheme.PopWindow(); }
+        try { ui.Theme.PopWindow(); }
         catch (Exception ex) { ui.ReportError(ex, "extra window post-draw"); }
     }
 
@@ -103,6 +91,7 @@ internal sealed class ExtraChatWindow : Window
 
             var s = ui.Host.Settings;
             var alpha = (s.DimWhenNotHovered && !IsHovered && !IsFocused) ? Math.Clamp(s.IdleOpacity, 0.05f, 1f) : 1f;
+            ui.Theme.DrawWindowBackdrop(BgAlpha ?? Math.Clamp(s.WindowOpacity, 0.2f, 1f));
             try
             {
                 var mainVp = ImGui.GetMainViewport();
@@ -137,6 +126,7 @@ internal sealed class ExtraChatWindow : Window
             var avail = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y));
             feed.Draw(tab, avail, ui.Fonts, alpha);
             links.DrawPopups();
+            ui.Theme.DrawWindowFrame(alpha);
         }
         catch (Exception ex)
         {

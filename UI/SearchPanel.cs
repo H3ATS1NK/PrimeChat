@@ -131,13 +131,13 @@ internal sealed class SearchPanel : IDisposable
         run |= ImGui.InputTextWithHint("##pc_q", "Search this session and the saved history (Enter)", ref text, 200, ImGuiInputTextFlags.EnterReturnsTrue);
         var typing = ImGui.IsItemActive();
         ImGui.SameLine();
-        if (PrimeTheme.Button("Search##pc_qgo", ButtonKind.Small)) run = true;
+        if (ui.Theme.Button("Search##pc_qgo", ButtonKind.Small)) run = true;
         ImGui.SameLine();
-        if (PrimeTheme.SmallButton(filtersLabel + "##pc_qfilters")) filtersOpen = !filtersOpen;
-        PrimeTheme.Tooltip(FilterSummary());
+        if (ui.Theme.SmallButton(filtersLabel + "##pc_qfilters")) filtersOpen = !filtersOpen;
+        ui.Theme.Tooltip(FilterSummary());
         ImGui.SameLine();
-        if (PrimeTheme.SmallButton("Close##pc_qclose")) { Close(); return; }
-        PrimeTheme.Tooltip("Back to the chat (Esc)");
+        if (ui.Theme.SmallButton("Close##pc_qclose")) { Close(); return; }
+        ui.Theme.Tooltip("Back to the chat (Esc)");
 
         if (filtersOpen) typing |= DrawFilters(tab, ref run);
         Typing = typing;
@@ -207,16 +207,16 @@ internal sealed class SearchPanel : IDisposable
     {
         using (ui.Host.PushFont(FontRole.Small))
         {
-            if (error != null) ImGui.TextColored(Theme.Error, error);
-            else if (task != null) ImGui.TextColored(Theme.Muted, "Searching...");
+            if (error != null) ImGui.TextColored(ui.Theme.ErrorCol, error);
+            else if (task != null) ImGui.TextColored(ui.Theme.TextMuted, "Searching...");
             else if (results != null)
             {
                 var n = results.Count;
                 var s = n == 0 ? "No results." : n.ToString(CultureInfo.InvariantCulture) + (n == 1 ? " result" : " results") + ", newest first. Click one to see it in context.";
                 if (n >= maxResults) s += " (Stopped at " + maxResults.ToString(CultureInfo.InvariantCulture) + "; narrow the search.)";
-                ImGui.TextColored(Theme.Muted, s);
+                ImGui.TextColored(ui.Theme.TextMuted, s);
             }
-            else ImGui.TextColored(Theme.Muted, "Searches this session and the history saved on this PC.");
+            else ImGui.TextColored(ui.Theme.TextMuted, "Searches this session and the history saved on this PC.");
         }
     }
 
@@ -486,7 +486,7 @@ internal sealed class SearchPanel : IDisposable
 
     private void DrawContextControls()
     {
-        if (PrimeTheme.SmallButton("Back to results##pc_qback") || (ImGui.IsKeyPressed(ImGuiKey.Backspace, false) && !ImGui.GetIO().WantTextInput && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)))
+        if (ui.Theme.SmallButton("Back to results##pc_qback") || (ImGui.IsKeyPressed(ImGuiKey.Backspace, false) && !ImGui.GetIO().WantTextInput && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)))
         {
             LeaveContext();
             return;
@@ -495,11 +495,11 @@ internal sealed class SearchPanel : IDisposable
         ImGui.AlignTextToFramePadding();
         var target = contextTarget;
         var when = target != null ? target.Time.ToLocalTime().ToString("ddd d MMM yyyy, HH:mm", CultureInfo.InvariantCulture) : "";
-        ImGui.TextColored(Theme.Muted, contextTask != null ? "Reading the history around " + when + "..."
+        ImGui.TextColored(ui.Theme.TextMuted, contextTask != null ? "Reading the history around " + when + "..."
                                                            : "In context: " + when + " (the line found is marked)");
         ImGui.SameLine();
         PrimeTheme.AlignRight(PrimeTheme.ButtonSize("Close", ButtonKind.Small).X);
-        if (PrimeTheme.SmallButton("Close##pc_qclose2")) Close();
+        if (ui.Theme.SmallButton("Close##pc_qclose2")) Close();
         Typing = false;
         PollContext();
     }

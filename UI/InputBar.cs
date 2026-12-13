@@ -63,6 +63,7 @@ internal sealed class InputBar
     private bool active;
     private string? pendingAppend;
     private string? pendingReplace;
+    private string? stagedRemainder;
     private int channelStep;
     private readonly SlashIntent slash = new(); // the '/' key started a command (Core/SlashIntent.cs)
     private int gameKeyFrames;
@@ -85,6 +86,8 @@ internal sealed class InputBar
 
     /// <summary>True while the text field has keyboard focus.</summary>
     public bool Active => active;
+    /// <summary>True when the box held text or had the keyboard at its last draw (see StepAutoChannel).</summary>
+    internal bool BoxBusy { get; private set; }
 
     public SendChannel Channel => channel;
 
@@ -259,8 +262,16 @@ internal sealed class InputBar
 
     // ------------------------------------------------------------------ drawing
 
-    /// <summary>Height the bar needs (chips row + input row).</summary>
-    public float Height => (pending.Count > 0 ? ChatWindow.SmallRowHeight() + ImGui.GetStyle().ItemSpacing.Y : 0) + ImGui.GetFrameHeightWithSpacing();
+    private bool ShowRpBar => ui.Host.Settings.Aesthetic == ChatAesthetic.Storybook && ui.Host.Settings.RpQuickChannelBar;
+    private bool ShowRpGauge => ui.Host.Settings.Aesthetic == ChatAesthetic.Storybook && ui.Host.Settings.RpAlwaysShowByteMeter && text.Length > 0;
+
+    /// <summary>Height the bar needs (chips row + staged split row + RP channel ribbon + input row + byte gauge).</summary>
+    public float Height =>
+        (pending.Count > 0 ? ChatWindow.SmallRowHeight() + ImGui.GetStyle().ItemSpacing.Y : 0)
+        + (stagedRemainder != null ? ChatWindow.SmallRowHeight() + ImGui.GetStyle().ItemSpacing.Y : 0)
+        + (ShowRpBar ? ChatWindow.SmallRowHeight() + ImGui.GetStyle().ItemSpacing.Y : 0)
+        + ImGui.GetFrameHeightWithSpacing()
+        + (ui.Host.Settings.Aesthetic == ChatAesthetic.TomestoneHud || ShowRpGauge ? 4f * Theme.Scale : 0f);
 
     public void Draw()
     {
@@ -274,6 +285,39 @@ internal sealed class InputBar
         try { StepAutoChannel(); } catch (Exception ex) { ui.ReportError(ex, "auto channel"); }
 
         if (pending.Count > 0) DrawChips();
+        if (stagedRemainder != null) DrawStagedRemainderChip();
+
+        var pal = ui.Theme.Palette;
+        var sc = Theme.Scale;
+        var aes = pal.Aesthetic;
+        var showRpGauge = ShowRpGauge;
+        var liveBytes = Encoding.UTF8.GetByteCount(text) + pending.Count * OutgoingBuilder.ItemLinkByteCost + pendingAt.Count * OutgoingBuilder.AutoTranslateByteCost > 300
+            || (aes == ChatAesthetic.TomestoneHud || showRpGauge) && text.Length > 0
+            ? OutgoingBuilder.PreparedBytes(text, channel, tellTarget, pending, ui.Host.KnownWorld, ui.Host.LocalWorldName, pendingAt)
+            : 0;
+
+        if (ShowRpBar) DrawRpQuickBar(liveBytes);
+
+        var rowStart = ImGui.GetCursorScreenPos();
+        var rowW = ImGui.GetContentRegionAvail().X;
+        var rowH = ImGui.GetFrameHeight();
+        if (aes != ChatAesthetic.Legacy)
+        {
+            var dl = ImGui.GetWindowDrawList();
+            var rp = ui.Theme.ActiveRpStyle;
+            var r = aes == ChatAesthetic.AetherGlass ? rowH * 0.5f
+                : aes == ChatAesthetic.TomestoneHud ? 0f
+                : aes == ChatAesthetic.Storybook ? (rp == RpStyle.Formal ? 3f * sc : rp == RpStyle.Romantic ? rowH * 0.5f : 7f * sc)
+                : 3f * sc;
+            if (aes == ChatAesthetic.Storybook && active && rp == RpStyle.Romantic)
+                dl.AddRect(rowStart - new Vector2(1.5f, 1.5f) * sc, rowStart + new Vector2(rowW, rowH) + new Vector2(1.5f, 1.5f) * sc,
+                    Theme.Pack(pal.AccentSoft), r + 1.5f * sc, ImDrawFlags.None, Math.Max(1.5f, 2f * sc));
+            dl.AddRectFilled(rowStart, rowStart + new Vector2(rowW, rowH), Theme.Pack(pal.BgInset), r);
+            var borderCol = aes == ChatAesthetic.Chronicle ? pal.AccentBorder
+                : aes == ChatAesthetic.Storybook ? (active ? pal.Accent : rp == RpStyle.Casual ? pal.Border : pal.AccentBorder)
+                : pal.Border;
+            dl.AddRect(rowStart, rowStart + new Vector2(rowW, rowH), Theme.Pack(borderCol), r);
+        }
 
         DrawChannelPicker();
         ImGui.SameLine();
@@ -283,13 +327,11 @@ internal sealed class InputBar
             ImGui.SameLine();
         }
 
-        // byte counter on the right when getting close to the limit: the game counts UTF-8 bytes of the whole line (channel
-        // prefix included), so accented and Japanese text count as the game counts them. Only worked out for long text.
-        var bytes = Encoding.UTF8.GetByteCount(text) + pending.Count * OutgoingBuilder.ItemLinkByteCost + pendingAt.Count * OutgoingBuilder.AutoTranslateByteCost > 300
-            ? OutgoingBuilder.PreparedBytes(text, channel, tellTarget, pending, ui.Host.KnownWorld, ui.Host.LocalWorldName, pendingAt)
-            : 0;
+        // byte counter on the right when getting close to the limit (or always while composing in Storybook RP mode):
+        // the game counts UTF-8 bytes of the whole line (channel prefix included).
+        var bytes = liveBytes;
         string? counter = null;
-        if (bytes > 380) counter = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + OutgoingBuilder.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (bytes > 380 || showRpGauge) counter = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + OutgoingBuilder.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var counterW = counter != null ? ImGui.CalcTextSize(counter).X + ImGui.GetStyle().ItemSpacing.X : 0;
         // controller mode: a Keyboard button after the box opens the on-screen keyboard (so does A / Y on the box)
         var padKb = ui.Pad.Active;
@@ -310,8 +352,11 @@ internal sealed class InputBar
 
         // the typed text in the channel's colour, like the game's input line ('/' commands stay plain)
         var tint = !text.TrimStart().StartsWith('/') && text.Length > 0;
-        if (tint) ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)));
+        if (tint) ImGui.PushStyleColor(ImGuiCol.Text, ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)), pal.IsLight));
+        var noFrame = aes != ChatAesthetic.Legacy;
+        if (noFrame) ImGui.PushStyleColor(ImGuiCol.FrameBg, new Vector4(0, 0, 0, 0));
         var enter = ImGui.InputTextWithHint("##pc_input", hint, ref text, MaxInputBytes, flags, callback);
+        if (noFrame) ImGui.PopStyleColor();
         if (tint) ImGui.PopStyleColor();
         compAnchorMin = ImGui.GetItemRectMin();
         compAnchorMax = ImGui.GetItemRectMax();
@@ -361,7 +406,19 @@ internal sealed class InputBar
         if (counter != null)
         {
             ImGui.SameLine();
-            ImGui.TextColored(bytes > OutgoingBuilder.MaxBytes ? Theme.Error : Theme.Muted, counter);
+            ImGui.TextColored(bytes > OutgoingBuilder.MaxBytes ? ui.Theme.ErrorCol : ui.Theme.TextMuted, counter);
+        }
+
+        if (aes == ChatAesthetic.TomestoneHud || showRpGauge)
+        {
+            var gPos = new Vector2(rowStart.X, rowStart.Y + rowH + 1f * sc);
+            var dl = ImGui.GetWindowDrawList();
+            dl.AddRectFilled(gPos, gPos + new Vector2(rowW, 2f * sc), Theme.Pack(pal.Border));
+            var frac = Math.Clamp(bytes / (float)OutgoingBuilder.MaxBytes, 0f, 1f);
+            if (frac > 0.01f)
+                dl.AddRectFilled(gPos, gPos + new Vector2(Math.Max(4f * sc, rowW * frac), 2f * sc),
+                    Theme.Pack(bytes > OutgoingBuilder.MaxBytes ? pal.Bad : bytes > 400 ? pal.Warn : pal.Accent));
+            ImGui.Dummy(new Vector2(0, 3f * sc));
         }
 
         if (channelStep != 0)
@@ -421,6 +478,143 @@ internal sealed class InputBar
 
     /// <summary>The keyboard's preview line names where the line goes: the channel, and the person for a tell.</summary>
     internal string PadTarget => channel == SendChannel.Tell && tellTarget.Length > 0 ? SendChannels.Label(channel) + " " + tellTarget : SendChannels.Label(channel);
+
+    private void DrawRpQuickBar(int liveBytes)
+    {
+        var pal = ui.Theme.Palette;
+        var rp = ui.Theme.ActiveRpStyle;
+        var sc = Theme.Scale;
+        var dl = ImGui.GetWindowDrawList();
+        var rowStart = ImGui.GetCursorScreenPos();
+        var rowY = rowStart.Y;
+        var rowH = ChatWindow.SmallRowHeight();
+        var availW = ImGui.GetContentRegionAvail().X;
+        var round = rp == RpStyle.Formal ? 3f * sc : rowH * 0.5f;
+
+        void Pill(string lbl, string id, SendChannel target, bool sepBefore)
+        {
+            if (sepBefore)
+            {
+                ImGui.SameLine(0, 4f * sc);
+                var dp = ImGui.GetCursorScreenPos();
+                dl.AddCircleFilled(new Vector2(dp.X + 1.5f * sc, rowY + rowH * 0.5f), 1.3f * sc, Theme.Pack(pal.Border));
+                ImGui.Dummy(new Vector2(3f * sc, rowH));
+                ImGui.SameLine(0, 4f * sc);
+            }
+            var act = channel == target;
+            var ts = ImGui.CalcTextSize(lbl);
+            var w = ts.X + 12f * sc;
+            var p0 = ImGui.GetCursorScreenPos();
+            var p1 = p0 + new Vector2(w, rowH);
+            if (ImGui.InvisibleButton(id, new Vector2(w, rowH)))
+                SetChannel(target, null, focus: true);
+            var hov = ImGui.IsItemHovered();
+            if (act)
+            {
+                dl.AddRectFilled(p0, p1, Theme.Pack(pal.AccentSoft), round);
+                if (rp == RpStyle.Formal)
+                    dl.AddRectFilled(new Vector2(p0.X + 4f * sc, p1.Y - 1.8f * sc), new Vector2(p1.X - 4f * sc, p1.Y), Theme.Pack(pal.Accent));
+                else
+                    dl.AddRect(p0, p1, Theme.Pack(pal.AccentBorder), round);
+            }
+            else if (hov)
+            {
+                dl.AddRectFilled(p0, p1, Theme.Pack(pal.BgHover), round);
+            }
+            var txtCol = act ? pal.Accent : hov ? pal.TextPrimary : pal.TextMuted;
+            dl.AddText(new Vector2(p0.X + 6f * sc, rowY + (rowH - ts.Y) * 0.5f), Theme.Pack(txtCol), lbl);
+        }
+
+        Pill("Emote", "##rp_em", SendChannel.Emote, false);
+        Pill("Say", "##rp_say", SendChannel.Say, true);
+        Pill("Party", "##rp_pty", SendChannel.Party, true);
+        Pill("Tell", "##rp_tel", SendChannel.Tell, true);
+
+        const string oocLbl = "(( OOC ))";
+        var oocTs = ImGui.CalcTextSize(oocLbl);
+        var oocW = oocTs.X + 12f * sc;
+        var hasSplit = liveBytes > OutgoingBuilder.MaxBytes;
+        const string splitLbl = "Split post";
+        var splitTs = hasSplit ? ImGui.CalcTextSize(splitLbl) : Vector2.Zero;
+        var splitW = hasSplit ? splitTs.X + 14f * sc : 0f;
+        var rightNeed = oocW + (hasSplit ? splitW + 6f * sc : 0f);
+        var rightX = Math.Max(ImGui.GetItemRectMax().X + 8f * sc, rowStart.X + availW - rightNeed);
+
+        if (hasSplit)
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorScreenPos(new Vector2(rightX, rowY));
+            var sp0 = ImGui.GetCursorScreenPos();
+            var sp1 = sp0 + new Vector2(splitW, rowH);
+            if (ImGui.InvisibleButton("##rp_split", new Vector2(splitW, rowH)))
+            {
+                var overhead = Math.Max(0, OutgoingBuilder.PreparedBytes("x", channel, tellTarget, null, ui.Host.KnownWorld, ui.Host.LocalWorldName, pendingAt) - 1)
+                    + pending.Count * OutgoingBuilder.ItemLinkByteCost + pendingAt.Count * OutgoingBuilder.AutoTranslateByteCost;
+                var maxBody = Math.Max(48, OutgoingBuilder.MaxBytes - overhead);
+                if (RpPostSplitter.TrySplit(text, maxBody, out var first, out var rest))
+                {
+                    text = first;
+                    stagedRemainder = rest;
+                    focusRequested = true;
+                    moveCursorToEnd = true;
+                    ui.SetStatus("Split cleanly at a sentence boundary. Review Part 1 and press Enter; Part 2 is staged above.", StatusKind.Info);
+                }
+                else
+                {
+                    ui.SetStatus("Could not split neatly below 500 bytes.", StatusKind.Warning);
+                }
+            }
+            var spHov = ImGui.IsItemHovered();
+            dl.AddRectFilled(sp0, sp1, Theme.Pack(spHov ? pal.AccentMed : pal.AccentSoft), round);
+            dl.AddRect(sp0, sp1, Theme.Pack(pal.AccentBorder), round);
+            dl.AddText(new Vector2(sp0.X + 7f * sc, rowY + (rowH - splitTs.Y) * 0.5f), Theme.Pack(pal.Accent), splitLbl);
+            ui.Theme.Tooltip("Safely splits your long RP post at a sentence boundary into Part 1 + staged Part 2. You press Enter to send each part.");
+            rightX += splitW + 6f * sc;
+        }
+
+        ImGui.SameLine();
+        ImGui.SetCursorScreenPos(new Vector2(rightX, rowY));
+        var op0 = ImGui.GetCursorScreenPos();
+        var op1 = op0 + new Vector2(oocW, rowH);
+        var oocOn = text.TrimStart().StartsWith("((");
+        if (ImGui.InvisibleButton("##rp_ooc", new Vector2(oocW, rowH)))
+        {
+            text = RpTextParser.ToggleOocWrap(text);
+            focusRequested = true;
+            moveCursorToEnd = true;
+        }
+        var oHov = ImGui.IsItemHovered();
+        if (oocOn || oHov)
+            dl.AddRectFilled(op0, op1, Theme.Pack(oocOn ? pal.AccentSoft : pal.BgHover), round);
+        dl.AddText(new Vector2(op0.X + 6f * sc, rowY + (rowH - oocTs.Y) * 0.5f), Theme.Pack(oocOn ? pal.Accent : oHov ? pal.TextPrimary : pal.TextMuted), oocLbl);
+        ui.Theme.Tooltip("Wrap or unwrap your current text in (( OOC )) brackets (never sends).");
+    }
+
+    private void DrawStagedRemainderChip()
+    {
+        if (stagedRemainder == null) return;
+        var pal = ui.Theme.Palette;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(pal.Accent, "Next part ready (" + stagedRemainder.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chars):");
+        ImGui.SameLine();
+        if (ui.Theme.SmallButton("Load into box##rp_loadnext"))
+        {
+            text = stagedRemainder;
+            stagedRemainder = null;
+            focusRequested = true;
+            moveCursorToEnd = true;
+            ui.SetStatus("Part 2 loaded. Press Enter when ready to send.", StatusKind.Info);
+        }
+        ImGui.SameLine();
+        if (ui.Theme.SmallButton("Copy##rp_copynext"))
+        {
+            ImGui.SetClipboardText(stagedRemainder);
+            ui.SetStatus("Part 2 copied to clipboard.", StatusKind.Info);
+        }
+        ImGui.SameLine();
+        if (ui.Theme.SmallButton("x##rp_dropnext"))
+            stagedRemainder = null;
+    }
 
     private void DrawChips()
     {
@@ -499,7 +693,8 @@ internal sealed class InputBar
     /// <summary>The channel as its short tag in the channel's colour. A click, Enter on it or the pad's A opens the tray.</summary>
     private void DrawChannelTag()
     {
-        var col = ui.Host.ChannelColour(SendChannels.ToChatChannel(channel));
+        var pal = ui.Theme.Palette;
+        var col = ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)), pal.IsLight);
         var w = WidestTag() + ImGui.GetStyle().FramePadding.X * 2;
         ImGui.PushStyleColor(ImGuiCol.Text, col);
         bool clicked;
@@ -585,12 +780,14 @@ internal sealed class InputBar
     // ---- full picker: the channel's name in a drop-down list
     private void DrawChannelList()
     {
+        var pal = ui.Theme.Palette;
         var custom = ui.Host.SendChannelName(channel);
         var label = string.IsNullOrEmpty(custom) ? SendChannels.Label(channel) : custom;
-        var col = ui.Host.ChannelColour(SendChannels.ToChatChannel(channel));
-        ImGui.SetNextItemWidth(WidestChannelLabel() + ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2);
+        var col = ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)), pal.IsLight);
+        var compactRp = ShowRpBar && channel is SendChannel.Emote or SendChannel.Say or SendChannel.Party or SendChannel.Tell;
+        ImGui.SetNextItemWidth(compactRp ? ImGui.GetFrameHeight() : WidestChannelLabel() + ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2);
         ImGui.PushStyleColor(ImGuiCol.Text, col);
-        var open = ImGui.BeginCombo("##pc_chan", label, ImGuiComboFlags.HeightLarge);
+        var open = ImGui.BeginCombo("##pc_chan", label, compactRp ? ImGuiComboFlags.NoPreview | ImGuiComboFlags.HeightLarge : ImGuiComboFlags.HeightLarge);
         ImGui.PopStyleColor();
         if (!open) PrimeTheme.Tooltip("Channel for lines that don't start with /\nCtrl+Up / Ctrl+Down in the input box switches it.");
         if (!open) return;
@@ -599,7 +796,7 @@ internal sealed class InputBar
             foreach (var c in AllChannels)
             {
                 var cn = ui.Host.SendChannelName(c);
-                ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(c)));
+                ImGui.PushStyleColor(ImGuiCol.Text, ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(c)), pal.IsLight));
                 var selected = c == channel;
                 if (ImGui.Selectable(SendChannels.Label(c), selected)) PickFromPicker(c);
                 ImGui.PopStyleColor();
@@ -674,6 +871,7 @@ internal sealed class InputBar
         var host = ui.Host;
         var boxBusy = AutoChannelDriver.BoxBusy(text.Length, pending.Count, pendingAppend != null || pendingReplace != null,
             active, focusRequested || slash.Waiting || slash.PendingInsert || gameKeyFrames > 0);
+        BoxBusy = boxBusy;
         var step = auto.Deliver(boxBusy, host.Settings, host.Settings.Tabs, ui.CurrentTab);
         if (step.TabsChanged) ui.Changed(false, layout: false);
         if (step.CurrentChannel is not { } c) return;

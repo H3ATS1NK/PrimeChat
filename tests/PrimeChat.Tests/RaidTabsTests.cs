@@ -100,7 +100,7 @@ public class RaidTabsTests
     [Fact]
     public void C6_add_tab_order_puts_Alliance_and_Raid_right_after_Party()
     {
-        Assert.Equal(new[] { "general", "party", "alliance", "raid", "fc", "ls", "tells", "system", "combat" },
+        Assert.Equal(new[] { "general", "party", "alliance", "raid", "fc", "ls", "tells", "system", "combat", "roleplay" },
             TabPresets.All.Select(p => p.Key));
         Assert.Equal("Raid", TabPresets.NameOf(TabPresets.Raid));
     }

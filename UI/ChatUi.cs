@@ -39,6 +39,7 @@ public sealed class ChatUi : IChatUi
     private bool mentionFirst;
     private bool mentionLast;
     private int mentionVersion = -1;
+    private bool setupPrompted;
 
     /// <summary>Requests from other threads (focus / item link), drained at the start of the main window's Draw.</summary>
     internal readonly ConcurrentQueue<Action> Pending = new();
@@ -47,6 +48,8 @@ public sealed class ChatUi : IChatUi
     {
         Host = host;
         this.windows = windows;
+        Theme = new ThemeEngine();
+        Theme.Sync(host.Settings);
         Links = new LinkInteraction(this);
         Url = new UrlConfirm(this);
         Search = new SearchPanel(this);
@@ -55,14 +58,18 @@ public sealed class ChatUi : IChatUi
         Input = new InputBar(this);
         Main = new ChatWindow(this);
         SettingsWin = new SettingsWindow(this);
+        SetupWin = new SetupWizardWindow(this);
         windows.AddWindow(Main);
         windows.AddWindow(SettingsWin);
+        windows.AddWindow(SetupWin);
         RestoreExtraWindows();
     }
 
     internal IChatHost Host { get; }
+    internal ThemeEngine Theme { get; }
     internal ChatWindow Main { get; }
     internal SettingsWindow SettingsWin { get; }
+    internal SetupWizardWindow SetupWin { get; }
     internal LinkInteraction Links { get; }
     internal UrlConfirm Url { get; }
     internal SearchPanel Search { get; }
@@ -71,6 +78,8 @@ public sealed class ChatUi : IChatUi
     internal PadKeyboard PadKeyboard { get; } = new();
     internal PadKeyboardView PadKeys { get; }
     internal InputBar Input { get; }
+    internal RpSceneTracker RpScene { get; } = new();
+    internal bool RpVeiled { get; set; }
 
     /// <summary>Bumped by every UI edit of the settings: feeds re-run RowBuilder and drop cached layouts.</summary>
     internal int SettingsVersion { get; private set; }
@@ -95,6 +104,7 @@ public sealed class ChatUi : IChatUi
 
     public bool IsOpen => Main.IsOpen && Main.DrawnRecently;
     public bool PadKeyboardOpen => PadKeyboard.IsOpen && IsOpen;
+    public bool InputBusy => IsOpen && Input.BoxBusy;
     public HudRect? InGameHudRect => Main.InGameHudRect;
 
     public void CollectExtraHudRects(List<HudRect> into)
@@ -179,6 +189,24 @@ public sealed class ChatUi : IChatUi
     {
         SettingsWin.IsOpen = true;
         SettingsWin.BringToFront();
+    }
+
+    /// <summary>/pchat setup: style & icon onboarding wizard.</summary>
+    public void OpenSetupWizard()
+    {
+        SetupWin.IsOpen = true;
+        SetupWin.BringToFront();
+    }
+
+    /// <summary>1-click toggle between Storybook (RP) mode and the player's previous style.</summary>
+    public bool ToggleRpMode()
+    {
+        var on = ChatThemes.ToggleRpMode(Host.Settings);
+        Changed(false, layout: true);
+        SetStatus(on
+            ? "RP mode ON (Storybook). Click RP again to return to " + ChatThemes.DisplayName(Host.Settings.LastNonRpAesthetic) + "."
+            : "RP mode OFF — back to " + ChatThemes.DisplayName(Host.Settings.Aesthetic) + ".", StatusKind.Info);
+        return on;
     }
 
     public void FocusInput(string? prefill = null)
@@ -368,6 +396,14 @@ public sealed class ChatUi : IChatUi
         ContextPressed = ImGui.IsKeyPressed(ImGuiKey.Menu, false) || (io.KeyShift && ImGui.IsKeyPressed(ImGuiKey.F10, false));
 
         var s = Host.Settings;
+        Theme.Sync(s);
+        ChatIcons.SyncAtlases(Host);
+        if (!setupPrompted && !s.SetupCompleted && Host.IsLoggedIn)
+        {
+            setupPrompted = true;
+            SetupWin.IsOpen = true;
+            SetupWin.BringToFront();
+        }
         var name = Host.LocalPlayerName ?? "";
         // Rebuilt only when the name or the mention settings change (SettingsVersion covers keyword edits).
         if (!string.Equals(name, mentionName, StringComparison.Ordinal) || s.HighlightMyName != mentionFirst
@@ -395,6 +431,17 @@ public sealed class ChatUi : IChatUi
         Style.InlineGameIcons = s.InlineGameIcons;
         Style.FontIconsReady = Host.FontIconsReady;
         Style.FontIconAspect = fontIconAspectFn ??= Host.FontIconAspect;
+        Style.Aesthetic = s.Aesthetic;
+        Style.IconPack = Theme.ResolvedIcons;
+        Style.ShowInlineIcons = s.ShowInlineIcons;
+        Style.ShowPlayerBadges = s.ShowPlayerBadges;
+        Style.IsLightSurface = Theme.Palette.IsLight;
+        Style.RpHighlightQuotes = s.RpHighlightQuotes;
+        Style.RpDimOoc = s.RpDimOoc;
+        Style.RpHideTimestamps = s.RpHideTimestamps;
+        Style.RpHideNonRpIcons = s.RpHideNonRpIcons;
+        Style.RpColorSpeakerNames = s.RpColorSpeakerNames;
+        Style.RpStyle = s.RpStyle;
         if (s.MyColour != ownMine || SettingsVersion != ownVersion)
         {
             // your own colours (this PC only): rebuilt when one changes, live while a picker is dragged
@@ -417,15 +464,17 @@ public sealed class ChatUi : IChatUi
         ContextPressed |= Pad.ContextPressed;
     }
 
-    /// <summary>Channel colour as ImGui ABGR, cached per frame.</summary>
+    /// <summary>Channel colour as ImGui ABGR, cached per frame and adapted for light surfaces.</summary>
     internal uint ChannelU32(ChatChannel c)
     {
         var i = (ushort)c;
-        if (i >= colourCache.Length) return Theme.Pack(Host.ChannelColour(c));
-        if (colourStamp[i] != frame)
+        var light = Theme.Palette.IsLight;
+        if (i >= colourCache.Length) return UI.Theme.Pack(ChatThemes.AdaptChannelColor(Host.ChannelColour(c), light));
+        var stampKey = frame * 2 + (light ? 1 : 0);
+        if (colourStamp[i] != stampKey)
         {
-            colourStamp[i] = frame;
-            colourCache[i] = Theme.Pack(Host.ChannelColour(c));
+            colourStamp[i] = stampKey;
+            colourCache[i] = UI.Theme.Pack(ChatThemes.AdaptChannelColor(Host.ChannelColour(c), light));
         }
         return colourCache[i];
     }
@@ -608,6 +657,28 @@ public sealed class ChatUi : IChatUi
     {
         Host.Store.MarkAllRead();
         TellSeenId = Math.Max(TellSeenId, Host.Store.LastIncomingTell.Id);
+    }
+
+    /// <summary>Selects the Roleplay tab if one exists, or creates and selects a fresh TabPresets.Roleplay tab.</summary>
+    internal void AddRoleplayTab()
+    {
+        var tabs = Host.Settings.Tabs;
+        foreach (var t in tabs)
+        {
+            if (t.PresetKey == TabPresets.Roleplay)
+            {
+                Main.Tabs.Select(t.Id);
+                Open();
+                SetStatus("Switched to \"" + t.Name + "\".", StatusKind.Info);
+                return;
+            }
+        }
+        var rp = TabPresets.Create(TabPresets.Roleplay);
+        tabs.Add(rp);
+        Changed(true);
+        Main.Tabs.Select(rp.Id);
+        Open();
+        SetStatus("Added \"Roleplay\" tab (defaults to /em prose, clean tags hidden).", StatusKind.Info);
     }
 
     /// <summary>Anchored, escaped regex for a quick player filter (matches the name with or without "@World").</summary>

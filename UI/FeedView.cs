@@ -161,6 +161,8 @@ internal sealed class LinePainter
         var p = ImGui.GetCursorScreenPos();
         var lineH = fonts.LineHeight;
         var w = Math.Max(1f, width);
+        var pal = ui.Theme.Palette;
+        var pack = ui.Theme.ResolvedIcons;
 
         switch (line.Kind)
         {
@@ -174,12 +176,18 @@ internal sealed class LinePainter
                 if (ImGui.InvisibleButton("##fold", new Vector2(w, lineH))) ClickedFold = line.FoldKey;
                 var hovered = ImGui.IsItemHovered() || ImGui.IsItemFocused();
                 ImGui.PopID();
-                if (hovered)
+                if (pal.Aesthetic == ChatAesthetic.TomestoneHud)
                 {
-                    dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.HoverBg, alpha));
-                    if (ImGui.IsItemHovered() && messages != null && !line.Expanded) FoldTooltip(messages, line);
+                    var bg = hovered ? Theme.Pack(pal.BgHover) : Theme.Pack(pal.BgInset);
+                    dl.AddRectFilled(p + new Vector2(4f * Theme.Scale, 1f), p + new Vector2(w - 4f * Theme.Scale, lineH - 1f), Theme.MulAlpha(bg, alpha));
                 }
-                var col = Theme.MulAlpha(Theme.Pack(hovered ? Theme.Accent : Theme.Muted), alpha);
+                else if (hovered)
+                {
+                    var r = pal.Aesthetic == ChatAesthetic.AetherGlass ? 6f * Theme.Scale : 0f;
+                    dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(pal.Aesthetic == ChatAesthetic.Legacy ? Theme.HoverBg : Theme.Pack(pal.BgHover), alpha), r);
+                }
+                if (hovered && ImGui.IsItemHovered() && messages != null && !line.Expanded) FoldTooltip(messages, line);
+                var col = Theme.MulAlpha(Theme.Pack(hovered ? ui.Theme.AccentCol : ui.Theme.TextMuted), alpha);
                 var s = fonts.SmallSize;
                 var cy = p.Y + lineH * 0.5f;
                 var x0 = p.X + s * 0.4f;
@@ -187,35 +195,139 @@ internal sealed class LinePainter
                     dl.AddTriangleFilled(new Vector2(x0, cy - s * 0.2f), new Vector2(x0 + s * 0.5f, cy - s * 0.2f), new Vector2(x0 + s * 0.25f, cy + s * 0.25f), col);
                 else
                     dl.AddTriangleFilled(new Vector2(x0, cy - s * 0.28f), new Vector2(x0, cy + s * 0.28f), new Vector2(x0 + s * 0.42f, cy), col);
-                ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(p.X + s * 1.2f, p.Y + fonts.YOffset(FontRole.Small)), col, line.Label ?? "");
+                var textX = p.X + s * 1.2f;
+                if (pack is not (ChatIconPack.GameDefault or ChatIconPack.TextTagsOnly))
+                {
+                    ChatIcons.Draw(dl, ChatIconId.Dice, pack, new Vector2(textX, p.Y + (lineH - s) * 0.5f), s, col);
+                    textX += s * 1.35f;
+                }
+                ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(textX, p.Y + fonts.YOffset(FontRole.Small)), col, line.Label ?? "");
                 break;
             }
 
             case LineKind.Day:
             {
-                // the game's heading look: gold label, rules fading out away from it
                 var label = line.Label ?? "";
                 var tw = ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, label, out _).X;
-                var col = Theme.MulAlpha(Theme.Pack(Theme.WithAlpha(Theme.Divider, 0.85f)), alpha);
-                var cx = p.X + w * 0.5f;
                 var cy = p.Y + lineH * 0.5f;
-                var pad = fonts.SmallSize * 0.6f;
-                Theme.FadeLine(dl, p.X, cx - tw * 0.5f - pad, cy, Theme.Divider, 0f, 0.5f * alpha, Theme.Scale);
-                Theme.FadeLine(dl, cx + tw * 0.5f + pad, p.X + w, cy, Theme.Divider, 0.5f * alpha, 0f, Theme.Scale);
-                ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(cx - tw * 0.5f, p.Y + fonts.YOffset(FontRole.Small)), col, label);
+                if (pal.Aesthetic == ChatAesthetic.Storybook)
+                {
+                    var rp = ui.Theme.ActiveRpStyle;
+                    var cx = p.X + w * 0.5f;
+                    var col = Theme.MulAlpha(Theme.Pack(rp == RpStyle.Formal ? pal.Accent : pal.TextMuted), alpha * (rp == RpStyle.Formal ? 0.92f : 1f));
+                    if (rp == RpStyle.Formal)
+                    {
+                        var pad = fonts.SmallSize * 0.95f;
+                        var lineCol = Theme.WithAlpha(pal.Accent, 0.85f);
+                        Theme.FadeLine(dl, p.X, cx - tw * 0.5f - pad, cy, lineCol, 0f, 0.72f * alpha, Math.Max(1f, Theme.Scale));
+                        Theme.FadeLine(dl, cx + tw * 0.5f + pad, p.X + w, cy, lineCol, 0.72f * alpha, 0f, Math.Max(1f, Theme.Scale));
+                        var d = 2.6f * Theme.Scale;
+                        var pipCol = Theme.MulAlpha(Theme.Pack(pal.Accent), alpha * 0.88f);
+                        var lx = cx - tw * 0.5f - pad * 0.48f;
+                        var rxPip = cx + tw * 0.5f + pad * 0.48f;
+                        dl.AddQuadFilled(new Vector2(lx, cy - d), new Vector2(lx + d, cy), new Vector2(lx, cy + d), new Vector2(lx - d, cy), pipCol);
+                        dl.AddQuadFilled(new Vector2(rxPip, cy - d), new Vector2(rxPip + d, cy), new Vector2(rxPip, cy + d), new Vector2(rxPip - d, cy), pipCol);
+                        ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(cx - tw * 0.5f, p.Y + fonts.YOffset(FontRole.Small)), col, label);
+                    }
+                    else
+                    {
+                        var pillPad = new Vector2(9f, 1.5f) * Theme.Scale;
+                        var pill0 = new Vector2(cx - tw * 0.5f - pillPad.X, p.Y + (lineH - fonts.SmallSize - pillPad.Y * 2) * 0.5f);
+                        var pill1 = new Vector2(cx + tw * 0.5f + pillPad.X, pill0.Y + fonts.SmallSize + pillPad.Y * 2);
+                        var ruleCol = rp == RpStyle.Romantic ? pal.Accent : pal.Border;
+                        var pillBg = rp == RpStyle.Romantic ? pal.AccentSoft : ChatThemes.WithAlpha(pal.BgRaised, 0.65f);
+                        Theme.FadeLine(dl, p.X, pill0.X - 6f * Theme.Scale, cy, ruleCol, 0f, (rp == RpStyle.Romantic ? 0.50f : 0.42f) * alpha, Theme.Scale);
+                        Theme.FadeLine(dl, pill1.X + 6f * Theme.Scale, p.X + w, cy, ruleCol, (rp == RpStyle.Romantic ? 0.50f : 0.42f) * alpha, 0f, Theme.Scale);
+                        dl.AddRectFilled(pill0, pill1, Theme.MulAlpha(Theme.Pack(pillBg), alpha), (pill1.Y - pill0.Y) * 0.5f);
+                        if (rp == RpStyle.Romantic)
+                            dl.AddRect(pill0, pill1, Theme.MulAlpha(Theme.Pack(pal.AccentBorder), alpha * 0.8f), (pill1.Y - pill0.Y) * 0.5f);
+                        ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(cx - tw * 0.5f, p.Y + fonts.YOffset(FontRole.Small)),
+                            Theme.MulAlpha(Theme.Pack(rp == RpStyle.Romantic ? pal.TextSecondary : pal.TextMuted), alpha), label);
+                    }
+                }
+                else if (pal.Aesthetic == ChatAesthetic.AetherGlass)
+                {
+                    var cx = p.X + w * 0.5f;
+                    var pad = fonts.SmallSize * 0.7f;
+                    var pillPad = new Vector2(8f, 2f) * Theme.Scale;
+                    var pill0 = new Vector2(cx - tw * 0.5f - pillPad.X, p.Y + (lineH - fonts.SmallSize - pillPad.Y * 2) * 0.5f);
+                    var pill1 = new Vector2(cx + tw * 0.5f + pillPad.X, pill0.Y + fonts.SmallSize + pillPad.Y * 2);
+                    Theme.FadeLine(dl, p.X, pill0.X - pad, cy, pal.Border, 0f, 0.7f * alpha, Theme.Scale);
+                    Theme.FadeLine(dl, pill1.X + pad, p.X + w, cy, pal.Border, 0.7f * alpha, 0f, Theme.Scale);
+                    dl.AddRectFilled(pill0, pill1, Theme.MulAlpha(Theme.Pack(pal.BgRaised), alpha), (pill1.Y - pill0.Y) * 0.5f);
+                    dl.AddRect(pill0, pill1, Theme.MulAlpha(Theme.Pack(pal.Border), alpha), (pill1.Y - pill0.Y) * 0.5f);
+                    ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(cx - tw * 0.5f, p.Y + fonts.YOffset(FontRole.Small)),
+                        Theme.MulAlpha(Theme.Pack(pal.TextMuted), alpha), label);
+                }
+                else if (pal.Aesthetic == ChatAesthetic.TomestoneHud)
+                {
+                    var box1X = p.X + tw + 18f * Theme.Scale;
+                    dl.AddRectFilled(p + new Vector2(2f, 2f), new Vector2(box1X, p.Y + lineH - 2f), Theme.MulAlpha(Theme.Pack(pal.BgInset), alpha));
+                    dl.AddLine(new Vector2(box1X + 6f, cy), new Vector2(p.X + w, cy), Theme.MulAlpha(Theme.Pack(pal.Border), alpha), 1f);
+                    ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(p.X + 8f * Theme.Scale, p.Y + fonts.YOffset(FontRole.Small)),
+                        Theme.MulAlpha(Theme.Pack(pal.TextMuted), alpha), label);
+                }
+                else
+                {
+                    var divCol = pal.Aesthetic == ChatAesthetic.Chronicle ? pal.Accent : Theme.Divider;
+                    var col = Theme.MulAlpha(Theme.Pack(Theme.WithAlpha(divCol, 0.90f)), alpha);
+                    var cx = p.X + w * 0.5f;
+                    var pad = fonts.SmallSize * 0.6f;
+                    Theme.FadeLine(dl, p.X, cx - tw * 0.5f - pad, cy, divCol, 0f, 0.55f * alpha, Theme.Scale);
+                    Theme.FadeLine(dl, cx + tw * 0.5f + pad, p.X + w, cy, divCol, 0.55f * alpha, 0f, Theme.Scale);
+                    ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(cx - tw * 0.5f, p.Y + fonts.YOffset(FontRole.Small)), col, label);
+                }
                 ImGui.Dummy(new Vector2(w, lineH));
                 break;
             }
 
             case LineKind.Unread:
             {
-                // amber rule growing toward a "New" label on the right (the game's active-tab amber)
                 var label = line.Label ?? "New";
                 var tw = ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, label, out _).X;
-                var col = Theme.MulAlpha(Theme.Pack(Theme.Marker), alpha);
                 var cy = p.Y + lineH * 0.5f;
-                Theme.FadeLine(dl, p.X, p.X + w - tw - fonts.SmallSize * 0.5f, cy, Theme.Marker, 0.1f * alpha, 0.9f * alpha, Math.Max(1f, Theme.Scale));
-                ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(p.X + w - tw, p.Y + fonts.YOffset(FontRole.Small)), col, label);
+                if (pal.Aesthetic == ChatAesthetic.Storybook)
+                {
+                    var rp = ui.Theme.ActiveRpStyle;
+                    var cx = p.X + w * 0.5f;
+                    var px = new Vector2(9f, 1.5f) * Theme.Scale;
+                    var p0 = new Vector2(cx - tw * 0.5f - px.X, cy - fonts.SmallSize * 0.5f - px.Y);
+                    var p1 = new Vector2(cx + tw * 0.5f + px.X, cy + fonts.SmallSize * 0.5f + px.Y);
+                    var r = rp == RpStyle.Formal ? 2f * Theme.Scale : (p1.Y - p0.Y) * 0.5f;
+                    Theme.FadeLine(dl, p.X, p0.X - 6f * Theme.Scale, cy, pal.Accent, 0f, 0.65f * alpha, Theme.Scale);
+                    Theme.FadeLine(dl, p1.X + 6f * Theme.Scale, p.X + w, cy, pal.Accent, 0.65f * alpha, 0f, Theme.Scale);
+                    dl.AddRectFilled(p0, p1, Theme.MulAlpha(Theme.Pack(pal.AccentMed), alpha), r);
+                    dl.AddRect(p0, p1, Theme.MulAlpha(Theme.Pack(pal.AccentBorder), alpha), r);
+                    ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(cx - tw * 0.5f, p.Y + fonts.YOffset(FontRole.Small)),
+                        Theme.MulAlpha(Theme.Pack(pal.Accent), alpha), label);
+                }
+                else if (pal.Aesthetic == ChatAesthetic.AetherGlass)
+                {
+                    var cx = p.X + w * 0.5f;
+                    var px = new Vector2(8f, 1.5f) * Theme.Scale;
+                    var p0 = new Vector2(cx - tw * 0.5f - px.X, cy - fonts.SmallSize * 0.5f - px.Y);
+                    var p1 = new Vector2(cx + tw * 0.5f + px.X, cy + fonts.SmallSize * 0.5f + px.Y);
+                    Theme.FadeLine(dl, p.X, p0.X - 6f, cy, pal.Accent, 0f, 0.7f * alpha, Theme.Scale);
+                    Theme.FadeLine(dl, p1.X + 6f, p.X + w, cy, pal.Accent, 0.7f * alpha, 0f, Theme.Scale);
+                    dl.AddRectFilled(p0, p1, Theme.MulAlpha(Theme.Pack(pal.Accent), alpha), (p1.Y - p0.Y) * 0.5f);
+                    ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(cx - tw * 0.5f, p.Y + fonts.YOffset(FontRole.Small)),
+                        Theme.MulAlpha(Theme.Pack(pal.BadgeInk), alpha), label);
+                }
+                else if (pal.Aesthetic == ChatAesthetic.TomestoneHud)
+                {
+                    var tag = "// NEW_MESSAGES";
+                    var tagW = ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, tag, out _).X;
+                    var col = Theme.MulAlpha(Theme.Pack(pal.Accent), alpha);
+                    ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(p.X + 4f * Theme.Scale, p.Y + fonts.YOffset(FontRole.Small)), col, tag);
+                    dl.AddLine(new Vector2(p.X + tagW + 10f * Theme.Scale, cy), new Vector2(p.X + w - 4f, cy), col, Math.Max(1f, Theme.Scale));
+                }
+                else
+                {
+                    var markCol = pal.Aesthetic == ChatAesthetic.Chronicle ? pal.Accent : Theme.Marker;
+                    var col = Theme.MulAlpha(Theme.Pack(markCol), alpha);
+                    Theme.FadeLine(dl, p.X, p.X + w - tw - fonts.SmallSize * 0.5f, cy, markCol, 0.1f * alpha, 0.9f * alpha, Math.Max(1f, Theme.Scale));
+                    ImGui.AddText(dl, fonts.Small, fonts.SmallSize, new Vector2(p.X + w - tw, p.Y + fonts.YOffset(FontRole.Small)), col, label);
+                }
                 ImGui.Dummy(new Vector2(w, lineH));
                 break;
             }
@@ -238,14 +350,86 @@ internal sealed class LinePainter
         if (index < visibleFirstMsg) visibleFirstMsg = index;
         if (index > visibleLastMsg) { visibleLastMsg = index; visibleLastLen = lineChars; }
 
-        // backgrounds
-        if (L.Mention) dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.MentionBg, alpha));
-        if (Highlight != null && ReferenceEquals(Highlight, m)) dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.MatchBg, alpha * 0.6f));
-        if (hoveredKey != 0 && hoveredKey == key)
-            dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.HoverBg, alpha));
+        var pal = ui.Theme.Palette;
+        var pack = ui.Theme.ResolvedIcons;
+        var sc = Theme.Scale;
+        var own = ui.Own.For(m);
+        var channelCol = own.HasValue ? Theme.PackRgba(own.Value | 0xFF) : ui.ChannelU32(m.Channel);
+        if (!own.HasValue && pal.Aesthetic == ChatAesthetic.Storybook && ui.Host.Settings.RpHighlightQuotes
+            && m.Channel is ChatChannel.Say or ChatChannel.CustomEmote)
+        {
+            var rawVec = new Vector4((channelCol & 0xFF) / 255f, ((channelCol >> 8) & 0xFF) / 255f, ((channelCol >> 16) & 0xFF) / 255f, 1f);
+            channelCol = Theme.Pack(ChatThemes.Mix(rawVec, pal.TextSecondary, 0.25f));
+        }
+        var rpStyle = ui.Theme.ActiveRpStyle;
+        var quoteMix = pal.Aesthetic == ChatAesthetic.Storybook
+            ? (rpStyle == RpStyle.Romantic ? 0.36f : rpStyle == RpStyle.Formal ? 0.28f : 0.24f)
+            : 0.30f;
+        var quoteCol = Theme.Pack(ChatThemes.Mix(pal.TextPrimary, pal.Accent, pal.IsLight ? quoteMix * 0.85f : quoteMix));
+        var isScenePartner = ui.RpScene.IsPartnerMessage(m);
+        var hoveredRow = hoveredKey != 0 && hoveredKey == key;
+
+        // backgrounds & aesthetic row decorations
+        var round = pal.Aesthetic == ChatAesthetic.AetherGlass ? 7f * sc
+            : pal.Aesthetic == ChatAesthetic.Storybook ? (rpStyle == RpStyle.Formal ? 2f * sc : 6f * sc)
+            : 0f;
+        if (pal.Aesthetic == ChatAesthetic.Storybook && rpStyle != RpStyle.Casual && line.Line == 0 && L.Header && index > 0 && !isScenePartner)
+            Theme.FadeLine(dl, p.X + 8f * sc, p.X + w * 0.72f, p.Y, rpStyle == RpStyle.Formal ? pal.AccentBorder : pal.Border, 0.42f * alpha, 0f, 1f);
+        if (isScenePartner)
+        {
+            if (pal.Aesthetic == ChatAesthetic.Storybook)
+            {
+                var partnerL = Theme.MulAlpha(Theme.Pack(ChatThemes.WithAlpha(pal.Accent, pal.IsLight ? 0.11f : 0.13f)), alpha);
+                var partnerR = partnerL & 0x00FFFFFFu;
+                dl.AddRectFilledMultiColor(p, p + new Vector2(w, lineH), partnerL, partnerR, partnerR, partnerL);
+                if (rpStyle == RpStyle.Formal)
+                {
+                    dl.AddRectFilled(p + new Vector2(2f * sc, 1f), p + new Vector2(3.8f * sc, lineH - 1f), Theme.MulAlpha(Theme.Pack(pal.Accent), alpha * 0.92f));
+                    if (line.Line == 0)
+                    {
+                        var d = 2.4f * sc;
+                        var pc = new Vector2(p.X + 3f * sc, p.Y + lineH * 0.5f);
+                        dl.AddQuadFilled(new Vector2(pc.X, pc.Y - d), new Vector2(pc.X + d, pc.Y), new Vector2(pc.X, pc.Y + d), new Vector2(pc.X - d, pc.Y),
+                            Theme.MulAlpha(Theme.Pack(pal.Accent), alpha));
+                    }
+                }
+                else
+                {
+                    dl.AddRectFilled(p + new Vector2(2f * sc, 1.5f * sc), p + new Vector2(4.5f * sc, lineH - 1.5f * sc),
+                        Theme.MulAlpha(Theme.Pack(pal.Accent), alpha * 0.9f), 1.5f * sc);
+                }
+            }
+            else
+            {
+                dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(Theme.Pack(ChatThemes.WithAlpha(pal.Accent, pal.IsLight ? 0.08f : 0.09f)), alpha), round);
+                dl.AddRectFilled(p + new Vector2(2f * sc, 1f), p + new Vector2(4.5f * sc, lineH - 1f), Theme.MulAlpha(Theme.Pack(pal.Accent), alpha * 0.9f), 1.2f * sc);
+            }
+        }
+        if (L.Mention)
+        {
+            var mBg = pal.Aesthetic == ChatAesthetic.Legacy ? Theme.MentionBg : Theme.Pack(pal.MentionBg);
+            dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(mBg, alpha), round);
+            if (pal.Aesthetic is ChatAesthetic.AetherGlass or ChatAesthetic.TomestoneHud or ChatAesthetic.Storybook)
+                dl.AddRectFilled(p, p + new Vector2(3f * sc, lineH), Theme.MulAlpha(Theme.Pack(pal.Accent), alpha), 1.5f * sc);
+        }
+        if (Highlight != null && ReferenceEquals(Highlight, m))
+            dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(pal.Aesthetic == ChatAesthetic.Legacy ? Theme.MatchBg : Theme.Pack(pal.MatchBg), alpha * 0.7f), round);
+        if (hoveredRow)
+        {
+            if (pal.Aesthetic == ChatAesthetic.Storybook)
+            {
+                var hL = Theme.MulAlpha(Theme.Pack(pal.BgHover), alpha);
+                var hR = hL & 0x00FFFFFFu;
+                dl.AddRectFilledMultiColor(p, p + new Vector2(w, lineH), hL, hR, hR, hL);
+            }
+            else
+            {
+                dl.AddRectFilled(p, p + new Vector2(w, lineH), Theme.MulAlpha(pal.Aesthetic == ChatAesthetic.Legacy ? Theme.HoverBg : Theme.Pack(pal.BgHover), alpha), round);
+            }
+        }
         if (selection.LineSpan(index, lineChars, out var selA, out var selB))
         {
-            var selCol = Theme.MulAlpha(Theme.Pack(Theme.Accent), alpha * 0.35f);
+            var selCol = Theme.MulAlpha(Theme.Pack(ui.Theme.AccentCol), alpha * 0.35f);
             var c = 0;
             for (var r = from; r < to; r++)
             {
@@ -263,13 +447,51 @@ internal sealed class LinePainter
                 c += len;
             }
         }
-        if (DimEmotes && m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote) alpha *= 0.72f;
+        if (pal.Aesthetic == ChatAesthetic.Chronicle)
+        {
+            var barCol = L.Mention ? Theme.Pack(pal.Accent) : channelCol;
+            dl.AddRectFilled(p + new Vector2(1f * sc, 1f), p + new Vector2(3.2f * sc, lineH - 1f), Theme.MulAlpha(barCol, alpha));
+        }
+        else if (pal.Aesthetic == ChatAesthetic.TomestoneHud && L.LineCount > 0)
+        {
+            var railX = p.X + fonts.SmallSize * 4.1f;
+            for (var r = from; r < to; r++)
+                if (L.Runs[r].X > 0 && L.Runs[r].Text != "·" && L.Runs[r].Font != FontRole.Small) { railX = p.X + L.Runs[r].X - 5f * sc; break; }
+            dl.AddLine(new Vector2(railX, p.Y), new Vector2(railX, p.Y + lineH), Theme.MulAlpha(Theme.Pack(pal.Border), alpha), 1f);
+        }
 
-        // text
-        // a colour the player picked for their own say or tell lines, or for this tell partner, replaces the channel colour
-        var own = ui.Own.For(m);
-        var channelCol = own.HasValue ? Theme.PackRgba(own.Value | 0xFF) : ui.ChannelU32(m.Channel);
-        var mutedCol = Theme.Pack(Theme.Muted);
+        if (line.Line == 0 && L.Header && pal.Aesthetic == ChatAesthetic.AetherGlass && pack != ChatIconPack.TextTagsOnly)
+        {
+            var pillSize = Math.Min(lineH - 2f * sc, fonts.RegularSize * 1.25f);
+            var pillPos = new Vector2(p.X + 4f * sc, p.Y + (lineH - pillSize) * 0.5f);
+            dl.AddRectFilled(pillPos, pillPos + new Vector2(pillSize, pillSize), Theme.MulAlpha(Theme.Pack(pal.BgRaised), alpha), 5f * sc);
+            dl.AddRect(pillPos, pillPos + new Vector2(pillSize, pillSize), Theme.MulAlpha(Theme.Pack(pal.Border), alpha), 5f * sc);
+            var icSz = pillSize * 0.72f;
+            ChatIcons.Draw(dl, ChatThemes.ChannelIcon(m.Channel), pack, pillPos + new Vector2((pillSize - icSz) * 0.5f, (pillSize - icSz) * 0.5f), icSz, Theme.MulAlpha(channelCol, alpha));
+        }
+
+        var dimThis = DimEmotes && (pal.Aesthetic == ChatAesthetic.Storybook
+            ? m.Channel == ChatChannel.StandardEmote
+            : m.Channel is ChatChannel.CustomEmote or ChatChannel.StandardEmote);
+        if (dimThis) alpha *= 0.72f;
+
+        // Hover quick action buttons (Copy / Reply / Pin in Storybook) on line 0 for non-Legacy aesthetics
+        var showQuick = hoveredRow && line.Line == 0 && pal.Aesthetic != ChatAesthetic.Legacy && ui.Host.Settings.HoverQuickActions && !selection.Dragging;
+        var quickReserveW = 0f;
+        var pinLabel = pal.Aesthetic == ChatAesthetic.Storybook && m.SenderName.Length > 0 && !m.FromLocalPlayer
+            ? (ui.RpScene.IsPinned(m.SenderName) ? "Pinned" : "Pin")
+            : null;
+        if (showQuick)
+        {
+            var canReply = m.SenderName.Length > 0;
+            var copyW = ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, "Copy", out _).X + 10f * sc;
+            var replyW = canReply ? ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, "Reply", out _).X + 10f * sc : 0f;
+            var pinW = pinLabel != null ? ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, pinLabel, out _).X + 10f * sc : 0f;
+            quickReserveW = copyW + (canReply ? replyW + 4f * sc : 0f) + (pinW > 0f ? pinW + 4f * sc : 0f) + 8f * sc;
+        }
+
+        // text & inline icons
+        var mutedCol = Theme.Pack(ui.Theme.TextMuted);
         for (var r = from; r < to; r++)
         {
             ref var run = ref L.Runs[r];
@@ -277,13 +499,13 @@ internal sealed class LinePainter
             {
                 RunColour.Explicit => run.Colour,
                 RunColour.Muted => mutedCol,
-                RunColour.Role => own.HasValue ? channelCol : run.Colour, // the picked colour wins (Core.PartyTags.NameColour)
+                RunColour.Role => own.HasValue ? channelCol : run.Colour,
+                RunColour.Quote => quoteCol,
                 _ => channelCol,
             };
             col = Theme.MulAlpha(col, alpha);
             if (run.Icon != 0)
             {
-                // a party member's job icon (Core.PartyTags), the regular text size; nothing while the texture loads
                 if (ui.Host.TryGetIcon(run.Icon, false, out var tex, out _))
                 {
                     var side = fonts.RegularSize;
@@ -302,16 +524,26 @@ internal sealed class LinePainter
                 }
                 continue;
             }
-            var pos = new Vector2(p.X + run.X, p.Y + fonts.YOffset(run.Font));
-            if (run.Match) dl.AddRectFilled(new Vector2(p.X + run.X, p.Y), new Vector2(p.X + run.X + run.W, p.Y + lineH), Theme.MatchBg);
-            var vtx = run.Style != MarkStyle.None ? MarkDraw.VertexCount(dl) : 0;
-            ImGui.AddText(dl, fonts.Font(run.Font), fonts.Size(run.Font), pos, col, run.Text);
-            if (run.Style != MarkStyle.None) MarkDraw.After(dl, vtx, run.Style, pos, fonts.Size(run.Font), TrimmedWidth(run, fonts), col);
+            var runX = run.RightAligned ? (w - run.W - 6f * sc - quickReserveW) : run.X;
+            var pos = new Vector2(p.X + runX, p.Y + fonts.YOffset(run.Font));
+            if (run.Match)
+                dl.AddRectFilled(new Vector2(p.X + runX, p.Y), new Vector2(p.X + runX + run.W, p.Y + lineH), Theme.Pack(pal.MatchBg));
+            if (run.CustomIcon != ChatIconId.None)
+            {
+                var icY = p.Y + (lineH - run.W) * 0.5f;
+                ChatIcons.Draw(dl, run.CustomIcon, pack, new Vector2(p.X + runX, icY), run.W, col);
+            }
+            else
+            {
+                var vtx = run.Style != MarkStyle.None ? MarkDraw.VertexCount(dl) : 0;
+                ImGui.AddText(dl, fonts.Font(run.Font), fonts.Size(run.Font), pos, col, run.Text);
+                if (run.Style != MarkStyle.None) MarkDraw.After(dl, vtx, run.Style, pos, fonts.Size(run.Font), TrimmedWidth(run, fonts), col);
+            }
             if (run.Link != null && ReferenceEquals(run.Link, hoveredLink))
             {
                 var uy = p.Y + fonts.YOffset(run.Font) + fonts.Size(run.Font) + 1f;
                 var tw = run.W;
-                if (r == to - 1 || !ReferenceEquals(L.Runs[r + 1].Link, run.Link)) tw = TrimmedWidth(run, fonts);
+                if (run.CustomIcon == ChatIconId.None && (r == to - 1 || !ReferenceEquals(L.Runs[r + 1].Link, run.Link))) tw = TrimmedWidth(run, fonts);
                 dl.AddLine(new Vector2(pos.X, uy), new Vector2(pos.X + tw, uy), col, Math.Max(1f, Theme.Scale));
             }
         }
@@ -319,6 +551,38 @@ internal sealed class LinePainter
         ImGui.PushID((nint)(key * 1024 + Math.Min(line.Line, 1023)));
         try
         {
+            if (showQuick)
+            {
+                var btnH = Math.Max(14f * sc, lineH - 2f * sc);
+                var btnY = p.Y + (lineH - btnH) * 0.5f;
+                var rx = p.X + w - 4f * sc;
+                var copyW = ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, "Copy", out _).X + 10f * sc;
+                rx -= copyW;
+                DrawQuickAction(dl, "##qcopy", new Vector2(rx, btnY), new Vector2(copyW, btnH), "Copy", fonts, pal, () =>
+                {
+                    ImGui.SetClipboardText(m.PlainText);
+                    ui.SetStatus("Copied.", StatusKind.Info);
+                });
+                if (m.SenderName.Length > 0)
+                {
+                    var replyW = ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, "Reply", out _).X + 10f * sc;
+                    rx -= replyW + 4f * sc;
+                    DrawQuickAction(dl, "##qreply", new Vector2(rx, btnY), new Vector2(replyW, btnH), "Reply", fonts, pal, () =>
+                    {
+                        ui.Input.StartTell(m.SenderTellTarget);
+                    });
+                }
+                if (pinLabel != null)
+                {
+                    var pinW = ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, pinLabel, out _).X + 10f * sc;
+                    rx -= pinW + 4f * sc;
+                    DrawQuickAction(dl, "##qpin", new Vector2(rx, btnY), new Vector2(pinW, btnH), pinLabel, fonts, pal, () =>
+                    {
+                        var pinned = ui.RpScene.TogglePin(m.SenderName);
+                        ui.SetStatus(pinned ? "Pinned " + m.SenderName + " to RP scene." : "Unpinned " + m.SenderName + " from RP scene.", StatusKind.Info);
+                    });
+                }
+            }
             // one button per link span on this line (submitted first: the first hovered item wins)
             var linkInteracted = false;
             var r = from;
@@ -377,6 +641,19 @@ internal sealed class LinePainter
         {
             ImGui.PopID();
         }
+    }
+
+    private static void DrawQuickAction(ImDrawListPtr dl, string id, Vector2 pos, Vector2 size, string label, in FontSet fonts, in ThemePalette pal, Action onClick)
+    {
+        ImGui.SetCursorScreenPos(pos);
+        if (ImGui.InvisibleButton(id, size)) onClick();
+        var hov = ImGui.IsItemHovered();
+        var r = pal.Aesthetic == ChatAesthetic.AetherGlass ? 4f * Theme.Scale : 2f * Theme.Scale;
+        dl.AddRectFilled(pos, pos + size, Theme.Pack(hov ? pal.AccentMed : pal.BgRaised), r);
+        dl.AddRect(pos, pos + size, Theme.Pack(hov ? pal.AccentBorder : pal.Border), r);
+        var ts = ImGui.CalcTextSizeA(fonts.Small, fonts.SmallSize, float.MaxValue, 0, label, out _);
+        ImGui.AddText(dl, fonts.Small, fonts.SmallSize, pos + new Vector2((size.X - ts.X) * 0.5f, (size.Y - ts.Y) * 0.5f),
+            Theme.Pack(hov ? pal.TextPrimary : pal.TextSecondary), label);
     }
 
     private static string LinePlainText(in VisualLine line)
@@ -494,6 +771,9 @@ internal sealed class FeedView
     private string filter = "";
     private readonly List<ChatMessage> filtered = new();
     private readonly LinePainter painter;
+    private int seenSceneVersion = -1;
+
+    private bool SceneFiltered => ui.Host.Settings.Aesthetic == ChatAesthetic.Storybook && ui.RpScene.FocusOnly && ui.RpScene.Count > 0;
 
     private readonly RowStream stream = new();
     /// <summary>Index into 'lines' of the first line of each row (parallel to 'rows').</summary>
@@ -544,9 +824,15 @@ internal sealed class FeedView
     public int NewCount => newCount;
 
     /// <summary>The list rows index into: the tab's messages, or the filtered ones while the quick filter is on.</summary>
-    private List<ChatMessage> View => filter.Length > 0 ? filtered : msgs;
+    private List<ChatMessage> View => filter.Length > 0 || SceneFiltered ? filtered : msgs;
 
     public string Filter => filter;
+
+    public void CopyTabMessages(List<ChatMessage> dest)
+    {
+        dest.Clear();
+        dest.AddRange(msgs);
+    }
 
     public bool ContainsMessage(long id)
     {
@@ -569,10 +855,15 @@ internal sealed class FeedView
     private void RebuildFiltered()
     {
         filtered.Clear();
+        var sceneOnly = SceneFiltered;
         foreach (var m in msgs)
-            if (m.PlainText.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                || m.SenderDisplay.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                filtered.Add(m);
+        {
+            if (sceneOnly && !ui.RpScene.MatchesScene(m)) continue;
+            if (filter.Length > 0
+                && !m.PlainText.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                && !m.SenderDisplay.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
+            filtered.Add(m);
+        }
     }
 
     /// <summary>Scrolls to the "New" marker of this visit, if there is one. False when there is none.</summary>
@@ -665,8 +956,9 @@ internal sealed class FeedView
         var sync = store.SyncFeed(tab.Id, msgs, ref seenVersion, ref seenEpoch);
         if (sync == FeedSync.Replaced) rowsDirty = true;
         if (rowsSettingsVersion != ui.SettingsVersion) { rowsSettingsVersion = ui.SettingsVersion; rowsDirty = true; }
+        if (seenSceneVersion != ui.RpScene.Version) { seenSceneVersion = ui.RpScene.Version; rowsDirty = true; }
         if (lastTagSetting != tab.ShowChannelTag) { lastTagSetting = tab.ShowChannelTag; linesDirty = true; }
-        if (filter.Length > 0 && (sync != FeedSync.Unchanged || rowsDirty))
+        if ((filter.Length > 0 || SceneFiltered) && (sync != FeedSync.Unchanged || rowsDirty))
         {
             // filtering: a full (small) rebuild instead of incremental appends
             RebuildFiltered();
@@ -743,6 +1035,7 @@ internal sealed class FeedView
         // ---- draw
         if (lines.Count == 0)
             ImGui.TextColored(Theme.Muted, filter.Length > 0 ? "No line in this tab contains \"" + filter + "\"."
+                : SceneFiltered ? "No messages from your pinned RP scene partners in this tab yet."
                 : msgs.Count == 0 ? "Nothing here yet: messages for this tab appear as they arrive." : "Everything here is hidden by the spam settings.");
         painter.DimEmotes = settings.DimEmotes;
         painter.Options = options;
@@ -781,7 +1074,8 @@ internal sealed class FeedView
 
     private void DrawJumpButton(in FontSet fonts)
     {
-        // a game-styled small button floating at the feed's bottom right; the leading spaces leave room for the arrow
+        var pal = ui.Theme.Palette;
+        var pack = ui.Theme.ResolvedIcons;
         var label = "    " + (newCount > 0 ? ui.JumpLabel(newCount) : "Newest") + "##jump";
         var size = PrimeTheme.ButtonSize(label, ButtonKind.Small);
         var pad = ImGui.GetStyle().FramePadding;
@@ -790,16 +1084,28 @@ internal sealed class FeedView
         var scrollbar = ImGui.GetStyle().ScrollbarSize;
         var pos = new Vector2(winPos.X + winSize.X - size.X - scrollbar - pad.X * 2, winPos.Y + winSize.Y - size.Y - pad.Y * 2);
         ImGui.SetCursorScreenPos(pos);
-        ImGui.PushStyleColor(ImGuiCol.Text, newCount > 0 ? PrimeColors.TextBright : PrimeColors.Text);
-        var clicked = PrimeTheme.SmallButton(label);
+        var txtCol = pal.Aesthetic == ChatAesthetic.Legacy
+            ? (newCount > 0 ? PrimeColors.TextBright : PrimeColors.Text)
+            : (newCount > 0 ? pal.BadgeInk : pal.TextPrimary);
+        ImGui.PushStyleColor(ImGuiCol.Text, txtCol);
+        var clicked = newCount > 0 && pal.Aesthetic != ChatAesthetic.Legacy
+            ? ui.Theme.PrimaryButton(label, size.X)
+            : ui.Theme.SmallButton(label);
         ImGui.PopStyleColor();
         var dl = ImGui.GetWindowDrawList();
-        var col = Theme.Pack(newCount > 0 ? Theme.Marker : Theme.Muted);
-        var arrow = Math.Min(size.Y * 0.5f, fonts.RegularSize * 0.6f);
-        var cx = pos.X + 6f * Theme.Scale + arrow * 0.5f;
-        var cy = pos.Y + size.Y * 0.5f;
-        dl.AddTriangleFilled(new Vector2(cx - arrow * 0.45f, cy - arrow * 0.25f), new Vector2(cx + arrow * 0.45f, cy - arrow * 0.25f), new Vector2(cx, cy + arrow * 0.35f), col);
-        PrimeTheme.Tooltip("Jump to the newest message (Ctrl+End, or R3 in controller mode)");
+        var col = Theme.Pack(newCount > 0 ? txtCol : ui.Theme.TextMuted);
+        var arrow = Math.Min(size.Y * 0.5f, fonts.RegularSize * 0.65f);
+        if (pack != ChatIconPack.TextTagsOnly && pal.Aesthetic != ChatAesthetic.Legacy)
+        {
+            ChatIcons.Draw(dl, ChatIconId.UiJump, pack, new Vector2(pos.X + 5f * Theme.Scale, pos.Y + (size.Y - arrow) * 0.5f), arrow, col);
+        }
+        else
+        {
+            var cx = pos.X + 6f * Theme.Scale + arrow * 0.5f;
+            var cy = pos.Y + size.Y * 0.5f;
+            dl.AddTriangleFilled(new Vector2(cx - arrow * 0.45f, cy - arrow * 0.25f), new Vector2(cx + arrow * 0.45f, cy - arrow * 0.25f), new Vector2(cx, cy + arrow * 0.35f), col);
+        }
+        ui.Theme.Tooltip("Jump to the newest message (Ctrl+End, or R3 in controller mode)");
         if (clicked) ScrollBottom();
     }
 
@@ -814,7 +1120,7 @@ internal sealed class FeedView
         }
         var view = View;
         stream.Reset(options, markerId, expanded, rows);
-        streamOk = filter.Length == 0 && stream.Append(view);
+        streamOk = filter.Length == 0 && !SceneFiltered && stream.Append(view);
         if (!streamOk) RowBuilder.Build(view, options, markerId, expanded, rows);
     }
 

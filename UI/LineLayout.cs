@@ -19,6 +19,8 @@ internal enum RunColour : byte
     /// <summary>Run.Colour (a party member's role colour on their name), unless the line takes a colour the player picked
     /// (Core.OwnColours): then that colour, as Core.PartyTags.NameColour says. Resolved at draw time like Channel.</summary>
     Role,
+    /// <summary>Luminous dialogue quote ink in Storybook RP mode.</summary>
+    Quote,
 }
 
 /// <summary>A styled piece of one visual line. X/W are relative to the line start.</summary>
@@ -40,6 +42,10 @@ internal struct Run
     /// <summary>An inline bitmap icon from gfdata.gfd / fonticon_ps5.tex (0 = none).</summary>
     public uint FontIcon;
     public float FontIconAspect;
+    /// <summary>Custom icon-pack icon drawn instead of Text when not None.</summary>
+    public ChatIconId CustomIcon;
+    /// <summary>Right-aligned header timestamp (Aether Glass).</summary>
+    public bool RightAligned;
 }
 
 /// <summary>A message laid out into visual lines for one width / font generation / settings version.</summary>
@@ -112,11 +118,25 @@ internal struct LayoutStyle
     public bool InlineGameIcons;
     public bool FontIconsReady;
     public Func<uint, float>? FontIconAspect;
+    public ChatAesthetic Aesthetic;
+    public ChatIconPack IconPack;
+    public bool ShowInlineIcons, ShowPlayerBadges, IsLightSurface;
+    public bool RpHighlightQuotes, RpDimOoc, RpHideTimestamps, RpHideNonRpIcons, RpColorSpeakerNames;
+    public RpStyle RpStyle;
+    private readonly int BaseFlagsKey =>
+        (InlineGameIcons ? (1 << 18) : 0) | (FontIconsReady ? (1 << 19) : 0)
+        | ((int)Clock << 10) | ((int)NameMode << 12) | ((GameLogNameType & 7) << 15)
+        | (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0)
+        | ((int)PartyTags << 5) | (Jobs is { Count: > 0 } ? 256 : 0) | (AllianceTags ? 512 : 0);
+
     /// <summary>The flags that change wrapping, as one number for the layout cache key (a setting that is not here never re-measures the feed).</summary>
-    public readonly int FlagsKey => (InlineGameIcons ? (1 << 18) : 0) | (FontIconsReady ? (1 << 19) : 0)
-                                    | ((int)Clock << 10) | ((int)NameMode << 12) | ((GameLogNameType & 7) << 15)
-                                    | (Timestamps ? 1 : 0) | (H24 ? 2 : 0) | (Seconds ? 4 : 0) | (BoldSenders ? 8 : 0) | (TextMarks ? 16 : 0)
-                                    | ((int)PartyTags << 5) | (Jobs is { Count: > 0 } ? 256 : 0) | (AllianceTags ? 512 : 0);
+    public readonly long FlagsKey =>
+        (long)BaseFlagsKey
+        | ((ShowInlineIcons ? 1L : 0L) << 20) | ((ShowPlayerBadges ? 1L : 0L) << 21) | ((IsLightSurface ? 1L : 0L) << 22)
+        | ((long)Aesthetic << 23) | ((long)IconPack << 27)
+        | ((RpHighlightQuotes ? 1L : 0L) << 31) | ((RpDimOoc ? 1L : 0L) << 32)
+        | ((RpHideTimestamps ? 1L : 0L) << 33) | ((RpHideNonRpIcons ? 1L : 0L) << 34)
+        | ((RpColorSpeakerNames ? 1L : 0L) << 35) | ((long)RpStyle << 36);
 }
 
 /// <summary>
@@ -127,6 +147,7 @@ internal sealed class LineLayout
 {
     private readonly List<Run> runs = new();
     private readonly List<int> lineStarts = new();
+    private readonly List<RpSpan> rpSpans = new();
     private FontSet fonts;
     private float x;
     private float indent;
@@ -153,20 +174,104 @@ internal sealed class LineLayout
 
         var mention = style.Mentions != null && style.Mentions.Matches(m);
         var timeWidth = 0f;
+        var sc = Theme.Scale;
+        var customIcons = style.IconPack is not (ChatIconPack.GameDefault or ChatIconPack.TextTagsOnly);
+        var isRp = style.Aesthetic == ChatAesthetic.Storybook;
+        var showTs = (style.Timestamps || longDate) && !(isRp && style.RpHideTimestamps && !longDate);
+        var effectiveWidth = width;
+
+        // Aesthetic-specific left gutter & timestamp columns
+        var leftGutter = 0f;
+        var hudTimeColW = 0f;
+        if (style.Aesthetic == ChatAesthetic.AetherGlass)
+            leftGutter = MathF.Ceiling(fonts.RegularSize * 1.55f + 6f * sc);
+        else if (style.Aesthetic == ChatAesthetic.Chronicle)
+            leftGutter = MathF.Ceiling(8f * sc);
+        else if (style.Aesthetic == ChatAesthetic.Storybook)
+            leftGutter = MathF.Ceiling((style.RpStyle == RpStyle.Casual ? 10f : 12f) * sc);
+        else if (style.Aesthetic == ChatAesthetic.TomestoneHud)
+        {
+            if (showTs)
+            {
+                hudTimeColW = MathF.Ceiling(TimeColumnWidth(style) + 10f * sc);
+                leftGutter = hudTimeColW + 6f * sc;
+            }
+            else
+            {
+                leftGutter = 6f * sc;
+            }
+        }
+
+        x = leftGutter;
 
         // A grouped line (same sender, same channel, close in time: Core.RowBuilder) keeps its time and tag in their
         // columns and leaves the name out, keeping its width: the text starts right under the first line's text.
-        if (style.Timestamps || longDate)
+        if (showTs)
         {
-            AddPiece(FormatTime(m.Time, style, longDate) + " ", FontRole.Small, RunColour.Muted, 0, null, false, true);
-            // one time column: every time takes the width of the widest, so the channel tags start at one x on every line
-            if (!longDate && x < width * 0.3f) x = Math.Max(x, TimeColumnWidth(style));
-            timeWidth = x;
+            if (style.Aesthetic == ChatAesthetic.AetherGlass)
+            {
+                if (header)
+                {
+                    var tsText = FormatTime(m.Time, style, longDate);
+                    var tsW = Measure(tsText, FontRole.Small);
+                    runs.Add(new Run { Text = tsText, X = 0, W = tsW, Colour = 0, ColourKind = RunColour.Muted, Font = FontRole.Small, RightAligned = true });
+                    effectiveWidth = Math.Max(40f, width - tsW - 14f * sc);
+                }
+            }
+            else if (style.Aesthetic == ChatAesthetic.TomestoneHud)
+            {
+                if (header)
+                {
+                    var tsText = FormatTime(m.Time, style, longDate);
+                    var tsW = Measure(tsText, FontRole.Small);
+                    runs.Add(new Run { Text = tsText, X = Math.Max(2f * sc, hudTimeColW - tsW - 4f * sc), W = tsW, Colour = 0, ColourKind = RunColour.Muted, Font = FontRole.Small });
+                }
+                else
+                {
+                    var dotW = Measure("·", FontRole.Small);
+                    runs.Add(new Run { Text = "·", X = Math.Max(2f * sc, hudTimeColW - dotW - 4f * sc), W = dotW, Colour = 0, ColourKind = RunColour.Muted, Font = FontRole.Small });
+                }
+                timeWidth = leftGutter;
+            }
+            else
+            {
+                AddPiece(FormatTime(m.Time, style, longDate) + " ", FontRole.Small, RunColour.Muted, 0, null, false, true);
+                if (!longDate && x - leftGutter < width * 0.3f)
+                {
+                    if (leftGutter > 0f) x = Math.Max(x, leftGutter + TimeColumnWidth(style));
+                    else x = Math.Max(x, TimeColumnWidth(style));
+                }
+                timeWidth = x;
+            }
         }
         if (tag)
         {
             var t = Channels.ShortTag(m.Channel);
-            if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
+            if (isRp)
+            {
+                var coreRp = m.Channel is ChatChannel.Say or ChatChannel.CustomEmote or ChatChannel.StandardEmote;
+                if (!(style.RpHideNonRpIcons && coreRp))
+                {
+                    if (customIcons)
+                        AddCustomIconRun(ChatThemes.ChannelIcon(m.Channel), fonts.SmallSize * 1.05f, RunColour.Muted, 0, null, 4f * sc);
+                    else if (t.Length > 0)
+                        AddPiece("[" + t + "] ", FontRole.Small, RunColour.Muted, 0, null, false, true);
+                }
+            }
+            else if (style.Aesthetic == ChatAesthetic.Chronicle && customIcons)
+            {
+                AddCustomIconRun(ChatThemes.ChannelIcon(m.Channel), fonts.SmallSize * 1.15f, RunColour.Channel, 0, null, 5f * sc);
+            }
+            else if (style.Aesthetic == ChatAesthetic.TomestoneHud)
+            {
+                if (customIcons)
+                    AddCustomIconRun(ChatThemes.ChannelIcon(m.Channel), fonts.SmallSize * 1.05f, RunColour.Channel, 0, null, 3f * sc);
+                if (t.Length > 0) AddPiece(t + "  ", FontRole.Small, RunColour.Channel, 0, null, false, true);
+            }
+            else if (style.Aesthetic != ChatAesthetic.AetherGlass)
+            {
+                if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
+            }
         }
         // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; its menu holds the player's)
         action = ActionLines.HidesName(m, style.TextMarks);
@@ -174,32 +279,75 @@ internal sealed class LineLayout
         who = who.WithNameFormat(style.NameMode, style.GameLogNameType);
         if (who.Shown)
         {
-            var senderFont = style.BoldSenders ? BoldOrRegular(who.Name) : FontRole.Regular;
+            var displayName = isRp && style.RpHideNonRpIcons ? who.Name : who.Name;
+            var worldOnly = m.SenderWorld;
+            var separateWorldIcon = customIcons && !(isRp && style.RpHideNonRpIcons) && worldOnly.Length > 0
+                && style.NameMode == NameDisplayMode.Full && displayName.EndsWith("@" + worldOnly, StringComparison.Ordinal);
+            var cleanDisplayName = separateWorldIcon ? displayName.Substring(0, displayName.Length - worldOnly.Length - 1) : displayName;
+            if (isRp && style.RpHideNonRpIcons && worldOnly.Length > 0 && cleanDisplayName.EndsWith("@" + worldOnly, StringComparison.Ordinal))
+                cleanDisplayName = cleanDisplayName.Substring(0, cleanDisplayName.Length - worldOnly.Length - 1);
+
+            ChatIconId badge = ChatIconId.None;
+            if (style.ShowPlayerBadges && customIcons)
+            {
+                if (Channels.GroupOf(m.Channel) == ChannelGroup.Gm) badge = ChatIconId.Gm;
+                else if (m.SenderIconId != 0) ChatThemes.TryMapBitmapFontIcon(m.SenderIconId, out badge);
+                if (badge != ChatIconId.None && isRp && style.RpHideNonRpIcons && badge is not (ChatIconId.Rp or ChatIconId.Gm))
+                    badge = ChatIconId.None;
+            }
+            var badgeSize = fonts.RegularSize * 0.92f;
+            var badgePad = 3f * sc;
+            var worldIcSize = fonts.SmallSize * 0.95f;
+            var worldIcPad = 2f * sc;
+
+            var senderFont = style.BoldSenders ? BoldOrRegular(cleanDisplayName) : FontRole.Regular;
             // a party member's tag (Core.PartyTags): the name in its role colour (a colour the player picked for the line
-            // wins, at draw time), the job icon or short name before it in the role colour
+            // wins, at draw time), the job icon or short name before it in the role colour; in Storybook RP, literary speaker tint when not in a party colour
             var party = who.Party;
             var nameKind = party.Colour.HasValue ? RunColour.Role : RunColour.Channel;
-            var nameCol = party.Colour.HasValue ? Theme.PackRgba(party.Colour.Value | 0xFF) : 0u;
+            if (!party.Colour.HasValue && isRp && style.RpColorSpeakerNames) nameKind = RunColour.Explicit;
+            var nameCol = party.Colour.HasValue ? Theme.PackRgba(party.Colour.Value | 0xFF)
+                : isRp && style.RpColorSpeakerNames ? Theme.PackRgba(RpSpeakerPalette.ColorRgbaFor(m.SenderName, style.IsLightSurface, style.RpStyle))
+                : 0u;
+            var sepKind = party.Colour.HasValue ? RunColour.Channel
+                : isRp && style.RpColorSpeakerNames && m.Channel != ChatChannel.CustomEmote && m.Channel != ChatChannel.StandardEmote ? RunColour.Explicit
+                : RunColour.Channel;
+            var sepCol = sepKind == RunColour.Explicit ? nameCol : 0u;
+
             if (header)
             {
                 var senderLink = LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld); // the name menu addresses them on their home world
+                if (badge != ChatIconId.None)
+                {
+                    var bCol = ChatIcons.DefaultSemanticColor(badge, style.IsLightSurface, 0xFFFFFFFFu);
+                    AddCustomIconRun(badge, badgeSize, RunColour.Explicit, bCol, null, badgePad);
+                }
                 if (who.Lead.Length > 0) AddPiece(who.Lead, FontRole.Regular, RunColour.Channel, 0, null, false, true);
                 if (who.Alliance.Length > 0) AddPiece(who.Alliance, FontRole.Small, RunColour.Channel, 0, senderLink, false, true);
                 if (party.Icon != 0) AddIcon(party.Icon, senderLink);
                 if (who.Job.Length > 0)
                     AddPiece(who.Job, FontRole.Small, party.Colour.HasValue ? RunColour.Explicit : RunColour.Muted, nameCol, senderLink, false, true);
-                AddPiece(who.Name, senderFont, nameKind, nameCol, senderLink, false, true);
-                AddPiece(who.Sep, FontRole.Regular, RunColour.Channel, 0, null, false, true);
+                AddPiece(cleanDisplayName, senderFont, nameKind, nameCol, senderLink, false, true);
+                if (separateWorldIcon)
+                {
+                    AddCustomIconRun(ChatIconId.CrossWorld, worldIcSize, RunColour.Muted, 0, senderLink, worldIcPad);
+                    AddPiece(worldOnly, FontRole.Small, RunColour.Muted, 0, senderLink, false, true);
+                }
+                AddPiece(who.Sep, FontRole.Regular, sepKind, sepCol, null, false, true);
             }
             else
             {
+                if (badge != ChatIconId.None) x += badgeSize + badgePad;
+                if (separateWorldIcon) x += worldIcSize + worldIcPad + Measure(worldOnly, FontRole.Small);
+                if (!ReferenceEquals(cleanDisplayName, who.Name)) x += Measure(cleanDisplayName, senderFont) - Measure(who.Name, senderFont);
                 x += Measure(who.Lead, FontRole.Regular) + Measure(who.Alliance, FontRole.Small)
                      + (party.Icon != 0 ? IconAdvance() : 0f) + Measure(who.Job, FontRole.Small)
                      + Measure(who.Name, senderFont) + Measure(who.Sep, FontRole.Regular);
             }
         }
         indent = x;
-        if (indent > width * 0.45f) indent = Math.Min(timeWidth, width * 0.45f);
+        if (indent > effectiveWidth * 0.45f) indent = Math.Min(Math.Max(leftGutter, timeWidth), effectiveWidth * 0.45f);
+        width = effectiveWidth;
 
         // body: pieces of the message's text with the style Discord's marks give them (Core.TextMarks), or one piece per
         // segment when the marks are switched off. Offsets are PlainText offsets, so a search hit lands on the right letters.
@@ -208,13 +356,22 @@ internal sealed class LineLayout
         foreach (var piece in pieces)
         {
             var seg = piece.Seg;
-            if (seg.InlineIcon != 0 && style.InlineGameIcons && style.FontIconAspect != null)
+            if (seg.InlineIcon != 0 && style.InlineGameIcons)
             {
-                var asp = style.FontIconAspect(seg.InlineIcon);
-                if (asp > 0f)
+                if (customIcons && style.ShowInlineIcons && ChatThemes.TryMapBitmapFontIcon(seg.InlineIcon, out var customBodyIcon))
                 {
-                    AddFontIcon(seg.InlineIcon, asp, seg.Link);
+                    var icCol = ChatIcons.DefaultSemanticColor(customBodyIcon, style.IsLightSurface, 0xFFFFFFFFu);
+                    AddCustomIconRun(customBodyIcon, fonts.RegularSize * 0.95f, RunColour.Explicit, icCol, seg.Link, 2f * sc);
                     continue;
+                }
+                if (style.FontIconAspect != null)
+                {
+                    var asp = style.FontIconAspect(seg.InlineIcon);
+                    if (asp > 0f)
+                    {
+                        AddFontIcon(seg.InlineIcon, asp, seg.Link);
+                        continue;
+                    }
                 }
             }
             var text = piece.Text;
@@ -229,16 +386,17 @@ internal sealed class LineLayout
             {
                 var a = Math.Max(matchStart, offset) - offset;
                 var b = Math.Min(matchEnd, segEnd) - offset;
-                if (a > 0) AddPiece(text.Substring(0, a), font, ck, col, seg.Link, false, false);
-                AddPiece(text.Substring(a, b - a), font, ck, col, seg.Link, true, false);
-                if (b < text.Length) AddPiece(text.Substring(b), font, ck, col, seg.Link, false, false);
+                if (a > 0) AddBodyText(text.Substring(0, a), font, ck, col, seg.Link, false, style, customIcons, m.Channel);
+                AddBodyText(text.Substring(a, b - a), font, ck, col, seg.Link, true, style, customIcons, m.Channel);
+                if (b < text.Length) AddBodyText(text.Substring(b), font, ck, col, seg.Link, false, style, customIcons, m.Channel);
             }
             else
             {
-                AddPiece(text, font, ck, col, seg.Link, false, false);
+                AddBodyText(text, font, ck, col, seg.Link, false, style, customIcons, m.Channel);
             }
         }
         mark = MarkStyle.None;
+        width = Math.Max(40f, availWidth);
 
         lineStarts.Add(runs.Count);
         var layout = new MessageLayout
@@ -308,6 +466,64 @@ internal sealed class LineLayout
         if (x + adv > width && x > indent + 0.5f) NewLine();
         runs.Add(new Run { Text = "", X = x, W = adv, ColourKind = RunColour.Channel, Font = FontRole.Regular, Link = link, Style = mark, FontIcon = iconId, FontIconAspect = aspect });
         x += adv;
+    }
+
+    private void AddCustomIconRun(ChatIconId icon, float iconSize, RunColour ck, uint col, LinkInfo? link, float padAfter, bool match = false)
+    {
+        var totalW = iconSize + padAfter;
+        if (x + totalW > width && x > indent + 0.5f) NewLine();
+        runs.Add(new Run { Text = "", X = x, W = iconSize, Colour = col, ColourKind = ck, Font = FontRole.Regular, Link = link, Match = match, Style = mark, CustomIcon = icon });
+        x += totalW;
+    }
+
+    private void AddBodyText(string text, FontRole font, RunColour ck, uint col, LinkInfo? link, bool match, in LayoutStyle style, bool customIcons, ChatChannel channel)
+    {
+        if (style.Aesthetic == ChatAesthetic.Storybook
+            && (style.RpHighlightQuotes || style.RpDimOoc)
+            && ck == RunColour.Channel
+            && link == null
+            && mark == MarkStyle.None
+            && RpTextParser.IsRpProseChannel(channel))
+        {
+            RpTextParser.Split(text, rpSpans);
+            for (var sIdx = 0; sIdx < rpSpans.Count; sIdx++)
+            {
+                var sp = rpSpans[sIdx];
+                var piece = sp.Start == 0 && sp.Length == text.Length ? text : text.Substring(sp.Start, sp.Length);
+                var spCk = sp.Kind switch
+                {
+                    RpSpanKind.Quote when style.RpHighlightQuotes => RunColour.Quote,
+                    RpSpanKind.Ooc when style.RpDimOoc => RunColour.Muted,
+                    _ => ck,
+                };
+                AddInlineOrText(piece, font, spCk, spCk == ck ? col : 0u, link, match, style, customIcons);
+            }
+            return;
+        }
+        AddInlineOrText(text, font, ck, col, link, match, style, customIcons);
+    }
+
+    private void AddInlineOrText(string text, FontRole font, RunColour ck, uint col, LinkInfo? link, bool match, in LayoutStyle style, bool customIcons)
+    {
+        if (!style.ShowInlineIcons || !customIcons)
+        {
+            AddPiece(text, font, ck, col, link, match, false);
+            return;
+        }
+        var linkKind = link?.Kind ?? LinkKind.None;
+        var pos = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c is < (char)0xE000 or > (char)0xF8FF) continue;
+            if (!ChatThemes.TryMapSeIconChar(c, linkKind, out var iconId)) continue;
+            if (i > pos) AddPiece(text.Substring(pos, i - pos), font, ck, col, link, match, false);
+            var iconCol = ChatIcons.DefaultSemanticColor(iconId, style.IsLightSurface, ck == RunColour.Explicit ? col : 0xFFFFFFFFu);
+            var iconCk = iconCol != 0xFFFFFFFFu ? RunColour.Explicit : ck;
+            AddCustomIconRun(iconId, fonts.RegularSize * 0.96f, iconCk, iconCol, link, 2f * Theme.Scale, match);
+            pos = i + 1;
+        }
+        if (pos < text.Length) AddPiece(text.Substring(pos), font, ck, col, link, match, false);
     }
 
     private void AddPiece(string text, FontRole font, RunColour ck, uint col, LinkInfo? link, bool match, bool noBreak)

@@ -77,14 +77,31 @@ internal static class Theme
     public static Vector4 WithAlpha(Vector4 c, float a) => new(c.X, c.Y, c.Z, a);
 
     /// <summary>The game's item rarity colours, UIColor 549/551/553/555/561 (1 white, 2 green, 3 blue, 4 purple, 7 pink).</summary>
-    public static Vector4 Rarity(byte rarity) => rarity switch
+    public static Vector4 Rarity(byte rarity) => Rarity(rarity, isLight: false);
+
+    /// <summary>Light-surface-aware rarity colours so item names stay readable on bright custom themes.</summary>
+    public static Vector4 Rarity(byte rarity, bool isLight)
     {
-        2 => PrimeColors.Rgb(0xC0FFC0),
-        3 => PrimeColors.Rgb(0x5990FF),
-        4 => PrimeColors.Purple,
-        7 => PrimeColors.Rgb(0xFA89B6),
-        _ => PrimeColors.Rgb(0xF3F3F3),
-    };
+        if (!isLight)
+        {
+            return rarity switch
+            {
+                2 => PrimeColors.Rgb(0xC0FFC0),
+                3 => PrimeColors.Rgb(0x5990FF),
+                4 => PrimeColors.Purple,
+                7 => PrimeColors.Rgb(0xFA89B6),
+                _ => PrimeColors.Rgb(0xF3F3F3),
+            };
+        }
+        return rarity switch
+        {
+            2 => PrimeColors.Rgb(0x15803D),
+            3 => PrimeColors.Rgb(0x1D4ED8),
+            4 => PrimeColors.Rgb(0x7E22CE),
+            7 => PrimeColors.Rgb(0xBE185D),
+            _ => PrimeColors.Rgb(0x18181B),
+        };
+    }
 
     /// <summary>
     /// A horizontal rule on the draw list that fades between two alphas (left to right): day dividers fade out

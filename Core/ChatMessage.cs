@@ -58,6 +58,9 @@ public sealed class ChatMessage
     /// <summary>True when the local player sent it (Source == LocalPlayer or outgoing tell, or the sender is the local player).</summary>
     public bool FromLocalPlayer { get; init; }
 
+    /// <summary>Optional player status BitmapFontIcon id (sprout, returner, mentor, RP, party lead); 0 if none.</summary>
+    public uint SenderIconId { get; init; }
+
     /// <summary>Message body as styled runs. Never null; may be empty.</summary>
     public IReadOnlyList<Segment> Segments { get; init; } = Array.Empty<Segment>();
 

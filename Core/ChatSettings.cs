@@ -20,7 +20,7 @@ public sealed class ChatSettings
     // ---- appearance ----
     public FontChoice Font { get; set; } = FontChoice.DalamudDefault;
     /// <summary>Font size in pixels before global scale. Clamped 12..40 by the UI.</summary>
-    public float FontSizePx { get; set; } = 18f;
+    public float FontSizePx { get; set; } = 16f;
     public bool ShowTimestamps { get; set; } = true;
     public TimestampClock TimestampClock { get; set; } = TimestampClock.Local;
     public bool Use24HourClock { get; set; } = true;
@@ -40,11 +40,11 @@ public sealed class ChatSettings
     public const int DefaultGroupWindowSeconds = 60;
     public bool DayDividers { get; set; } = true;
     /// <summary>Window background opacity 0.2..1.</summary>
-    public float WindowOpacity { get; set; } = 0.9f;
+    public float WindowOpacity { get; set; } = 0.86f;
     public bool DimWhenIdle { get; set; }
-    public int IdleSeconds { get; set; } = 20;
+    public int IdleSeconds { get; set; } = 30;
     /// <summary>Opacity multiplier while idle (no hover, no focus, no new message for IdleSeconds).</summary>
-    public float IdleOpacity { get; set; } = 0.35f;
+    public float IdleOpacity { get; set; } = 0.50f;
     /// <summary>Use the colours from the game's Log Window settings when the player has not overridden a channel.</summary>
     public bool UseGameColours { get; set; } = true;
     /// <summary>Per-channel colour overrides, 0xRRGGBBAA.</summary>
@@ -157,6 +157,8 @@ public sealed class ChatSettings
     public SendChannel AutoChannelParty { get; set; } = SendChannel.Party;
     /// <summary>Channel in an alliance (alliance raids and other duties of several parties).</summary>
     public SendChannel AutoChannelAlliance { get; set; } = SendChannel.Alliance;
+    /// <summary>Optional message after a duty is completed (Core/GgMessage.cs; off by default).</summary>
+    public GgSettings Gg { get; set; } = new();
 
     // ---- look ----
     /// <summary>Dim the window whenever the mouse is not over it (new messages do not wake it up).</summary>
@@ -171,6 +173,52 @@ public sealed class ChatSettings
     public bool HideTitleBar { get; set; }
     /// <summary>The game's own font (Axis) for the tab row, its menus and the headings in PrimeChat's windows. The chat text uses <see cref="Font"/>.</summary>
     public bool GameFontForUi { get; set; } = true;
+
+    // ---- visual style, recolour & custom icons ----
+    /// <summary>Chat window layout &amp; visual aesthetic. Defaults to AetherGlass; Legacy keeps the original look.</summary>
+    public ChatAesthetic Aesthetic { get; set; } = ChatAesthetic.AetherGlass;
+    /// <summary>Primary accent colour (0xRRGGBBAA) used by the active aesthetic.</summary>
+    public uint AccentColor { get; set; } = 0x56CCF2FF;
+    /// <summary>Base window surface tint (0xRRGGBBAA) used to derive cards, borders, and auto light/dark contrast.</summary>
+    public uint SurfaceColor { get; set; } = 0x0B1220FF;
+    /// <summary>Use style-matched custom icons instead of the game's default glyphs.</summary>
+    public bool UseCustomIcons { get; set; } = true;
+    /// <summary>Icon pack selection (FollowStyle picks the pack matching Aesthetic).</summary>
+    public ChatIconPack IconPack { get; set; } = ChatIconPack.FollowStyle;
+    public bool ShowTabIcons { get; set; } = true;
+    public bool ShowInlineIcons { get; set; } = true;
+    public bool ShowPlayerBadges { get; set; } = true;
+    public bool HoverQuickActions { get; set; } = true;
+    /// <summary>First-run style &amp; icon setup wizard completed.</summary>
+    public bool SetupCompleted { get; set; }
+
+    // ---- roleplay (Storybook) ----
+    /// <summary>Highlight spoken "dialogue quotes" inside RP narration in bright crisp ink.</summary>
+    public bool RpHighlightQuotes { get; set; } = true;
+    /// <summary>Softly dim (( OOC )) / [[ OOC ]] / [OOC] notes so out-of-character talk never breaks immersion.</summary>
+    public bool RpDimOoc { get; set; } = true;
+    /// <summary>Hide timestamps in the feed in Storybook mode (right-click "Copy with time" still includes them).</summary>
+    public bool RpHideTimestamps { get; set; } = true;
+    /// <summary>Hide combat/gameplay badges (Mentor, Sprout, Party Lead), [S]/[Em] tags, @World labels, and non-RP header buttons in Storybook mode.</summary>
+    public bool RpHideNonRpIcons { get; set; } = true;
+    /// <summary>Give each speaker a subtle consistent literary name colour so crowded scenes stay readable.</summary>
+    public bool RpColorSpeakerNames { get; set; } = true;
+    /// <summary>Extra breathing room between RP lines in Storybook mode.</summary>
+    public bool RpParagraphSpacing { get; set; } = true;
+    /// <summary>Show compact 1-click RP channel pills (Say | Emote | Party | Tell | (( OOC ))) above the composer.</summary>
+    public bool RpQuickChannelBar { get; set; } = true;
+    /// <summary>Always show the live UTF-8 byte counter &amp; progress bar while composing in Storybook mode.</summary>
+    public bool RpAlwaysShowByteMeter { get; set; } = true;
+
+    // Saved style snapshots for instant 1-click "RP" toggle back and forth
+    public RpStyle RpStyle { get; set; } = RpStyle.Casual;
+    public ChatAesthetic LastNonRpAesthetic { get; set; } = ChatAesthetic.AetherGlass;
+    public uint LastNonRpAccentColor { get; set; } = 0x56CCF2FF;
+    public uint LastNonRpSurfaceColor { get; set; } = 0x0B1220FF;
+    public float LastNonRpWindowOpacity { get; set; } = 0.86f;
+    public uint RpAccentColor { get; set; } = 0xF4A261FF;
+    public uint RpSurfaceColor { get; set; } = 0x191412FF;
+    public float RpWindowOpacity { get; set; } = 0.88f;
 
     // ---- layout (2026-12-12 tester requests) ----
     /// <summary>The input bar's channel picker: the short tag with a tray of every channel (default), or the full name in a list.</summary>
@@ -316,6 +364,11 @@ public sealed class ChatSettings
         if (!Enum.IsDefined(ItemLinkHover)) ItemLinkHover = ItemHoverStyle.GameTooltip;
         if (!Enum.IsDefined(TimestampClock)) TimestampClock = TimestampClock.Local;
         if (!Enum.IsDefined(NameDisplay)) NameDisplay = NameDisplayMode.Full;
+        if (!Enum.IsDefined(Aesthetic)) Aesthetic = ChatAesthetic.AetherGlass;
+        if (!Enum.IsDefined(RpStyle)) RpStyle = RpStyle.Casual;
+        if (!Enum.IsDefined(IconPack)) IconPack = ChatIconPack.FollowStyle;
+        if ((AccentColor & 0xFF) == 0) AccentColor = ChatThemes.DefaultPreset(Aesthetic, RpStyle).AccentRgba;
+        if ((SurfaceColor & 0xFF) == 0) SurfaceColor = ChatThemes.DefaultPreset(Aesthetic, RpStyle).SurfaceRgba;
     }
 }
 
@@ -335,7 +388,7 @@ public sealed class ExtraWindowConfig
 public static class ConfigMigration
 {
     /// <summary>The config version this build writes.</summary>
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 8;
 
     /// <summary>The group window's default before config v6.</summary>
     internal const int OldGroupWindowSeconds = 180;
@@ -379,6 +432,11 @@ public static class ConfigMigration
             // v7 (2026-12-12, loot notices split): gil is its own channel (ChatChannel.LootGil). A tab that showed loot notices
             // shows gil too, and history that skipped loot notices skips gil too: nothing changes until the player chooses.
             LootKinds.AddGilWhereLoot(s);
+        }
+        if (version < 8)
+        {
+            // v8: introduce the 3 new aesthetics, custom icon packs & Storybook RP styles, greeting existing players once with Setup Wizard.
+            s.SetupCompleted = false;
         }
         version = CurrentVersion;
         return true;

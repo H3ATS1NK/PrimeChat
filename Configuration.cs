@@ -213,6 +213,20 @@ public sealed class Configuration : IPluginConfiguration
         s.HistoryMaxTotalMb = Math.Clamp(s.HistoryMaxTotalMb, 8, 4096);
         s.HistoryMaxFileMb = Math.Clamp(s.HistoryMaxFileMb, 1, 64);
         s.RestoreOnStart = Math.Clamp(s.RestoreOnStart, 0, 20_000);
+        if (!Enum.IsDefined(s.Aesthetic)) s.Aesthetic = ChatAesthetic.AetherGlass;
+        if (!Enum.IsDefined(s.RpStyle)) s.RpStyle = RpStyle.Casual;
+        if (!Enum.IsDefined(s.LastNonRpAesthetic) || s.LastNonRpAesthetic == ChatAesthetic.Storybook) s.LastNonRpAesthetic = ChatAesthetic.AetherGlass;
+        if (!Enum.IsDefined(s.IconPack)) s.IconPack = ChatIconPack.FollowStyle;
+        if ((s.AccentColor & 0xFF) == 0) s.AccentColor = ChatThemes.DefaultPreset(s.Aesthetic, s.RpStyle).AccentRgba;
+        if ((s.SurfaceColor & 0xFF) == 0) s.SurfaceColor = ChatThemes.DefaultPreset(s.Aesthetic, s.RpStyle).SurfaceRgba;
+        if ((s.LastNonRpAccentColor & 0xFF) == 0) s.LastNonRpAccentColor = ChatThemes.DefaultPreset(s.LastNonRpAesthetic).AccentRgba;
+        if ((s.LastNonRpSurfaceColor & 0xFF) == 0) s.LastNonRpSurfaceColor = ChatThemes.DefaultPreset(s.LastNonRpAesthetic).SurfaceRgba;
+        if (!float.IsFinite(s.LastNonRpWindowOpacity)) s.LastNonRpWindowOpacity = ChatThemes.DefaultPreset(s.LastNonRpAesthetic).Opacity;
+        s.LastNonRpWindowOpacity = Math.Clamp(s.LastNonRpWindowOpacity, 0.2f, 1f);
+        if ((s.RpAccentColor & 0xFF) == 0) s.RpAccentColor = ChatThemes.DefaultPreset(ChatAesthetic.Storybook, s.RpStyle).AccentRgba;
+        if ((s.RpSurfaceColor & 0xFF) == 0) s.RpSurfaceColor = ChatThemes.DefaultPreset(ChatAesthetic.Storybook, s.RpStyle).SurfaceRgba;
+        if (!float.IsFinite(s.RpWindowOpacity)) s.RpWindowOpacity = ChatThemes.DefaultPreset(ChatAesthetic.Storybook, s.RpStyle).Opacity;
+        s.RpWindowOpacity = Math.Clamp(s.RpWindowOpacity, 0.2f, 1f);
         s.RepairLayout();
     }
 }

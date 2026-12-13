@@ -81,7 +81,7 @@ public sealed class Plugin : IDalamudPlugin
             Host.Start(Ui);
             Svc.Commands.AddHandler(Command, new CommandInfo(OnCommand)
             {
-                HelpMessage = "Open or close Prime Chat. /pchat settings (or config): the settings window · /pchat focus: put the cursor in the input box · /pchat reply (or r): start a tell to whoever last sent you one · /pchat pad: controller mode on or off (Start leaves it) · /pchat popout (or window): the desktop window",
+                HelpMessage = "Open or close Prime Chat. /pchat rp: toggle RP mode · /pchat settings (or config): the settings window · /pchat setup: style & icon setup wizard · /pchat focus: put the cursor in the input box · /pchat reply (or r): start a tell to whoever last sent you one · /pchat pad: controller mode on or off (Start leaves it) · /pchat popout (or window): the desktop window",
             });
         }
         catch
@@ -125,6 +125,8 @@ public sealed class Plugin : IDalamudPlugin
             {
                 case "": Ui.Toggle(); break;
                 case "settings": case "config": Ui.OpenSettings(); break;
+                case "setup": case "wizard": Ui.OpenSetupWizard(); break;
+                case "rp": Ui.Open(); Ui.ToggleRpMode(); break;
                 case "focus": Ui.FocusInput(); break;
                 case "reply": case "r": Ui.ReplyToLastTell(); break;
                 case "pad": Ui.TogglePadMode(); break;

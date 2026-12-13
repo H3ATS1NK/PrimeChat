@@ -60,20 +60,20 @@ internal sealed class UrlConfirm
             if (international)
                 ImGui.TextColored(Theme.Warning, "This address uses international characters (in chat it looked like \"" + unicodeHost
                                                  + "\"). Lookalike letters can imitate a real site: check the address above.");
-            ImGui.TextColored(Theme.Muted, u);
+            ImGui.TextColored(ui.Theme.TextMuted, u);
             ImGui.PopTextWrapPos();
             ImGui.Spacing();
-            PrimeTheme.Muted("Links come from other players. Only open ones you trust.");
+            ui.Theme.Muted("Links come from other players. Only open ones you trust.");
             ImGui.Spacing();
 
-            if (PrimeTheme.SecondaryButton("Open in browser"))
+            if (ui.Theme.SecondaryButton("Open in browser"))
             {
                 if (UrlDetector.IsSafeToOpen(u)) ui.Host.OpenUrl(u);
                 url = null;
                 ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();
-            if (PrimeTheme.SecondaryButton("Copy"))
+            if (ui.Theme.SecondaryButton("Copy"))
             {
                 ImGui.SetClipboardText(u);
                 ui.SetStatus("Link copied.", StatusKind.Info);
@@ -82,7 +82,7 @@ internal sealed class UrlConfirm
             }
             ImGui.SameLine();
             if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
-            var cancel = PrimeTheme.SecondaryButton("Cancel");
+            var cancel = ui.Theme.SecondaryButton("Cancel");
             ImGui.SetItemDefaultFocus();
             if (cancel || ImGui.IsKeyPressed(ImGuiKey.Escape) || (ui.PadMode && ui.PadBackPressed))
             {

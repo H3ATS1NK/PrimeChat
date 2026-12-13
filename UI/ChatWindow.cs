@@ -23,10 +23,16 @@ namespace PrimeChat.UI;
 internal sealed class ChatWindow : Window
 {
     private const string PopOutHelpPopup = "Pop out##pc_popouthelp";
+    private const string SceneExportPopup = "RP Scene Export##pc_rpexp";
     private const ImGuiWindowFlags BaseFlags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
 
     private readonly ChatUi ui;
     private readonly FeedView feed;
+    private readonly List<ChatMessage> exportScratch = new();
+    private bool openSceneExport;
+    private bool exportIncludeOoc;
+    private bool exportIncludeTime;
+    private bool exportPinnedOnly;
     private long drawnAt;
     private long lastActivity;
     private long lastVersion = -1;
@@ -36,6 +42,8 @@ internal sealed class ChatWindow : Window
     private bool needVisit = true;
     private string? shownTabId;
     private bool pushed;
+    private bool themePushed;
+    private bool borderPushed;
     private bool filterOpen;
     private bool filterFocus;
     private bool filterActive; // the filter box had the keyboard last frame
@@ -257,8 +265,9 @@ internal sealed class ChatWindow : Window
             var s = ui.Host.Settings;
             var hoverDim = s.DimWhenNotHovered && !IsHovered && !IsFocused && !ui.Input.Active && !ui.PadKeyboard.IsOpen;
             BgAlpha = Math.Clamp(s.WindowOpacity, 0.2f, 1f) * (idle || hoverDim ? Math.Clamp(s.IdleOpacity, 0.05f, 1f) : 1f);
+            var hideTitle = s.HideTitleBar || s.Aesthetic != ChatAesthetic.Legacy;
             Flags = BaseFlags
-                    | (s.HideTitleBar ? ImGuiWindowFlags.NoTitleBar : ImGuiWindowFlags.None)
+                    | (hideTitle ? ImGuiWindowFlags.NoTitleBar : ImGuiWindowFlags.None)
                     | (s.LockWindow ? (ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize) : ImGuiWindowFlags.None)
                     | (s.ClickThrough ? ImGuiWindowFlags.NoMouseInputs : ImGuiWindowFlags.None);
             if (uncollapseFrames > 0)
@@ -273,14 +282,17 @@ internal sealed class ChatWindow : Window
             }
             PreparePopOut(s);
             UpdatePadButton(s);
-            PrimeTheme.PushWindow(compact: s.CompactMode, bgAlpha: BgAlpha);
-            pushed = true;
-            if (s.NoBorder)
+            if (s.Aesthetic == ChatAesthetic.Legacy)
             {
-                // popped in PostDraw before the theme, like the theme itself (Dalamud keeps PreDraw..PostDraw balanced);
-                // the on-screen keyboard, a window begun inside this one, is borderless with it
-                ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
-                borderPushed = true;
+                ui.Theme.Sync(s);
+                PrimeTheme.PushWindow(compact: s.CompactMode, bgAlpha: BgAlpha);
+                pushed = true;
+                if (s.NoBorder) { ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f); borderPushed = true; }
+            }
+            else
+            {
+                ui.Theme.PushWindow(s, BgAlpha ?? Math.Clamp(s.WindowOpacity, 0.2f, 1f), isChatWindow: true, noBorder: s.NoBorder);
+                themePushed = true;
             }
         }
         catch (Exception ex)
@@ -289,10 +301,24 @@ internal sealed class ChatWindow : Window
         }
     }
 
+    private void PopBorder()
+    {
+        if (!borderPushed) return;
+        borderPushed = false;
+        ImGui.PopStyleVar();
+    }
+
     public override void PostDraw()
     {
         RunCloseGate();
         // Dalamud calls PostDraw even when the window is collapsed, so the pushes stay balanced.
+        if (themePushed)
+        {
+            themePushed = false;
+            try { ui.Theme.PopWindow(); }
+            catch (Exception ex) { ui.ReportError(ex, "window post-draw"); }
+            return;
+        }
         PopBorder();
         if (!pushed) return;
         pushed = false;
@@ -376,17 +402,6 @@ internal sealed class ChatWindow : Window
         }
     }
 
-    private bool borderPushed;
-
-    /// <summary>Takes back the "No border" style (Settings > Appearance > No border), before the theme is popped.</summary>
-    private void PopBorder()
-    {
-        if (!borderPushed) return;
-        borderPushed = false;
-        try { ImGui.PopStyleVar(); }
-        catch (Exception ex) { ui.ReportError(ex, "window border"); }
-    }
-
     public override void Draw()
     {
         try
@@ -431,51 +446,106 @@ internal sealed class ChatWindow : Window
         var hoverDim = settings.DimWhenNotHovered && !IsHovered && !IsFocused && !ui.Input.Active && !ui.PadKeyboard.IsOpen;
         var alpha = idle || hoverDim ? Math.Clamp(0.5f * (1f + settings.IdleOpacity), 0.3f, 1f) : 1f;
 
+        ui.Theme.DrawWindowBackdrop(BgAlpha ?? Math.Clamp(settings.WindowOpacity, 0.2f, 1f));
         HandleKeys();
         NoticeTellTabCap(store, settings);
 
-        // ---- tabs (and their menus) in the game font when "Game font for the tab row, menus and buttons" is on.
-        // At the bottom (setting): drawn first all the same, at its place above the input bar, so the tab on screen is
-        // settled before the lines and the input are drawn (Core.WindowLayout); the cursor then goes back to the top.
-        var tabsBelow = settings.TabRow == TabRowPosition.Bottom;
-        var contentTop = ImGui.GetCursorPosY();
-        var tabRowY = contentTop;
-        if (tabsBelow)
+        if (settings.Aesthetic == ChatAesthetic.TomestoneHud)
         {
-            var below = ui.Input.Height + StatusHeight();
-            tabRowY = WindowLayout.BottomTabRowY(contentTop, ImGui.GetContentRegionAvail().Y, TabRowHeight(), below, ui.Fonts.LineHeight * 2);
-            ImGui.SetCursorPosY(tabRowY);
+            DrawTomestoneDeck(settings, store, alpha);
         }
-        DrawTabRow();
-        if (tabsBelow) ImGui.SetCursorPosY(contentTop);
-        var tab = Tabs.Current;
-        if (tab != null)
+        else
         {
-            if (tab.Id != shownTabId || needVisit)
+            // ---- tabs (and their menus) in the game font when "Game font for the tab row, menus and buttons" is on.
+            // At the bottom (setting): drawn first all the same, at its place above the input bar, so the tab on screen is
+            // settled before the lines and the input are drawn (Core.WindowLayout); the cursor then goes back to the top.
+            var tabsBelow = settings.TabRow == TabRowPosition.Bottom;
+            var statusH = StatusHeight();
+            var gap = settings.Aesthetic == ChatAesthetic.AetherGlass ? 6f * Theme.Scale : settings.Aesthetic is ChatAesthetic.Chronicle or ChatAesthetic.Storybook ? 4f * Theme.Scale : 0f;
+            var contentTop = ImGui.GetCursorPosY();
+            var tabRowY = contentTop;
+            if (tabsBelow)
             {
-                if (tab.Id != shownTabId) { filterOpen = false; filterBuf = ""; }
-                // a typed line follows the tab only when the player picked it (recorded by the tab bar, Core.TabLanding);
-                // a tab that left the row, and every step of the landing after it, keep the line's channel and person
-                var picked = shownTabId == null || (tab.Id != shownTabId && Tabs.Landing.TakePick(tab.Id));
-                var follow = InputAim.FollowsTab(picked, ui.Input.Draft);
-                shownTabId = tab.Id;
-                needVisit = false;
-                feed.BeginVisit(tab.Id, store.FirstUnreadId(tab.Id));
-                ui.Input.LoadTab(tab, follow);
+                var below = ui.Input.Height + statusH + gap;
+                tabRowY = WindowLayout.BottomTabRowY(contentTop, ImGui.GetContentRegionAvail().Y, TabRowHeight(), below, ui.Fonts.LineHeight * 2);
+                ImGui.SetCursorPosY(tabRowY);
             }
-            else ui.Input.RefreshPartner(tab);
-            if (!storeActiveSet || store.ActiveTabId != tab.Id)
+            DrawTabRow();
+            if (tabsBelow) ImGui.SetCursorPosY(contentTop);
+            var tab = Tabs.Current;
+            SyncTabVisit(tab, store);
+
+            DrawSearchOrFilter(tab);
+            if (ui.RpScene.Count > 0) DrawSceneBar();
+
+            // ---- feed / results
+            Vector2 feedSize;
+            if (tabsBelow)
             {
-                store.SetActiveTab(tab.Id);
-                storeActiveSet = true;
+                feedSize = new Vector2(0, WindowLayout.FeedHeightAbove(tabRowY, ImGui.GetCursorPosY(), ImGui.GetStyle().ItemSpacing.Y, ui.Fonts.LineHeight));
             }
+            else
+            {
+                var bottom = ui.Input.Height + statusH + gap;
+                feedSize = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y - bottom));
+            }
+            if (ui.Search.IsOpen) ui.Search.DrawResults(feedSize, ui.Fonts, alpha);
+            else if (settings.Aesthetic == ChatAesthetic.Storybook && ui.RpVeiled) DrawPrivacyVeil(feedSize, alpha);
+            else if (tab != null) feed.Draw(tab, feedSize, ui.Fonts, alpha);
+            else ImGui.Dummy(feedSize);
+
+            UpdateTellSeen(tab);
+
+            // the tab row at the bottom was drawn already: the input goes under it
+            if (tabsBelow) ImGui.SetCursorPosY(tabRowY + TabRowHeight());
+            else if (gap > 0f) ImGui.Dummy(new Vector2(0, gap * 0.5f));
+
+            // ---- input + status
+            ui.Input.Draw();
+            DrawStatus();
         }
 
-        // ---- search controls / quick filter
+        ui.Theme.DrawWindowFrame(alpha);
+
+        // ---- popups (window root: same ID stack for OpenPopup and BeginPopup)
+        ui.Links.DrawPopups();
+        ui.Url.Draw();
+        DrawPopOutHelp();
+        DrawSceneExportPopup();
+
+        // ---- the on-screen keyboard of controller mode (its own window beside this one; nothing when closed)
+        ui.PadKeys.Draw();
+    }
+
+    private void SyncTabVisit(TabDefinition? tab, ChatStore store)
+    {
+        if (tab == null) return;
+        if (tab.Id != shownTabId || needVisit)
+        {
+            if (tab.Id != shownTabId) { filterOpen = false; filterBuf = ""; }
+            // a typed line follows the tab only when the player picked it (recorded by the tab bar, Core.TabLanding);
+            // a tab that left the row, and every step of the landing after it, keep the line's channel and person
+            var picked = shownTabId == null || (tab.Id != shownTabId && Tabs.Landing.TakePick(tab.Id));
+            var follow = InputAim.FollowsTab(picked, ui.Input.Draft);
+            shownTabId = tab.Id;
+            needVisit = false;
+            feed.BeginVisit(tab.Id, store.FirstUnreadId(tab.Id));
+            ui.Input.LoadTab(tab, follow);
+        }
+        else ui.Input.RefreshPartner(tab);
+        if (!storeActiveSet || store.ActiveTabId != tab.Id)
+        {
+            store.SetActiveTab(tab.Id);
+            storeActiveSet = true;
+        }
+    }
+
+    private void DrawSearchOrFilter(TabDefinition? tab)
+    {
         if (ui.Search.IsOpen)
         {
             ui.Search.DrawControls(tab);
-            PrimeTheme.Divider(2f);
+            ui.Theme.Divider(2f);
         }
         else if (filterOpen && tab != null)
         {
@@ -485,39 +555,137 @@ internal sealed class ChatWindow : Window
         {
             filterActive = false;
         }
+    }
 
-        // ---- feed / results
-        Vector2 feedSize;
-        if (tabsBelow)
+    private void DrawPrivacyVeil(Vector2 feedSize, float alpha)
+    {
+        var pal = ui.Theme.Palette;
+        var sc = Theme.Scale;
+        var w = Math.Max(40f, feedSize.X > 0 ? feedSize.X : ImGui.GetContentRegionAvail().X);
+        var h = Math.Max(40f, feedSize.Y);
+        var p0 = ImGui.GetCursorScreenPos();
+        if (ImGui.BeginChild("##pc_rpveil", new Vector2(w, h), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
-            feedSize = new Vector2(0, WindowLayout.FeedHeightAbove(tabRowY, ImGui.GetCursorPosY(), ImGui.GetStyle().ItemSpacing.Y, ui.Fonts.LineHeight));
+            var dl = ImGui.GetWindowDrawList();
+            var center = p0 + new Vector2(w * 0.5f, h * 0.5f);
+            dl.AddRectFilled(p0, p0 + new Vector2(w, h), Theme.MulAlpha(Theme.Pack(pal.BgInset), alpha * 0.92f), 6f * sc);
+            dl.AddCircleFilled(center, Math.Min(w, h) * 0.36f, Theme.MulAlpha(Theme.Pack(pal.AccentSoft), alpha * 0.75f), 40);
+
+            var clicked = ImGui.InvisibleButton("##rp_veil_btn", new Vector2(w, h));
+            var hov = ImGui.IsItemHovered();
+            if (clicked) ui.RpVeiled = false;
+
+            var icSz = Math.Clamp(30f * sc, 20f, h * 0.25f);
+            ChatIcons.Draw(dl, ChatIconId.UiVeil, ui.Theme.ResolvedIcons,
+                new Vector2(center.X - icSz * 0.5f, center.Y - icSz - 16f * sc), icSz,
+                Theme.MulAlpha(Theme.Pack(pal.Accent), alpha * 0.95f));
+
+            const string title = "Scene Veiled";
+            const string sub = "Messages continue arriving quietly in the background.";
+            const string btnLbl = "Reveal Scene";
+            var titleSz = ImGui.CalcTextSize(title);
+            var subSz = ImGui.CalcTextSize(sub);
+            var btnTs = ImGui.CalcTextSize(btnLbl);
+            var gap = 4f * sc;
+
+            dl.AddText(new Vector2(center.X - titleSz.X * 0.5f, center.Y - 8f * sc), Theme.MulAlpha(Theme.Pack(pal.TextPrimary), alpha), title);
+            if (h > 110f * sc && w > subSz.X + 24f * sc)
+                dl.AddText(new Vector2(center.X - subSz.X * 0.5f, center.Y + titleSz.Y - 4f * sc), Theme.MulAlpha(Theme.Pack(pal.TextMuted), alpha), sub);
+
+            var pillW = btnTs.X + 24f * sc;
+            var pillH = Math.Max(24f * sc, btnTs.Y + 8f * sc);
+            var pillY = center.Y + titleSz.Y + (h > 110f * sc ? subSz.Y + gap : 4f * sc);
+            var pill0 = new Vector2(center.X - pillW * 0.5f, pillY);
+            var pill1 = pill0 + new Vector2(pillW, pillH);
+            var r = ui.Theme.ActiveRpStyle == RpStyle.Formal ? 3f * sc : pillH * 0.5f;
+            dl.AddRectFilled(pill0, pill1, Theme.MulAlpha(Theme.Pack(hov ? pal.Accent : pal.AccentMed), alpha), r);
+            dl.AddRect(pill0, pill1, Theme.MulAlpha(Theme.Pack(pal.AccentBorder), alpha), r);
+            dl.AddText(new Vector2(center.X - btnTs.X * 0.5f, pill0.Y + (pillH - btnTs.Y) * 0.5f),
+                Theme.MulAlpha(Theme.Pack(hov ? pal.BadgeInk : pal.TextPrimary), alpha), btnLbl);
         }
-        else
+        ImGui.EndChild();
+    }
+
+    private void DrawTomestoneDeck(ChatSettings settings, ChatStore store, float alpha)
+    {
+        var sc = Theme.Scale;
+        var pal = ui.Theme.Palette;
+        var pack = ui.Theme.ResolvedIcons;
+        var railW = settings.CompactMode ? 96f * sc : 122f * sc;
+
+        using (PrimeTheme.Font(PrimeFont.Body))
+            Tabs.DrawVerticalRail(railW);
+        ImGui.SameLine(0, 0);
+
+        if (ImGui.BeginChild("##pc_tdeck", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
         {
+            var tab = Tabs.Current;
+            SyncTabVisit(tab, store);
+
+            var hdrH = Math.Max(22f * sc, ImGui.GetFrameHeight());
+            var h0 = ImGui.GetCursorScreenPos();
+            var hW = ImGui.GetContentRegionAvail().X;
+            var dl = ImGui.GetWindowDrawList();
+            dl.AddRectFilled(h0, h0 + new Vector2(hW, hdrH), Theme.Pack(pal.BgInset));
+            dl.AddLine(new Vector2(h0.X, h0.Y + hdrH), new Vector2(h0.X + hW, h0.Y + hdrH), Theme.Pack(pal.Border));
+
+            var title = "// " + (tab?.Name ?? "CHAT").ToUpperInvariant();
+            dl.AddText(new Vector2(h0.X + 8f * sc, h0.Y + (hdrH - ImGui.GetTextLineHeight()) * 0.5f), Theme.Pack(pal.Accent), title);
+
+            var btnSz = Math.Max(18f * sc, hdrH - 4f * sc);
+            var rx = h0.X + hW - 4f * sc;
+            void TBtn(string id, ChatIconId ic, string tip, Action onClick, bool on = false)
+            {
+                rx -= btnSz;
+                ImGui.SetCursorScreenPos(new Vector2(rx, h0.Y + (hdrH - btnSz) * 0.5f));
+                if (ChatIcons.IconButton(id, ic, pack, btnSz, 12f * sc,
+                        Theme.Pack(on ? pal.Accent : pal.TextSecondary),
+                        Theme.Pack(on ? pal.AccentMed : pal.BgRaised),
+                        Theme.Pack(pal.BgHover), 0f, chamfer: true))
+                    onClick();
+                ui.Theme.Tooltip(tip);
+                rx -= 3f * sc;
+            }
+            TBtn("##tm_close", ChatIconId.UiClose, "Close Prime Chat (/pchat reopens)", RequestClose);
+            TBtn("##tm_cog", ChatIconId.UiSettings, "Settings", () => ui.OpenSettings());
+            TBtn("##tm_lock", ChatIconId.UiLock, settings.LockWindow ? "Unlock window" : "Lock window",
+                () => { settings.LockWindow = !settings.LockWindow; ui.Changed(false, layout: false); }, settings.LockWindow);
+            TBtn("##tm_pop", settings.PoppedOut ? ChatIconId.UiPopIn : ChatIconId.UiPopOut, "Pop out / Pop in", TogglePopOut, settings.PoppedOut);
+            if (PadButtonShown)
+                TBtn("##tm_pad", ChatIconId.UiGamepad, "Controller mode (/pchat pad)", () => ui.Pad.Toggle(), ui.Host.Pad.PadMode);
+            TBtn("##tm_flt", ChatIconId.UiFilter, "Quick filter (Alt+F)", () => ToggleFilter(fromButton: true));
+            TBtn("##tm_srch", ChatIconId.UiSearch, "Search (Ctrl+F)", () => ui.Search.ToggleFromButton(), ui.Search.IsOpen);
+
+            var rpBtnW = ImGui.CalcTextSize("RP").X + 12f * sc;
+            rx -= rpBtnW + 2f * sc;
+            var rpPos = new Vector2(rx, h0.Y + (hdrH - btnSz) * 0.5f);
+            ImGui.SetCursorScreenPos(rpPos);
+            if (ImGui.InvisibleButton("##tm_rp", new Vector2(rpBtnW, btnSz)))
+                ui.ToggleRpMode();
+            var rpHov = ImGui.IsItemHovered();
+            ThemeEngine.ChamferRectFilled(dl, rpPos, rpPos + new Vector2(rpBtnW, btnSz), 3f * sc, Theme.Pack(rpHov ? pal.BgHover : pal.BgRaised));
+            ThemeEngine.ChamferRect(dl, rpPos, rpPos + new Vector2(rpBtnW, btnSz), 3f * sc, Theme.Pack(rpHov ? pal.AccentBorder : pal.Border), 1f);
+            var rpTs = ImGui.CalcTextSize("RP");
+            dl.AddText(rpPos + new Vector2((rpBtnW - rpTs.X) * 0.5f, (btnSz - rpTs.Y) * 0.5f), Theme.Pack(rpHov ? pal.Accent : pal.TextSecondary), "RP");
+            ui.Theme.Tooltip("Switch to RP mode (Storybook layout, dialogue highlights, OOC muting, Scene Focus) (/pchat rp)");
+
+            ImGui.SetCursorScreenPos(new Vector2(h0.X, h0.Y + hdrH + 4f * sc));
+            DrawSearchOrFilter(tab);
+            if (ui.RpScene.Count > 0) DrawSceneBar();
+
             var statusH = StatusHeight();
-            var bottom = ui.Input.Height + statusH;
-            feedSize = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y - bottom));
+            var bottom = ui.Input.Height + statusH + 4f * sc;
+            var feedSize = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y - bottom));
+            if (ui.Search.IsOpen) ui.Search.DrawResults(feedSize, ui.Fonts, alpha);
+            else if (tab != null) feed.Draw(tab, feedSize, ui.Fonts, alpha);
+            else ImGui.Dummy(feedSize);
+
+            UpdateTellSeen(tab);
+
+            ui.Input.Draw();
+            DrawStatus();
         }
-        if (ui.Search.IsOpen) ui.Search.DrawResults(feedSize, ui.Fonts, alpha);
-        else if (tab != null) feed.Draw(tab, feedSize, ui.Fonts, alpha);
-        else ImGui.Dummy(feedSize);
-
-        UpdateTellSeen(tab);
-
-        // the tab row at the bottom was drawn already: the input goes under it
-        if (tabsBelow) ImGui.SetCursorPosY(tabRowY + TabRowHeight());
-
-        // ---- input + status
-        ui.Input.Draw();
-        DrawStatus();
-
-        // ---- popups (window root: same ID stack for OpenPopup and BeginPopup)
-        ui.Links.DrawPopups();
-        ui.Url.Draw();
-        DrawPopOutHelp();
-
-        // ---- the on-screen keyboard of controller mode (its own window beside this one; nothing when closed)
-        ui.PadKeys.Draw();
+        ImGui.EndChild();
     }
 
     private float tabRowH; // the tab row's height as last drawn (its gap below included)
@@ -555,8 +723,12 @@ internal sealed class ChatWindow : Window
         if (f.SmallSize <= 0) f.SmallSize = f.RegularSize * 0.85f;
         if (f.BoldSize <= 0) f.BoldSize = f.RegularSize;
         f.TextHeight = Math.Max(f.RegularSize, Math.Max(f.BoldSize, f.SmallSize));
-        // compact mode: the game's dense line gap
-        var gap = host.Settings.CompactMode ? Math.Max(1f, f.RegularSize * 0.06f) : Math.Max(2f, f.RegularSize * 0.18f);
+        // compact mode: the game's dense line gap; Storybook uses generous literary spacing
+        var gap = host.Settings.CompactMode
+            ? Math.Max(1f, f.RegularSize * 0.06f)
+            : (host.Settings.Aesthetic == ChatAesthetic.Storybook && host.Settings.RpParagraphSpacing
+                ? Math.Max(4f, f.RegularSize * 0.30f)
+                : Math.Max(2f, f.RegularSize * 0.18f));
         f.LineHeight = MathF.Ceiling(f.TextHeight + gap);
         ui.Fonts = f;
     }
@@ -985,6 +1157,139 @@ internal sealed class ChatWindow : Window
 
     internal FeedView Feed => feed;
 
+    // ------------------------------------------------------------------ RP scene bar & export
+
+    internal void OpenSceneExport()
+    {
+        openSceneExport = true;
+        exportPinnedOnly = ui.RpScene.FocusOnly && ui.RpScene.Count > 0;
+    }
+
+    private void DrawSceneBar()
+    {
+        var scene = ui.RpScene;
+        if (scene.Count == 0) return;
+        var pal = ui.Theme.Palette;
+        var sc = Theme.Scale;
+        var isLight = pal.IsLight;
+
+        var rightEdge = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(pal.Accent, "Scene:");
+
+        string? toUnpin = null;
+        var partners = scene.Partners;
+        for (var i = 0; i < partners.Count; i++)
+        {
+            var name = partners[i];
+            var btnLabel = name + " x";
+            var estW = PrimeTheme.ButtonSize(btnLabel, ButtonKind.Small).X + 6f * sc;
+            ImGui.SameLine(0, 4f * sc);
+            if (ImGui.GetCursorScreenPos().X + estW > rightEdge) ImGui.NewLine();
+            var pCol = ChatThemes.ToVec4(RpSpeakerPalette.ColorRgbaFor(name, isLight, ui.Theme.ActiveRpStyle));
+            ImGui.PushID("sp_" + i);
+            ImGui.PushStyleColor(ImGuiCol.Text, pCol);
+            var clicked = ui.Theme.SmallButton(btnLabel);
+            ImGui.PopStyleColor();
+            ui.Theme.Tooltip("Click to unpin " + name + " from RP scene.");
+            ImGui.PopID();
+            if (clicked) toUnpin = name;
+        }
+        if (toUnpin != null) scene.Unpin(toUnpin);
+
+        var focusOn = scene.FocusOnly;
+        var focusLabel = focusOn ? "Scene Only: ON##rp_focus" : "Scene Only##rp_focus";
+        var focusW = PrimeTheme.ButtonSize(focusLabel, ButtonKind.Small).X + 10f * sc;
+        ImGui.SameLine(0, 8f * sc);
+        if (ImGui.GetCursorScreenPos().X + focusW > rightEdge) ImGui.NewLine();
+        var clickedFocus = focusOn
+            ? ui.Theme.PrimaryButton(focusLabel)
+            : ui.Theme.SmallButton(focusLabel);
+        ui.Theme.Tooltip("Hide everyone except your pinned RP partners, yourself, and Tells (never alters saved tab filters).");
+        if (clickedFocus) scene.SetFocusOnly(!focusOn);
+
+        var clearW = PrimeTheme.ButtonSize("Clear", ButtonKind.Small).X + 6f * sc;
+        ImGui.SameLine(0, 4f * sc);
+        if (ImGui.GetCursorScreenPos().X + clearW > rightEdge) ImGui.NewLine();
+        if (ui.Theme.SmallButton("Clear##rp_clear")) scene.Clear();
+    }
+
+    private void DrawSceneExportPopup()
+    {
+        if (openSceneExport)
+        {
+            openSceneExport = false;
+            ImGui.OpenPopup(SceneExportPopup);
+        }
+        if (!ImGui.BeginPopupModal(SceneExportPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings)) return;
+        try
+        {
+            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
+
+            var tab = Tabs.Current;
+            feed.CopyTabMessages(exportScratch);
+
+            ui.Theme.Section("Roleplay Scene Log Exporter");
+            ui.Theme.Muted("Export clean story prose from \"" + (tab?.Name ?? "Current Tab") + "\" to your clipboard or a local file.");
+            ImGui.Spacing();
+
+            ImGui.Checkbox("Include (( OOC )) messages", ref exportIncludeOoc);
+            ImGui.Checkbox("Include timestamps", ref exportIncludeTime);
+            var hasPartners = ui.RpScene.Count > 0;
+            if (!hasPartners) ImGui.BeginDisabled(true);
+            ImGui.Checkbox("Pinned scene partners only (" + ui.RpScene.Count.ToString(CultureInfo.InvariantCulture) + " pinned)", ref exportPinnedOnly);
+            if (!hasPartners) ImGui.EndDisabled();
+
+            var opts = new RpSceneExporter.ExportOptions(
+                Markdown: true,
+                IncludeTimestamps: exportIncludeTime,
+                IncludeOoc: exportIncludeOoc,
+                Use24HourClock: ui.Host.Settings.Use24HourClock,
+                SceneTitle: tab != null ? "RP Scene — " + tab.Name : "RP Scene");
+            Func<ChatMessage, bool>? filter = exportPinnedOnly && hasPartners
+                ? m => m.FromLocalPlayer || Channels.IsTell(m.Channel) || ui.RpScene.IsPinned(m.SenderName)
+                : null;
+
+            var (mdText, lineCount) = RpSceneExporter.Format(exportScratch, opts, filter);
+
+            ImGui.Spacing();
+            ImGui.TextColored(lineCount > 0 ? ui.Theme.AccentCol : ui.Theme.TextMuted,
+                lineCount == 1 ? "Ready: 1 roleplay line" : "Ready: " + lineCount.ToString(CultureInfo.InvariantCulture) + " roleplay lines");
+            ImGui.Spacing();
+
+            var none = lineCount == 0;
+            if (ui.Theme.PrimaryButton("Copy Markdown##exp_md", disabled: none))
+            {
+                ImGui.SetClipboardText(mdText);
+                ui.SetStatus("Copied " + lineCount.ToString(CultureInfo.InvariantCulture) + " RP lines as Markdown.", StatusKind.Info);
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ui.Theme.SecondaryButton("Copy Plain Story##exp_txt", disabled: none))
+            {
+                var plainOpts = opts with { Markdown = false, SceneTitle = null };
+                var (plainText, _) = RpSceneExporter.Format(exportScratch, plainOpts, filter);
+                ImGui.SetClipboardText(plainText);
+                ui.SetStatus("Copied " + lineCount.ToString(CultureInfo.InvariantCulture) + " RP lines as plain story text.", StatusKind.Info);
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ui.Theme.SecondaryButton("Save .md File##exp_save", disabled: none))
+            {
+                var rel = ui.Host.SaveSceneLog(mdText, "md");
+                ui.SetStatus(rel != null ? "Saved RP scene locally to PrimeChat config/" + rel : "Could not save scene file.", rel != null ? StatusKind.Info : StatusKind.Warning);
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ui.Theme.SecondaryButton("Close##exp_close"))
+                ImGui.CloseCurrentPopup();
+        }
+        finally
+        {
+            ImGui.EndPopup();
+        }
+    }
+
     // ------------------------------------------------------------------ status line
 
     private string StatusText(out Vector4 colour)
@@ -1024,13 +1329,13 @@ internal sealed class ChatWindow : Window
         {
             // steady notice (no blinking): who sent the last tell, one press to answer
             ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(Theme.Accent, "Tell from " + from);
+            ImGui.TextColored(ui.Theme.AccentCol, "Tell from " + from);
             ImGui.SameLine();
-            if (PrimeTheme.SmallButton("Reply##pc_tellreply")) ui.ReplyToLastTell();
-            PrimeTheme.Tooltip("A tell to " + from + " in the input box (Ctrl+R, or /pchat reply).");
+            if (ui.Theme.SmallButton("Reply##pc_tellreply")) ui.ReplyToLastTell();
+            ui.Theme.Tooltip("A tell to " + from + " in the input box (Ctrl+R, or /pchat reply).");
             ImGui.SameLine();
-            if (PrimeTheme.SmallButton("Seen##pc_tellseen")) ui.TellSeenId = ui.Host.Store.LastIncomingTell.Id;
-            PrimeTheme.Tooltip("Hide this notice");
+            if (ui.Theme.SmallButton("Seen##pc_tellseen")) ui.TellSeenId = ui.Host.Store.LastIncomingTell.Id;
+            ui.Theme.Tooltip("Hide this notice");
         }
         var text = StatusText(out var colour);
         if (text.Length == 0) return;

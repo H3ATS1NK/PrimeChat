@@ -128,6 +128,13 @@ public interface IChatHost
     JobTable Jobs => JobTable.Empty;
     /// <summary>Game icon texture (cached by Dalamud). False while loading or unknown.</summary>
     bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size);
+    /// <summary>Loads an embedded PrimeChat icon-pack sprite atlas (cached by Dalamud). False while loading or unavailable.</summary>
+    bool TryGetIconPackAtlas(ChatIconPack pack, out ImTextureID texture, out Vector2 size)
+    {
+        texture = default;
+        size = default;
+        return false;
+    }
     bool FontIconsReady => false;
     float FontIconAspect(uint iconId) => 0f;
     bool TryGetFontIcon(uint iconId, out ImTextureID texture, out Vector2 uv0, out Vector2 uv1, out float aspect)
@@ -177,6 +184,8 @@ public interface IChatHost
     void SearchCommands(string query, System.Collections.Generic.List<CommandEntry> into, int max = 20) { into.Clear(); }
     /// <summary>Opens the history folder in Windows Explorer (local only).</summary>
     void OpenHistoryFolder();
+    /// <summary>Saves an exported RP scene transcript locally under {ConfigDir}/scenes/ (local only, never opens external processes).</summary>
+    string? SaveSceneLog(string content, string extension) => null;
 
     // ---- native chat ----
     /// <summary>True while B is currently keeping the game's chat log hidden.</summary>
@@ -218,6 +227,8 @@ public interface IChatUi : IDisposable
     bool IsOpen { get; }
     /// <summary>Controller mode's on-screen keyboard is open: Start sends the line there instead of leaving controller mode.</summary>
     bool PadKeyboardOpen => false;
+    /// <summary>Prime Chat's input box holds text or has the keyboard (an optional after-duty message waits).</summary>
+    bool InputBusy => false;
     /// <summary>PrimeChat's settled rectangle in game-client coordinates when drawn inside the game window; null when closed, collapsed or popped out.</summary>
     HudRect? InGameHudRect { get; }
     /// <summary>Populates <paramref name="into"/> with rectangles of open extra chat windows inside the game viewport.</summary>
@@ -225,6 +236,8 @@ public interface IChatUi : IDisposable
     void Toggle();
     void Open();
     void OpenSettings();
+    void OpenSetupWizard() { }
+    bool ToggleRpMode() => false;
     /// <summary>Open the window if needed and put the keyboard cursor in the input. prefill (e.g. "/tell Name@World ") replaces an EMPTY input only.</summary>
     void FocusInput(string? prefill = null);
     /// <summary>

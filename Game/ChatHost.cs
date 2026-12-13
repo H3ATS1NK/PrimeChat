@@ -52,6 +52,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     internal UpdateProfile Profile => prof;
     private readonly ItemLinkOffers offers;
     private readonly HideDiag diag = new();
+    private GgDriver? gg; // optional message after a duty is completed (created in Start)
 #if PRIMECHAT_DEV
     // Dev builds only (-p:PrimeChatDev=true): the companion pipe server and exe launcher, and the WPF window. A release
     // build does not contain this code at all (PrimeChat.csproj removes CompanionServer.cs, WpfSpike.cs and Desktop\).
@@ -218,6 +219,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             catch (Exception ex) { BridgeLog.Warn(ex, "tell error templates"); }
         });
         history.Start(Store, Math.Max(0, Settings.RestoreOnStart));
+        try { gg = new GgDriver(); } catch (Exception ex) { BridgeLog.Warn(ex, "gg: start"); }
     }
 
     // ================= IChatHost: model =================
@@ -421,6 +423,35 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public AchievementTooltip? GetAchievementTooltip(uint achievementId) => items.GetAchievementTooltip(achievementId);
     public string? GetRowName(LinkKind kind, uint rowId) => items.GetRowName(kind, rowId);
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size) => items.TryGetIcon(iconId, hq, out texture, out size);
+
+    public bool TryGetIconPackAtlas(ChatIconPack pack, out ImTextureID texture, out Vector2 size)
+    {
+        texture = default;
+        size = default;
+        var resName = pack switch
+        {
+            ChatIconPack.GameDefault => "PrimeChat.Assets.Icons.icons_default.png",
+            ChatIconPack.AetherGlass => "PrimeChat.Assets.Icons.icons_glass.png",
+            ChatIconPack.Chronicle => "PrimeChat.Assets.Icons.icons_chronicle.png",
+            ChatIconPack.TomestoneHud => "PrimeChat.Assets.Icons.icons_tomestone.png",
+            ChatIconPack.Storybook => "PrimeChat.Assets.Icons.icons_storybook.png",
+            _ => null,
+        };
+        if (resName == null) return false;
+        try
+        {
+            var shared = Svc.Textures.GetFromManifestResource(typeof(Plugin).Assembly, resName);
+            if (!shared.TryGetWrap(out var wrap, out _) || wrap == null) return false;
+            texture = wrap.Handle;
+            size = wrap.Size;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "icon pack atlas lookup");
+            return false;
+        }
+    }
     public bool FontIconsReady => fontIcons.Ready;
     public float FontIconAspect(uint iconId) => fontIcons.AspectOf(iconId);
     public bool TryGetFontIcon(uint iconId, out ImTextureID texture, out Vector2 uv0, out Vector2 uv1, out float aspect) =>
@@ -765,6 +796,37 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private Func<uint, bool, PendingItemLink>? makeLinkFn; // one delegate for the per-tick calls (no allocation per tick)
     public void OpenHistoryFolder() => links.OpenFolder(historyDirectory);
 
+    public string? SaveSceneLog(string content, string extension)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return null;
+        try
+        {
+            var baseDir = System.IO.Path.GetDirectoryName(historyDirectory) ?? historyDirectory;
+            var dir = System.IO.Path.Combine(baseDir, "scenes");
+            var ext = extension == "txt" ? "txt" : "md";
+            var fileName = "scene-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + "." + ext;
+            var fullPath = System.IO.Path.Combine(dir, fileName);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    System.IO.Directory.CreateDirectory(dir);
+                    System.IO.File.WriteAllText(fullPath, content);
+                }
+                catch (Exception ex)
+                {
+                    BridgeLog.Warn(ex, "save scene log");
+                }
+            });
+            return "scenes/" + fileName;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "save scene log");
+            return null;
+        }
+    }
+
     // ================= native chat =================
 
     public bool NativeChatHidden => hider.Hiding;
@@ -898,6 +960,24 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         catch (Exception ex) { BridgeLog.Warn(ex, "update: hud scoot"); }
         try { itemTip.Tick(frame, !scooter.ScootsTooltips); } catch (Exception ex) { BridgeLog.Warn(ex, "update: item tooltip"); }
         try { CheckChatOnScreen(ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: chat on screen"); }
+        // the optional duty complete message waits while the player types (Prime Chat's box, its controller
+        // keyboard, or the game's own chat input)
+        try
+        {
+            if (gg != null)
+            {
+                // the party list is read only while a completion is waiting (no reads, no allocation otherwise)
+                var others = 0;
+                if (loggedIn && gg.WantsParty)
+                {
+                    var own = Svc.PlayerState.ContentId;
+                    foreach (var m in Svc.Party)
+                        if (m != null && GgMessage.IsOtherPlayer((ulong)m.ContentId, own)) others++;
+                }
+                gg.Tick(this, others, groupFacts.InAlliance, NativeInputActiveNow || ui?.InputBusy == true || ui?.PadKeyboardOpen == true);
+            }
+        }
+        catch (Exception ex) { BridgeLog.Warn(ex, "update: gg"); }
         prof.Mark(2);
 
         if (loggedIn)
@@ -1193,6 +1273,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try { companion.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose companion"); }
 #endif
         try { desktop?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose desktop window"); }
+        try { gg?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose gg"); }
 #if PRIMECHAT_DEV
         try { wpfSpike?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose wpf spike"); }
 #endif

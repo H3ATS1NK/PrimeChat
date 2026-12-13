@@ -168,7 +168,7 @@ public class LootKindsTests
         };
         var v = 6;
         Assert.True(ConfigMigration.Apply(ref v, s));
-        Assert.Equal(7, v);
+        Assert.Equal(ConfigMigration.CurrentVersion, v);
         Assert.Contains(ChatChannel.LootGil, loot.Channels);
         Assert.DoesNotContain(ChatChannel.LootGil, say.Channels);
         Assert.Contains(ChatChannel.LootGil, hidden.Channels);

@@ -18,7 +18,7 @@ namespace PrimeChat.UI;
 /// </summary>
 internal sealed class SettingsWindow : Window
 {
-    private enum Section { Appearance, Colours, Tabs, Spam, Input, History, About }
+    private enum Section { Style, Appearance, Colours, Tabs, Spam, Input, History, About }
 
     private static readonly (string Label, int Vk)[] FocusKeys = BuildFocusKeys();
     private static readonly SpamCategory[] SpamCategories =
@@ -27,8 +27,26 @@ internal sealed class SettingsWindow : Window
         SpamCategory.Progress, SpamCategory.Emotes, SpamCategory.Npc, SpamCategory.LoginLogout, SpamCategory.Recruitment,
     };
 
+    private static readonly (ChatIconId Icon, string Label)[] AllIconPreview =
+    {
+        (ChatIconId.Hq, "HQ"), (ChatIconId.Collectible, "Collect"), (ChatIconId.ItemLink, "Item"),
+        (ChatIconId.MapFlag, "Flag"), (ChatIconId.AutoTranslate, "Auto-Tr"), (ChatIconId.CrossWorld, "World"),
+        (ChatIconId.Gil, "Gil"), (ChatIconId.Dice, "Roll"), (ChatIconId.Sprout, "Sprout"),
+        (ChatIconId.Returner, "Return"), (ChatIconId.MentorFull, "Mentor"), (ChatIconId.MentorBattle, "Battle"),
+        (ChatIconId.MentorTrade, "Trade"), (ChatIconId.PartyLead, "Leader"), (ChatIconId.Rp, "RP"),
+        (ChatIconId.Gm, "GM"), (ChatIconId.ChSay, "Say"), (ChatIconId.ChShout, "Shout"),
+        (ChatIconId.ChYell, "Yell"), (ChatIconId.ChTell, "Tell"), (ChatIconId.ChParty, "Party"),
+        (ChatIconId.ChAlliance, "Alliance"), (ChatIconId.ChFreeCompany, "FC"), (ChatIconId.ChLinkshell, "LS"),
+        (ChatIconId.UiSearch, "Search"), (ChatIconId.UiFilter, "Filter"), (ChatIconId.UiGamepad, "Pad"),
+        (ChatIconId.UiPopOut, "PopOut"), (ChatIconId.UiSettings, "Cog"), (ChatIconId.UiJump, "Jump"),
+        (ChatIconId.UiLock, "Lock"), (ChatIconId.Clock, "Clock"), (ChatIconId.Quest, "Quest"),
+        (ChatIconId.ChEmote, "Emote"), (ChatIconId.ChNovice, "Novice"), (ChatIconId.ChPvp, "PvP"),
+        (ChatIconId.UiScene, "Scene"), (ChatIconId.UiExport, "Export"), (ChatIconId.UiAdd, "Add"),
+        (ChatIconId.UiVeil, "Veil"),
+    };
+
     private readonly ChatUi ui;
-    private Section section = Section.Appearance;
+    private Section section = Section.Style;
     private string? selectedTabId;
     private bool onlyPlayerColours = true;
     private HistoryStats stats;
@@ -42,9 +60,9 @@ internal sealed class SettingsWindow : Window
     public SettingsWindow(ChatUi ui) : base("Prime Chat settings###PrimeChatSettings")
     {
         this.ui = ui;
-        Size = new Vector2(780, 540);
+        Size = new Vector2(860, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(560, 380), MaximumSize = new Vector2(4000, 4000) };
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 420), MaximumSize = new Vector2(4000, 4000) };
     }
 
     public void OpenAtTab(string tabId)
@@ -60,7 +78,7 @@ internal sealed class SettingsWindow : Window
     {
         try
         {
-            PrimeTheme.PushWindow();
+            ui.Theme.PushWindow(S, Math.Max(0.95f, S.WindowOpacity), isChatWindow: false);
             pushed = true;
         }
         catch (Exception ex)
@@ -73,7 +91,7 @@ internal sealed class SettingsWindow : Window
     {
         if (!pushed) return;
         pushed = false;
-        try { PrimeTheme.PopWindow(); }
+        try { ui.Theme.PopWindow(); }
         catch (Exception ex) { ui.ReportError(ex, "settings post-draw"); }
     }
 
@@ -91,18 +109,67 @@ internal sealed class SettingsWindow : Window
 
     private void DrawInner()
     {
-        var listW = ImGui.GetFontSize() * 10f;
+        ChatIcons.SyncAtlases(ui.Host);
+        var sc = Theme.Scale;
+        var pal = ui.Theme.Palette;
+        var pack = ui.Theme.ResolvedIcons;
+        var listW = Math.Max(155f * sc, ImGui.GetFontSize() * 10.5f);
+
         if (ImGui.BeginChild("##pc_sections", new Vector2(listW, 0), true))
         {
+            using (PrimeTheme.Font(PrimeFont.Bold))
+                ImGui.TextColored(ui.Theme.AccentCol, "PRIME CHAT");
+            ImGui.TextColored(ui.Theme.TextMuted, ChatThemes.DisplayName(S.Aesthetic));
+            ui.Theme.Divider(4f);
+
+            var dl = ImGui.GetWindowDrawList();
+            var rowH = Math.Max(26f * sc, ImGui.GetFrameHeight());
             foreach (Section s in Enum.GetValues(typeof(Section)))
-                if (ImGui.Selectable(SectionLabel(s), s == section)) section = s;
+            {
+                var active = s == section;
+                var p0 = ImGui.GetCursorScreenPos();
+                var w = ImGui.GetContentRegionAvail().X;
+                var p1 = p0 + new Vector2(w, rowH);
+                ImGui.PushID((int)s);
+                if (ImGui.InvisibleButton("##nav", p1 - p0)) section = s;
+                var hov = ImGui.IsItemHovered();
+                ImGui.PopID();
+
+                if (active)
+                {
+                    dl.AddRectFilled(p0, p1, Theme.Pack(pal.Aesthetic == ChatAesthetic.Legacy ? PrimeColors.Selection : pal.AccentSoft), 4f * sc);
+                    dl.AddRectFilled(p0, new Vector2(p0.X + 3f * sc, p1.Y), Theme.Pack(ui.Theme.AccentCol), 1.5f * sc);
+                }
+                else if (hov)
+                {
+                    dl.AddRectFilled(p0, p1, Theme.Pack(pal.Aesthetic == ChatAesthetic.Legacy ? PrimeColors.HoverGlow : pal.BgHover), 4f * sc);
+                }
+
+                var ic = SectionIcon(s);
+                var fg = Theme.Pack(active ? ui.Theme.TextPrimary : hov ? ui.Theme.TextPrimary : ui.Theme.TextMuted);
+                if (pack != ChatIconPack.TextTagsOnly)
+                    ChatIcons.Draw(dl, ic, pack, p0 + new Vector2(9f * sc, (rowH - 13f * sc) * 0.5f), 13f * sc, active ? Theme.Pack(ui.Theme.AccentCol) : fg);
+                dl.AddText(p0 + new Vector2((pack != ChatIconPack.TextTagsOnly ? 28f : 10f) * sc, (rowH - ImGui.GetTextLineHeight()) * 0.5f), fg, SectionLabel(s));
+            }
+
+            ImGui.Spacing();
+            ui.Theme.Divider(4f);
+            var isRp = S.Aesthetic == ChatAesthetic.Storybook;
+            if (isRp
+                ? ui.Theme.PrimaryButton("RP Mode: ON##sb_rp", ImGui.GetContentRegionAvail().X)
+                : ui.Theme.SmallButton("RP Mode: OFF##sb_rp", ImGui.GetContentRegionAvail().X))
+                ui.ToggleRpMode();
+            if (ui.Theme.SmallButton("Style Wizard...##sb_wiz", ImGui.GetContentRegionAvail().X))
+                ui.OpenSetupWizard();
         }
         ImGui.EndChild();
         ImGui.SameLine();
+
         if (ImGui.BeginChild("##pc_page", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
         {
             switch (section)
             {
+                case Section.Style: StyleAndIcons(); break;
                 case Section.Appearance: Appearance(); break;
                 case Section.Colours: Colours(); break;
                 case Section.Tabs: Tabs(); break;
@@ -117,13 +184,242 @@ internal sealed class SettingsWindow : Window
 
     private static string SectionLabel(Section s) => s switch
     {
-        Section.Input => "Input & controller",
-        _ => s.ToString(),
+        Section.Style => "Style & Icons",
+        Section.Appearance => "Text & Window",
+        Section.Colours => "Channel Colours",
+        Section.Tabs => "Tabs & Rules",
+        Section.Spam => "Spam & Folding",
+        Section.Input => "Input & Pad",
+        Section.History => "History",
+        _ => "About",
+    };
+
+    private static ChatIconId SectionIcon(Section s) => s switch
+    {
+        Section.Style => ChatIconId.Hq,
+        Section.Appearance => ChatIconId.ChSay,
+        Section.Colours => ChatIconId.Collectible,
+        Section.Tabs => ChatIconId.ChParty,
+        Section.Spam => ChatIconId.UiFilter,
+        Section.Input => ChatIconId.UiGamepad,
+        Section.History => ChatIconId.Clock,
+        _ => ChatIconId.UiSettings,
     };
 
     private ChatSettings S => ui.Host.Settings;
 
     private void Changed(bool tabs = false) => ui.Changed(tabs);
+
+    // ------------------------------------------------------------------ Style & Icons
+
+    private void StyleAndIcons()
+    {
+        var s = S;
+        var pal = ui.Theme.Palette;
+        var sc = Theme.Scale;
+
+        Header("Aesthetic Layout");
+        Hint("Choose how the chat window is laid out, or launch the guided setup wizard anytime.");
+
+        var aesthetics = new[] { ChatAesthetic.AetherGlass, ChatAesthetic.Chronicle, ChatAesthetic.TomestoneHud, ChatAesthetic.Storybook, ChatAesthetic.Legacy };
+        var gap = 6f * sc;
+        var cw = Math.Max(108f, (ImGui.GetContentRegionAvail().X - gap * 4) / 5f);
+        var ch = 66f * sc;
+        var dl = ImGui.GetWindowDrawList();
+        for (var i = 0; i < aesthetics.Length; i++)
+        {
+            if (i > 0) ImGui.SameLine(0, gap);
+            var a = aesthetics[i];
+            var selected = s.Aesthetic == a;
+            var p0 = ImGui.GetCursorScreenPos();
+            var p1 = p0 + new Vector2(cw, ch);
+            ImGui.PushID((int)a);
+            var clicked = ImGui.InvisibleButton("##stcard", new Vector2(cw, ch));
+            var hov = ImGui.IsItemHovered();
+            ImGui.PopID();
+            if (clicked)
+            {
+                var def = ChatThemes.DefaultPreset(a, s.RpStyle);
+                s.Aesthetic = a;
+                s.AccentColor = def.AccentRgba;
+                s.SurfaceColor = def.SurfaceRgba;
+                s.WindowOpacity = def.Opacity;
+                Changed();
+            }
+            dl.AddRectFilled(p0, p1, Theme.Pack(selected ? pal.AccentSoft : hov ? pal.BgHover : pal.BgInset), 6f * sc);
+            dl.AddRect(p0, p1, Theme.Pack(selected ? pal.Accent : hov ? pal.AccentBorder : pal.Border), 6f * sc, ImDrawFlags.None, selected ? 2f : 1f);
+            var defP = ChatThemes.DefaultPreset(a, s.RpStyle);
+            dl.AddCircleFilled(p0 + new Vector2(13f * sc, 16f * sc), 4.5f * sc, Theme.PackRgba(a == s.Aesthetic ? s.AccentColor : defP.AccentRgba));
+            dl.AddText(p0 + new Vector2(22f * sc, 9f * sc), Theme.Pack(selected ? ui.Theme.AccentCol : ui.Theme.TextPrimary), ChatThemes.DisplayName(a));
+            var sub = a == ChatAesthetic.AetherGlass ? "Floating Glass"
+                : a == ChatAesthetic.Chronicle ? "Fantasy Codex"
+                : a == ChatAesthetic.TomestoneHud ? "Tactical Rail"
+                : a == ChatAesthetic.Storybook ? "RP Literary"
+                : "Original Look";
+            dl.AddText(p0 + new Vector2(10f * sc, 36f * sc), Theme.Pack(ui.Theme.TextMuted), sub);
+        }
+        Hint(ChatThemes.Tagline(s.Aesthetic));
+
+        if (s.Aesthetic == ChatAesthetic.Storybook)
+        {
+            Header("Roleplay Mood (Storybook)");
+            var moods = new[] { RpStyle.Casual, RpStyle.Formal, RpStyle.Romantic };
+            var mw = Math.Max(140f, (ImGui.GetContentRegionAvail().X - gap * 2) / 3f);
+            var mh = 56f * sc;
+            for (var i = 0; i < moods.Length; i++)
+            {
+                if (i > 0) ImGui.SameLine(0, gap);
+                var m = moods[i];
+                var mSel = s.RpStyle == m;
+                var mp0 = ImGui.GetCursorScreenPos();
+                var mp1 = mp0 + new Vector2(mw, mh);
+                ImGui.PushID(500 + i);
+                var mClick = ImGui.InvisibleButton("##rpmcard", new Vector2(mw, mh));
+                var mHov = ImGui.IsItemHovered();
+                ImGui.PopID();
+                if (mClick)
+                {
+                    ChatThemes.ApplyRpStyle(s, m);
+                    Changed();
+                }
+                var mDef = ChatThemes.DefaultPreset(ChatAesthetic.Storybook, m);
+                dl.AddRectFilled(mp0, mp1, Theme.Pack(mSel ? pal.AccentSoft : mHov ? pal.BgHover : pal.BgInset), m == RpStyle.Formal ? 3f * sc : 7f * sc);
+                dl.AddRect(mp0, mp1, Theme.Pack(mSel ? pal.Accent : mHov ? pal.AccentBorder : pal.Border), m == RpStyle.Formal ? 3f * sc : 7f * sc, ImDrawFlags.None, mSel ? 2f : 1f);
+                dl.AddCircleFilled(mp0 + new Vector2(13f * sc, 16f * sc), 4.5f * sc, Theme.PackRgba(mSel ? s.AccentColor : mDef.AccentRgba));
+                dl.AddText(mp0 + new Vector2(22f * sc, 9f * sc), Theme.Pack(mSel ? ui.Theme.AccentCol : ui.Theme.TextPrimary), ChatThemes.DisplayName(m));
+                var mSub = m == RpStyle.Casual ? "Warm Tavern & Relaxed"
+                    : m == RpStyle.Formal ? "Gilded Folio & Ballrooms"
+                    : "Velvet Boudoir & Intimate";
+                dl.AddText(mp0 + new Vector2(10f * sc, 33f * sc), Theme.Pack(ui.Theme.TextMuted), mSub);
+            }
+            Hint(ChatThemes.Tagline(s.RpStyle));
+        }
+
+        Header("Recolour Studio");
+        var presets = ChatThemes.PresetsFor(s.Aesthetic, s.RpStyle);
+        for (var i = 0; i < presets.Count; i++)
+        {
+            if (i > 0) ImGui.SameLine();
+            var p = presets[i];
+            ImGui.PushID(100 + i);
+            ImGui.ColorButton("##pa", ChatThemes.ToVec4(p.AccentRgba), ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoAlpha, new Vector2(15 * sc, 15 * sc));
+            ImGui.SameLine(0, 2 * sc);
+            ImGui.ColorButton("##ps", ChatThemes.ToVec4(p.SurfaceRgba), ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoAlpha, new Vector2(15 * sc, 15 * sc));
+            ImGui.SameLine(0, 4 * sc);
+            if (ui.Theme.SmallButton(p.Name))
+            {
+                s.AccentColor = p.AccentRgba;
+                s.SurfaceColor = p.SurfaceRgba;
+                s.WindowOpacity = p.Opacity;
+                Changed();
+            }
+            ImGui.PopID();
+        }
+
+        ImGui.Spacing();
+        var acc = ChatThemes.ToVec4(s.AccentColor);
+        var acc3 = new Vector3(acc.X, acc.Y, acc.Z);
+        if (ImGui.ColorEdit3("Accent colour", ref acc3, ImGuiColorEditFlags.NoInputs))
+        {
+            s.AccentColor = ChatThemes.ToRgba(new Vector4(acc3, 1f), 1f);
+            Changed();
+        }
+        ImGui.SameLine(0, 14f * sc);
+        var surf = ChatThemes.ToVec4(s.SurfaceColor);
+        var surf3 = new Vector3(surf.X, surf.Y, surf.Z);
+        if (ImGui.ColorEdit3("Surface tint", ref surf3, ImGuiColorEditFlags.NoInputs))
+        {
+            s.SurfaceColor = ChatThemes.ToRgba(new Vector4(surf3, 1f), 1f);
+            Changed();
+        }
+        ImGui.SameLine(0, 14f * sc);
+        ImGui.TextColored(ui.Theme.TextMuted, pal.IsLight ? "Auto-contrast: Light surface" : "Auto-contrast: Dark surface");
+        ImGui.SameLine(0, 14f * sc);
+        if (ui.Theme.SmallButton("Reset style defaults"))
+        {
+            var def = ChatThemes.DefaultPreset(s.Aesthetic, s.RpStyle);
+            s.AccentColor = def.AccentRgba;
+            s.SurfaceColor = def.SurfaceRgba;
+            s.WindowOpacity = def.Opacity;
+            Changed();
+        }
+
+        var op = s.WindowOpacity;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
+        if (ImGui.SliderFloat("Window opacity", ref op, 0.2f, 1f, "%.2f")) s.WindowOpacity = Math.Clamp(op, 0.2f, 1f);
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+
+        ImGui.Spacing();
+        ui.Theme.DrawMiniPreview(s, ImGui.GetContentRegionAvail().X, 155f * sc);
+
+        Header("Optional Chat Icons");
+        Check("Use custom style-matched icons (replaces game default icons)", s.UseCustomIcons, v => s.UseCustomIcons = v);
+        if (s.UseCustomIcons)
+        {
+            ImGui.Indent();
+            var packIdx = (int)s.IconPack;
+            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 16f);
+            if (ImGui.Combo("Icon pack", ref packIdx,
+                "Follow aesthetic style\0Game default silhouettes\0Aether Glass (Luminous)\0Chronicle (Gilded crest)\0Tomestone HUD (Vector)\0Text tags only ([P], [FC])\0Storybook (Quill & ink)\0"))
+            {
+                s.IconPack = (ChatIconPack)packIdx;
+                Changed();
+            }
+            Check("Show channel icons on tabs", s.ShowTabIcons, v => s.ShowTabIcons = v);
+            Check("Replace inline game glyphs (HQ, Collectable, Link arrows, Map flag, Gil, Auto-Translate)", s.ShowInlineIcons, v => s.ShowInlineIcons = v);
+            Check("Show player status badges (Sprout, Returner, Mentor, Party Leader, RP, GM)", s.ShowPlayerBadges, v => s.ShowPlayerBadges = v);
+            ImGui.Unindent();
+        }
+        Check("Show Reply & Copy quick buttons on message hover", s.HoverQuickActions, v => s.HoverQuickActions = v);
+
+        if (ImGui.CollapsingHeader("Preview all icons in active pack"))
+        {
+            var resolved = ChatThemes.ResolveIconPack(s.IconPack, s.Aesthetic, s.UseCustomIcons);
+            var cols = 6;
+            if (ImGui.BeginTable("##pc_icongrid", cols, ImGuiTableFlags.BordersInner | ImGuiTableFlags.RowBg))
+            {
+                for (var i = 0; i < AllIconPreview.Length; i++)
+                {
+                    if (i % cols == 0) ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    var (ic, lbl) = AllIconPreview[i];
+                    var cellP = ImGui.GetCursorScreenPos();
+                    var icCol = ChatIcons.DefaultSemanticColor(ic, pal.IsLight, Theme.Pack(ui.Theme.AccentCol));
+                    ChatIcons.Draw(ImGui.GetWindowDrawList(), ic, resolved, cellP + new Vector2(2f * sc, 1f * sc), 20f * sc, icCol);
+                    ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 26f * sc);
+                    ImGui.TextUnformatted(lbl);
+                }
+                ImGui.EndTable();
+            }
+        }
+
+        void DrawRpOptionsBody()
+        {
+            Check("Highlight spoken \"dialogue quotes\" inside RP narration", s.RpHighlightQuotes, v => s.RpHighlightQuotes = v);
+            Check("Dim (( OOC )) / [[ OOC ]] / [OOC] remarks", s.RpDimOoc, v => s.RpDimOoc = v);
+            Check("Hide timestamps in feed (right-click -> Copy with time keeps them)", s.RpHideTimestamps, v => s.RpHideTimestamps = v);
+            Check("Hide non-RP icons & clutter (combat badges, [S]/[Em] tags, @World, lock/pad buttons)", s.RpHideNonRpIcons, v => s.RpHideNonRpIcons = v);
+            Check("Soft per-speaker character colours", s.RpColorSpeakerNames, v => s.RpColorSpeakerNames = v);
+            Check("Generous storybook line spacing", s.RpParagraphSpacing, v => s.RpParagraphSpacing = v);
+            Check("Quick RP composer bar (Say | Emote | Party | Tell | (( OOC )) + sentence Split post)", s.RpQuickChannelBar, v => s.RpQuickChannelBar = v);
+            Check("Always show 500-byte meter while typing", s.RpAlwaysShowByteMeter, v => s.RpAlwaysShowByteMeter = v);
+            ImGui.Spacing();
+            if (ui.Theme.PrimaryButton("+ Add Roleplay Tab##rp_tab")) ui.AddRoleplayTab();
+            ImGui.SameLine();
+            if (ui.Theme.SecondaryButton("Export Current Scene...##rp_exp")) ui.Main.OpenSceneExport();
+            Hint("Tip: Right-click any player (or hover a line -> Pin in Storybook) to highlight RP partners and filter to 'Scene Only'.");
+        }
+
+        if (s.Aesthetic == ChatAesthetic.Storybook)
+        {
+            Header("Roleplay (Storybook) Options");
+            DrawRpOptionsBody();
+        }
+        else if (ImGui.CollapsingHeader("Roleplay (Storybook) Options"))
+        {
+            DrawRpOptionsBody();
+        }
+    }
 
     // ------------------------------------------------------------------ Appearance
 
@@ -923,6 +1219,50 @@ internal sealed class SettingsWindow : Window
         ImGui.Unindent();
     }
 
+    /// <summary>Optional message after a duty is completed (Core/GgMessage.cs, Game/GgDriver.cs).</summary>
+    private void DutyCompleteControls()
+    {
+        var g = S.Gg ??= new GgSettings();
+        Header("After a duty");
+        Check("Send a message when the duty is complete", g.Enabled, v => g.Enabled = v);
+        Hint("Once per duty, after the last boss, to the people you ran it with. Not when you are alone or with NPCs only, not after you have left, and never while you are typing: it waits for you, then goes or is dropped 15 s past its time.");
+        if (!g.Enabled) return;
+        ImGui.Indent();
+        var text = g.Messages ?? "";
+        if (ImGui.InputTextMultiline("Message##pc_gg", ref text, 2000, new Vector2(ImGui.GetFontSize() * 18f, ImGui.GetTextLineHeight() * 4.5f)))
+            g.Messages = text;
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        var usable = GgMessage.Usable(g.Messages).Count;
+        Hint(usable == 0 ? "No message to send: write one (a line starting with / is skipped)."
+            : usable == 1 ? "One message. Write more lines to have one picked at random each time."
+            : usable + " messages: one is picked at random, never the same one twice in a row.");
+        var delay = g.DelaySeconds;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
+        if (ImGui.SliderFloat("Delay##pc_gg", ref delay, 0f, GgSettings.MaxDelaySeconds, "%.0f s"))
+            g.DelaySeconds = MathF.Round(Math.Clamp(delay, 0f, GgSettings.MaxDelaySeconds));
+        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
+        if (ImGui.BeginCombo("Channel##pc_gg", GgMessage.ChannelLabel(g.Channel)))
+        {
+            try
+            {
+                foreach (var c in new[] { GgChannel.Party, GgChannel.Alliance, GgChannel.Say })
+                {
+                    if (ImGui.Selectable(GgMessage.ChannelLabel(c), c == g.Channel))
+                    {
+                        g.Channel = c;
+                        Changed();
+                    }
+                }
+            }
+            finally
+            {
+                ImGui.EndCombo();
+            }
+        }
+        ImGui.Unindent();
+    }
+
     private void AutoChannelCombo(string label, SendChannel value, Action<SendChannel> set)
     {
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
@@ -1004,6 +1344,7 @@ internal sealed class SettingsWindow : Window
         KeyTable();
 
         AutoChannelControls();
+        DutyCompleteControls();
 
         Header("Controller (optional)");
         var padOn = ui.Host.Pad.PadMode;
@@ -1218,9 +1559,11 @@ internal sealed class SettingsWindow : Window
 
     private static readonly List<ChatChannel> TellChannels = new() { ChatChannel.TellIncoming, ChatChannel.TellOutgoing, ChatChannel.GmTell };
 
-    private static void About()
+    private void About()
     {
         ImGui.TextUnformatted("Prime Chat - a readable, searchable chat window.");
+        ImGui.Spacing();
+        if (ui.Theme.PrimaryButton("Launch Style Setup Wizard")) ui.OpenSetupWizard();
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
         ImGui.BulletText("Your chat history is saved on this PC, in the plugin's config folder, and you can delete it from the settings.");
@@ -1229,7 +1572,7 @@ internal sealed class SettingsWindow : Window
         ImGui.BulletText("The game's chat window is restored when Prime Chat closes or unloads.");
         ImGui.PopTextWrapPos();
         ImGui.Spacing();
-        ImGui.TextColored(Theme.Muted, "Commands: /pchat (window), /pchat settings, /pchat focus, /pchat reply, /pchat pad (controller mode), /pchat popout (desktop window).");
+        ImGui.TextColored(ui.Theme.TextMuted, "Commands: /pchat (window), /pchat settings, /pchat setup, /pchat rp, /pchat focus, /pchat reply, /pchat pad (controller mode), /pchat popout (desktop window).");
     }
 
     // ------------------------------------------------------------------ helpers
@@ -1244,9 +1587,9 @@ internal sealed class SettingsWindow : Window
         }
     }
 
-    private static void Header(string text) => PrimeTheme.Section(text);
+    private void Header(string text) => ui.Theme.Section(text);
 
-    private static void Hint(string text) => PrimeTheme.Muted(text);
+    private void Hint(string text) => ui.Theme.Muted(text);
 
     private static (string, int)[] BuildFocusKeys()
     {

@@ -34,7 +34,7 @@ internal sealed class LinkInteraction
     {
         var host = ui.Host;
         if (link.Kind == LinkKind.Item && GameShowsItem(link, fromPad)) return;
-        PrimeTheme.BeginTooltip();
+        ui.Theme.BeginTooltip();
         try
         {
             switch (link.Kind)
@@ -44,21 +44,21 @@ internal sealed class LinkInteraction
                     break;
                 case LinkKind.Map:
                     ImGui.TextUnformatted(MapText(link));
-                    ImGui.TextColored(Theme.Muted, "Click: open the map at this flag. Right-click: more.");
+                    ImGui.TextColored(ui.Theme.TextMuted, "Click: open the map at this flag. Right-click: more.");
                     break;
                 case LinkKind.Player:
                     ImGui.TextUnformatted(PlayerText(link));
-                    ImGui.TextColored(Theme.Muted, "Click or right-click: tell, tell tab, filter, copy.");
+                    ImGui.TextColored(ui.Theme.TextMuted, "Click or right-click: tell, tell tab, filter, copy.");
                     break;
                 case LinkKind.Url:
                     ImGui.PushTextWrapPos(ImGui.GetFontSize() * 30f);
                     ImGui.TextUnformatted(link.Url);
                     ImGui.PopTextWrapPos();
-                    ImGui.TextColored(Theme.Muted, "Click: open in your browser (asks first). Right-click: copy.");
+                    ImGui.TextColored(ui.Theme.TextMuted, "Click: open in your browser (asks first). Right-click: copy.");
                     break;
                 case LinkKind.Quest:
                     ImGui.TextUnformatted(host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m));
-                    ImGui.TextColored(Theme.Muted, "Quest — click: open in Journal. Right-click: more.");
+                    ImGui.TextColored(ui.Theme.TextMuted, "Quest — click: open in Journal. Right-click: more.");
                     break;
                 case LinkKind.Status:
                 {
@@ -72,7 +72,7 @@ internal sealed class LinkInteraction
                         }
                         ImGui.BeginGroup();
                         ImGui.TextUnformatted(st.Name.Length > 0 ? st.Name : LinkText(link, m));
-                        ImGui.TextColored(Theme.Muted, "Status effect");
+                        ImGui.TextColored(ui.Theme.TextMuted, "Status effect");
                         ImGui.EndGroup();
                         if (st.Description.Length > 0)
                         {
@@ -85,17 +85,17 @@ internal sealed class LinkInteraction
                     else
                     {
                         ImGui.TextUnformatted(host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m));
-                        ImGui.TextColored(Theme.Muted, "Status effect");
+                        ImGui.TextColored(ui.Theme.TextMuted, "Status effect");
                     }
                     break;
                 }
                 case LinkKind.Plugin:
                     ImGui.TextUnformatted(LinkText(link, m));
-                    ImGui.TextColored(Theme.Muted, PluginLinks.Tip(link.PluginName));
+                    ImGui.TextColored(ui.Theme.TextMuted, PluginLinks.Tip(link.PluginName));
                     break;
                 case LinkKind.PartyFinder:
                     ImGui.TextUnformatted(PartyFinderLinks.Title(link));
-                    ImGui.TextColored(Theme.Muted, PartyFinderLinks.Tip(link) + " Right-click: more.");
+                    ImGui.TextColored(ui.Theme.TextMuted, PartyFinderLinks.Tip(link) + " Right-click: more.");
                     break;
                 case LinkKind.Achievement:
                 {
@@ -109,7 +109,7 @@ internal sealed class LinkInteraction
                         }
                         ImGui.BeginGroup();
                         ImGui.TextColored(PrimeColors.Gold, ach.Name.Length > 0 ? ach.Name : LinkText(link, m));
-                        if (ach.Points > 0) ImGui.TextColored(Theme.Muted, ach.Points.ToString(CultureInfo.InvariantCulture) + " pts");
+                        if (ach.Points > 0) ImGui.TextColored(ui.Theme.TextMuted, ach.Points.ToString(CultureInfo.InvariantCulture) + " pts");
                         ImGui.EndGroup();
                         if (ach.Description.Length > 0)
                         {
@@ -118,12 +118,12 @@ internal sealed class LinkInteraction
                             ImGui.TextUnformatted(ach.Description);
                             ImGui.PopTextWrapPos();
                         }
-                        ImGui.TextColored(Theme.Muted, "Click to open in Achievements");
+                        ImGui.TextColored(ui.Theme.TextMuted, "Click to open in Achievements");
                     }
                     else
                     {
                         ImGui.TextUnformatted(LinkText(link, m));
-                        ImGui.TextColored(Theme.Muted, "Achievement — click to open in Achievements");
+                        ImGui.TextColored(ui.Theme.TextMuted, "Achievement — click to open in Achievements");
                     }
                     break;
                 }
@@ -134,7 +134,7 @@ internal sealed class LinkInteraction
         }
         finally
         {
-            PrimeTheme.EndTooltip();
+            ui.Theme.EndTooltip();
         }
     }
 
@@ -405,6 +405,13 @@ internal sealed class LinkInteraction
         if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(link.PlayerName); ui.SetStatus("Copied.", StatusKind.Info); }
         if (link.WorldName.Length > 0 && ImGui.MenuItem("Copy name@world")) { ImGui.SetClipboardText(target); ui.SetStatus("Copied.", StatusKind.Info); }
         ImGui.Separator();
+        var isPinned = ui.RpScene.IsPinned(link.PlayerName);
+        if (ImGui.MenuItem(isPinned ? "Remove from RP scene" : "Pin to RP scene"))
+        {
+            var nowPinned = ui.RpScene.TogglePin(link.PlayerName);
+            ui.SetStatus(nowPinned ? "Pinned " + link.PlayerName + " to RP scene." : "Removed " + link.PlayerName + " from RP scene.", StatusKind.Info);
+        }
+        ui.Theme.Tooltip("Highlights this character's posts and lets you focus on your RP partners in crowded venues.");
         if (ImGui.MenuItem("Show only this player in this tab")) ui.AddQuickFilter(link.PlayerName, RuleMode.Include);
         if (ImGui.MenuItem("Hide this player in this tab")) ui.AddQuickFilter(link.PlayerName, RuleMode.Exclude);
         if (ImGui.MenuItem("Search their messages")) ui.Search.OpenWith(text: null, sender: link.PlayerName);
@@ -439,6 +446,12 @@ internal sealed class LinkInteraction
         }
         if (m.SenderName.Length > 0 && !nameless)
         {
+            var isPinned = ui.RpScene.IsPinned(m.SenderName);
+            if (ImGui.MenuItem(isPinned ? "Unpin " + m.SenderName + " from RP scene" : "Pin " + m.SenderName + " to RP scene"))
+            {
+                var nowPinned = ui.RpScene.TogglePin(m.SenderName);
+                ui.SetStatus(nowPinned ? "Pinned " + m.SenderName + " to RP scene." : "Unpinned " + m.SenderName + " from RP scene.", StatusKind.Info);
+            }
             if (ImGui.MenuItem("Search this sender")) ui.Search.OpenWith(text: null, sender: m.SenderName);
             if (ImGui.MenuItem("Send " + m.SenderName + " a tell"))
             {
@@ -472,7 +485,7 @@ internal sealed class LinkInteraction
         if (tt == null)
         {
             ImGui.TextUnformatted(LinkText(link, m));
-            ImGui.TextColored(Theme.Muted, "Item #" + link.ItemId.ToString(CultureInfo.InvariantCulture));
+            ImGui.TextColored(ui.Theme.TextMuted, "Item #" + link.ItemId.ToString(CultureInfo.InvariantCulture));
         }
         else
         {
@@ -483,16 +496,16 @@ internal sealed class LinkInteraction
                 ImGui.SameLine();
             }
             ImGui.BeginGroup();
-            ImGui.TextColored(Theme.Rarity(tt.Rarity), tt.Name + (link.Hq ? " (HQ)" : "") + (link.Collectible ? " (collectable)" : ""));
+            ImGui.TextColored(Theme.Rarity(tt.Rarity, ui.Theme.Palette.IsLight), tt.Name + (link.Hq ? " (HQ)" : "") + (link.Collectible ? " (collectable)" : ""));
             if (tt.ItemLevel > 0 || tt.EquipLevel > 0)
             {
                 var parts = tt.ItemLevel > 0 ? "Item level " + tt.ItemLevel.ToString(CultureInfo.InvariantCulture) : "";
                 if (tt.EquipLevel > 0) parts += (parts.Length > 0 ? "   " : "") + "Equip level " + tt.EquipLevel.ToString(CultureInfo.InvariantCulture);
                 ImGui.TextUnformatted(parts);
             }
-            if (tt.Category.Length > 0) ImGui.TextColored(Theme.Muted, tt.Category);
+            if (tt.Category.Length > 0) ImGui.TextColored(ui.Theme.TextMuted, tt.Category);
             if (tt.Untradable || tt.Unique)
-                ImGui.TextColored(Theme.Warning, tt.Untradable && tt.Unique ? "Unique, untradable" : tt.Unique ? "Unique" : "Untradable");
+                ImGui.TextColored(ui.Theme.WarnCol, tt.Untradable && tt.Unique ? "Unique, untradable" : tt.Unique ? "Unique" : "Untradable");
             ImGui.EndGroup();
             if (tt.Description.Length > 0)
             {
@@ -502,7 +515,7 @@ internal sealed class LinkInteraction
                 ImGui.PopTextWrapPos();
             }
         }
-        ImGui.TextColored(Theme.Muted, "Click or right-click: link in chat, copy, search.");
+        ImGui.TextColored(ui.Theme.TextMuted, "Click or right-click: link in chat, copy, search.");
     }
 
     internal static string MapText(LinkInfo l)
