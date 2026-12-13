@@ -351,7 +351,7 @@ internal sealed class InputBar
         if (pendingAppend != null || pendingReplace != null || moveCursorToEnd || slash.PendingInsert) flags |= ImGuiInputTextFlags.CallbackAlways;
 
         // the typed text in the channel's colour, like the game's input line ('/' commands stay plain)
-        var tint = !text.TrimStart().StartsWith('/') && text.Length > 0;
+        var tint = !text.StartsWith('/') && text.Length > 0;
         if (tint) ImGui.PushStyleColor(ImGuiCol.Text, ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)), pal.IsLight));
         var noFrame = aes != ChatAesthetic.Legacy;
         if (noFrame) ImGui.PushStyleColor(ImGuiCol.FrameBg, new Vector4(0, 0, 0, 0));
@@ -944,7 +944,7 @@ internal sealed class InputBar
             return;
         }
 
-        if (string.Equals(typed.Trim(), "/clearlog", StringComparison.OrdinalIgnoreCase))
+        if (typed.StartsWith('/') && string.Equals(typed.TrimEnd(), "/clearlog", StringComparison.OrdinalIgnoreCase))
         {
             history.Add("/clearlog");
             history.ResetCursor();
@@ -958,7 +958,7 @@ internal sealed class InputBar
             return;
         }
 
-        var isCommand = typed.TrimStart().StartsWith('/');
+        var isCommand = typed.StartsWith('/');
         // 2026-12-06 tell world: the game wants "First Last@World" on every typed tell, own world included. Prepare is
         // shared with the companion window, so both inputs turn a typed line into the same OutgoingLine.
         var host = ui.Host;
@@ -972,7 +972,7 @@ internal sealed class InputBar
         var result = ui.Host.Send(line); // the input box's only call of IChatHost.Send
         if (result.Ok)
         {
-            history.Add(typed.Trim());
+            history.Add(typed.TrimEnd());
             history.ResetCursor();
             text = "";
             pendingAppend = null;

@@ -50,7 +50,7 @@ public class ChannelCommandTests
     [InlineData("/cwl8", SendChannel.Cwls8)]
     [InlineData("/cwlinkshell8", SendChannel.Cwls8)]
     [InlineData("/cwl", SendChannel.Cwls1)]
-    [InlineData("  /P  ", SendChannel.Party)]
+    [InlineData("/P  ", SendChannel.Party)]
     [InlineData("/FC", SendChannel.FreeCompany)]
     public void TheGamesSwitchingCommandsSwitch(string typed, SendChannel expected)
     {
@@ -73,6 +73,10 @@ public class ChannelCommandTests
     [InlineData("/pp")]
     [InlineData("p")]
     [InlineData("/")]
+    [InlineData(" /p")]
+    [InlineData("  /s")]
+    [InlineData(" /fc")]
+    [InlineData(" /tell Ab Cd")]
     [InlineData("")]
     [InlineData(null)]
     public void EverythingElseGoesOutAsTyped(string? typed) => Assert.False(ChannelCommand.TryAlone(typed, out _, out _));
@@ -80,7 +84,7 @@ public class ChannelCommandTests
     [Theory]
     [InlineData("/t Ab Cd@Ragnarok", "Ab Cd@Ragnarok")]
     [InlineData("/tell Ab Cd", "Ab Cd")]
-    [InlineData(" /TELL  Ab  Cd@Ragnarok ", "Ab Cd@Ragnarok")]
+    [InlineData("/TELL  Ab  Cd@Ragnarok ", "Ab Cd@Ragnarok")]
     public void ATellWithNoMessageSwitchesToThatPerson(string typed, string target)
     {
         Assert.True(ChannelCommand.TryAlone(typed, out var c, out var who));

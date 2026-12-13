@@ -85,15 +85,13 @@ public sealed class CommandCompleter
     /// </summary>
     public static (bool IsLeadingCommand, int Start, int Length, string Query) ExtractLeadingCommand(string? text, int cursorChar)
     {
-        if (string.IsNullOrEmpty(text)) return (false, 0, 0, "");
+        if (string.IsNullOrEmpty(text) || text[0] != '/') return (false, 0, 0, "");
         var cursor = Math.Clamp(cursorChar, 0, text.Length);
-        var lead = 0;
-        while (lead < text.Length && char.IsWhiteSpace(text[lead])) lead++;
-        if (lead >= text.Length || text[lead] != '/' || cursor <= lead) return (false, 0, 0, "");
-        var end = lead;
+        if (cursor == 0) return (false, 0, 0, "");
+        var end = 0;
         while (end < text.Length && !char.IsWhiteSpace(text[end])) end++;
         if (cursor > end) return (false, 0, 0, "");
-        return (true, lead, end - lead, text.Substring(lead, cursor - lead));
+        return (true, 0, end, text.Substring(0, cursor));
     }
 
     /// <summary>One-line summary for description tooltips or popup rows (first line, trimmed).</summary>

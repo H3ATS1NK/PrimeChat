@@ -149,7 +149,7 @@ public sealed record OutgoingLine(SendRejectReason Reject, IReadOnlyList<Outgoin
 ///  - typed is trimmed at both ends (whitespace only). Empty after trimming -> Empty.
 ///  - Any control char (&lt; 0x20, 0x7F..0x9F), a Unicode line/paragraph separator, or a broken surrogate pair anywhere
 ///    in typed (or in the tell target) -> InvalidCharacters (never "fixed up": we never send something different).
-///  - typed starting with "/" is sent verbatim (a command; channel and tell target ignored). Item tokens still convert.
+///  - typed starting at index 0 with "/" is sent verbatim (a command; channel and tell target ignored). Leading whitespace before "/" sends as plain text. Item tokens still convert.
 ///  - otherwise the line is: Prefix(channel) + " " + typed; for Tell: "/t " + tellTarget + " " + typed (NoTellTarget if null/blank).
 ///  - Each PendingItemLink whose Token occurs in the text: its FIRST occurrence becomes an item part; later
 ///    occurrences and tokens without a pending link stay plain text. (Two pending links with the same token claim
@@ -205,8 +205,8 @@ public static class OutgoingBuilder
         typed ??= "";
         target = channel == SendChannel.Tell ? (tellTarget ?? "").Trim() : null;
         if (target != null) target = TellTarget.WithWorld(target, knownWorld, localWorld);
-        if (typed.TrimStart().StartsWith('/')) typed = MeToEmote(typed, channel);
-        if (typed.TrimStart().StartsWith('/')) typed = TellTarget.CompleteCommand(typed, knownWorld, localWorld);
+        if (typed.StartsWith('/')) typed = MeToEmote(typed, channel);
+        if (typed.StartsWith('/')) typed = TellTarget.CompleteCommand(typed, knownWorld, localWorld);
         return typed;
     }
 
@@ -226,17 +226,15 @@ public static class OutgoingBuilder
     /// </summary>
     public static string MeToEmote(string typed, SendChannel channel = SendChannel.Say)
     {
-        if (string.IsNullOrEmpty(typed)) return typed ?? "";
-        var lead = 0;
-        while (lead < typed.Length && char.IsWhiteSpace(typed[lead])) lead++;
-        if (typed.Length - lead < 3 || string.Compare(typed, lead, "/me", 0, 3, StringComparison.OrdinalIgnoreCase) != 0) return typed;
-        if (lead + 3 < typed.Length && !char.IsWhiteSpace(typed[lead + 3])) return typed;
-        var rest = typed.Substring(lead + 3).Trim();
+        if (string.IsNullOrEmpty(typed) || typed[0] != '/') return typed ?? "";
+        if (typed.Length < 3 || string.Compare(typed, 0, "/me", 0, 3, StringComparison.OrdinalIgnoreCase) != 0) return typed;
+        if (typed.Length > 3 && !char.IsWhiteSpace(typed[3])) return typed;
+        var rest = typed.Substring(3).Trim();
         if (rest.Length == 0) return typed; // the game's Me emote
         foreach (var word in MeSubcommands)
             if (string.Equals(rest, word, StringComparison.OrdinalIgnoreCase)) return typed; // the Me emote, motion only
         if (channel is SendChannel.Say or SendChannel.Shout or SendChannel.Yell or SendChannel.Emote)
-            return typed.Substring(0, lead) + "/em" + typed.Substring(lead + 3);
+            return "/em" + typed.Substring(3);
         return "*" + rest + "*"; // stays in this conversation: Build adds the channel or "/t" and the partner
     }
 
@@ -255,7 +253,7 @@ public static class OutgoingBuilder
 
         string line;
         int bodyStart;
-        if (t[0] == '/')
+        if (raw[0] == '/')
         {
             line = t;
             bodyStart = 0;
@@ -439,7 +437,7 @@ public static class TellTarget
     }
 
     private static readonly Regex TellCommandRegex = new(
-        @"^(\s*/(?:t|tell)\s+)(\S+ \S+)(\s.*)?$",
+        @"^(/(?:t|tell)\s+)(\S+ \S+)(\s.*)?$",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromMilliseconds(50));
 

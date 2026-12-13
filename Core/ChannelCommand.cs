@@ -58,8 +58,9 @@ public static class ChannelCommand
     {
         channel = SendChannel.Say;
         tellTarget = null;
-        var t = (typed ?? "").Trim();
-        if (t.Length < 2 || t[0] != '/') return false;
+        var raw = typed ?? "";
+        if (raw.Length < 2 || raw[0] != '/') return false;
+        var t = raw.TrimEnd();
         var space = IndexOfSpace(t);
         if (space < 0)
         {

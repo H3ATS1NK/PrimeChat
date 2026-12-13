@@ -34,5 +34,8 @@ public class CommandCompleterTests
 
         var (ok3, _, _, _) = CommandCompleter.ExtractLeadingCommand("hello /p", 8);
         Assert.False(ok3);
+
+        var (ok4, _, _, _) = CommandCompleter.ExtractLeadingCommand(" /pch", 5);
+        Assert.False(ok4);
     }
 }

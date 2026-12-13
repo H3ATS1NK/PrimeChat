@@ -763,7 +763,7 @@ internal sealed class DesktopForm : Form
             waitingId = 0;
             if (ok)
             {
-                history.Add(waitingText.Trim());
+                history.Add(waitingText.TrimEnd());
                 if (input.Text == waitingText) input.Clear(); // the line went out: clear it (unless you typed on)
                 SetStatus("Sent.");
             }

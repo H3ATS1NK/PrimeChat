@@ -7,7 +7,7 @@ public class EmoteLineTests
     [Theory]
     [InlineData("/me waves", "/em waves")]
     [InlineData("/ME waves", "/em waves")]
-    [InlineData("  /me  *bows deeply*", "  /em  *bows deeply*")]
+    [InlineData("  /me  *bows deeply*", "  /me  *bows deeply*")]
     [InlineData("/me", "/me")] // the game's own Me emote (TextCommand 424)
     [InlineData("  /me  ", "  /me  ")]
     [InlineData("/me motion", "/me motion")] // the game's subcommand: the motion only
@@ -28,6 +28,11 @@ public class EmoteLineTests
         var line = OutgoingBuilder.Prepare("/me *She would walk away*", SendChannel.Say, null, null, null, null);
         Assert.Equal(SendRejectReason.None, line.Reject);
         Assert.Equal("/em *She would walk away*", string.Concat(line.Parts.Select(p => p.Text)));
+
+        var plainSay = OutgoingBuilder.Prepare(" /me waves", SendChannel.Say, null, null, null, null);
+        Assert.Equal("/s /me waves", string.Concat(plainSay.Parts.Select(p => p.Text)));
+        var plainParty = OutgoingBuilder.Prepare(" /me waves", SendChannel.Party, null, null, null, null);
+        Assert.Equal("/p /me waves", string.Concat(plainParty.Parts.Select(p => p.Text)));
     }
 
     [Theory]

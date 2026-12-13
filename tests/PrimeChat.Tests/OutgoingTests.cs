@@ -61,11 +61,37 @@ public class OutgoingTests
     {
         foreach (var cmd in new[] { "/tell Alice Doe@Phoenix hi", "/p pull in 5", "/l1 hey", "/cwl2 yo", "/li", "/pchat settings", "/random" })
         {
-            var l = OutgoingBuilder.Build("  " + cmd + "  ", SendChannel.Party, "Ignored Target@World", null);
+            var l = OutgoingBuilder.Build(cmd + "  ", SendChannel.Party, "Ignored Target@World", null);
             Assert.True(l.Ok);
             Assert.Equal(cmd, Text(l));
             Assert.Equal(cmd, l.PreviewText);
         }
+    }
+
+    [Fact]
+    public void LeadingSpaceBeforeSlashSendsAsPlainText()
+    {
+        var say = OutgoingBuilder.Build(" /dance", SendChannel.Say, null, null);
+        Assert.True(say.Ok);
+        Assert.Equal("/s /dance", Text(say));
+
+        var party = OutgoingBuilder.Build("  /p pull in 5  ", SendChannel.Party, null, null);
+        Assert.True(party.Ok);
+        Assert.Equal("/p /p pull in 5", Text(party));
+
+        var fc = OutgoingBuilder.Prepare(" /t Alice Doe hi", SendChannel.FreeCompany, null, null, null, "Phoenix");
+        Assert.True(fc.Ok);
+        Assert.Equal("/fc /t Alice Doe hi", Text(fc));
+
+        var tell = OutgoingBuilder.Prepare(" /dance", SendChannel.Tell, "Alice Doe@Phoenix", null, null, "Phoenix");
+        Assert.True(tell.Ok);
+        Assert.Equal("/t Alice Doe@Phoenix /dance", Text(tell));
+
+        var clearlog = OutgoingBuilder.Build(" /clearlog", SendChannel.Say, null, null);
+        Assert.True(clearlog.Ok);
+        Assert.Equal("/s /clearlog", Text(clearlog));
+
+        Assert.Equal(" /t Remy Quill hi", TellTarget.CompleteCommand(" /t Remy Quill hi", n => n == "Remy Quill" ? "Ragnarok" : null, "Lich"));
     }
 
     [Fact]
