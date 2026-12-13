@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0.1
+
+- **Fixed clicking tabs in custom styles.** Clicking a tab in Aether Glass, Chronicle, Storybook, and Tomestone HUD now switches immediately to the clicked tab (and clicking a tell tab's close icon no longer selects it before closing).
+
 ## 0.3.0.0
 
 - **Five visual styles & Recolour Studio.** Choose between **Aether Glass** (frosted translucent dark panels), **Chronicle** (textured medieval journal with corner filigree), **Tomestone HUD** (clean tactical dark mode with left navigation rail), **Storybook** (dedicated roleplay mode), and **Legacy** (classic game look). Recolour any aesthetic freely with a two-colour Accent/Surface picker, curated colour presets, automatic contrast adjustment, and a guided **Style Setup Wizard** (`/pchat setup`).
