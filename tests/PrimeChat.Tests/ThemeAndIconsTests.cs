@@ -182,4 +182,26 @@ public class ThemeAndIconsTests
         Assert.Contains("\"si\":79", jsonBadged);
         Assert.Equal(79u, HistoryCodec.Decode(jsonBadged)!.SenderIconId);
     }
+
+    [Fact]
+    public void CustomTabBarsSelectClickedTabBeforeLandingFrame()
+    {
+        var tabs = TabPresets.Defaults();
+        var landing = new TabLanding();
+        Assert.Equal(tabs[0].Id, landing.Frame(tabs[0].Id, tabs));
+
+        // Clicking a tab to the right switches Current immediately when shown == clicked tab.
+        landing.Clicked(tabs[2].Id);
+        Assert.Equal(tabs[2].Id, landing.Frame(tabs[2].Id, tabs));
+        Assert.True(landing.TakePick(tabs[2].Id));
+
+        // Clicking a tab to the left switches Current immediately too.
+        landing.Clicked(tabs[0].Id);
+        Assert.Equal(tabs[0].Id, landing.Frame(tabs[0].Id, tabs));
+        Assert.True(landing.TakePick(tabs[0].Id));
+
+        // Both custom tab bars (DrawStyledHorizontal and DrawVerticalRail) must update shown from clickedTab.
+        var tabBar = TestSource.Read("UI", "TabBar.cs");
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(tabBar, @"if \(clickedTab != null\) shown = clickedTab;").Count);
+    }
 }

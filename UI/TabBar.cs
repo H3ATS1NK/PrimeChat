@@ -236,6 +236,7 @@ internal sealed class TabBar
         var hiddenTell = false;
         string? closeId = null;
         TabDefinition? shown = null;
+        TabDefinition? clickedTab = null;
         var dl = ImGui.GetWindowDrawList();
         var startPos = ImGui.GetCursorScreenPos();
         var totalW = ImGui.GetContentRegionAvail().X;
@@ -282,7 +283,7 @@ internal sealed class TabBar
             ImGui.PopID();
 
             if (closeClicked) closeId = tab.Id;
-            else if (activated) landing.Clicked(tab.Id);
+            else if ((activated || clicked) && !closeHovered) { landing.Clicked(tab.Id); clickedTab = tab; }
             if (rightClick) { ctxTabId = tab.Id; openCtx = true; }
             if (hovered && !ImGui.IsPopupOpen(CtxPopup)) Tip(TabTooltip(tab, unread));
 
@@ -519,6 +520,7 @@ internal sealed class TabBar
         ImGui.Dummy(new Vector2(totalW, 2f * sc));
         if (isStory) DrawRpMoodPopup(settings);
 
+        if (clickedTab != null) shown = clickedTab;
         var current = landing.Frame(shown?.Id, tabs);
         var at = ChatUi.IndexOfTab(tabs, current);
         Current = at < 0 ? null : tabs[at];
@@ -584,6 +586,7 @@ internal sealed class TabBar
 
         string? closeId = null;
         TabDefinition? shown = null;
+        TabDefinition? clickedTab = null;
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, 6f) * sc);
         if (ImGui.BeginChild("##pc_vrail", new Vector2(width, rH), false))
         {
@@ -624,7 +627,7 @@ internal sealed class TabBar
                 ImGui.PopID();
 
                 if (closeClicked) closeId = tab.Id;
-                else if (activated) landing.Clicked(tab.Id);
+                else if ((activated || clicked) && !closeHov) { landing.Clicked(tab.Id); clickedTab = tab; }
                 if (rightClick) { ctxTabId = tab.Id; openCtx = true; }
                 if (hovered && !ImGui.IsPopupOpen(CtxPopup)) Tip(TabTooltip(tab, unread));
 
@@ -675,6 +678,7 @@ internal sealed class TabBar
         }
         ImGui.EndChild();
         ImGui.PopStyleVar();
+        if (clickedTab != null) shown = clickedTab;
         var current = landing.Frame(shown?.Id, tabs);
         var at = ChatUi.IndexOfTab(tabs, current);
         Current = at < 0 ? null : tabs[at];
