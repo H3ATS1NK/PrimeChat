@@ -6,7 +6,7 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
-**Playtest build 1 (0.3.0.1).** Please send bugs, ideas and anything that felt confusing to the
+**Playtest build 1 (0.3.0.2).** Please send bugs, ideas and anything that felt confusing to the
 [issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
 is about Prime Chat, what you did and what you saw. Please do not paste chat lines with other players' names.
 

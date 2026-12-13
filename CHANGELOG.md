@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0.2
+
+- **Space before `/` sends as plain text.** Leaving a space before `/` (such as ` /dance`, ` /p`, ` /me waves`, or ` /clearlog`) now sends it as plain text on your active channel instead of executing a command, matching the game's chat. Input history keeps the leading space when recalled with Up/Down.
+
 ## 0.3.0.1
 
 - **Fixed clicking tabs in custom styles.** Clicking a tab in Aether Glass, Chronicle, Storybook, and Tomestone HUD now switches immediately to the clicked tab (and clicking a tell tab's close icon no longer selects it before closing).
