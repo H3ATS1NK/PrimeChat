@@ -6,8 +6,8 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
-**Playtest build 1 (0.2.3.0).** This is the first build for playtesters. Please send bugs, ideas and anything that
-felt confusing to the [issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
+**Playtest build 1 (0.3.0.0).** Please send bugs, ideas and anything that felt confusing to the
+[issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
 is about Prime Chat, what you did and what you saw. Please do not paste chat lines with other players' names.
 
 **How to install:** add the address `https://raw.githubusercontent.com/H3ATS1NK/DalamudPlugins/main/repo.json` under
@@ -18,7 +18,10 @@ instructions with troubleshooting, see the
 ## What it does
 
 - **Readable feed**
-  - Resizable window with its own font and font size (Dalamud font atlas, 12-40 px).
+  - **Visual Styles & Recolour Studio**: Choose **Aether Glass**, **Chronicle**, **Tomestone HUD**, **Storybook** (RP), or **Legacy**, with a two-colour Accent/Surface picker, auto-contrast, optional style-matched icon packs, and a guided setup wizard (`/pchat setup`).
+  - **Storybook Roleplay Mode**: One-click **RP** toggle (`/pchat rp`) with **Casual**, **Formal**, and **Romantic** moods, quote highlighting, dimmed `(( OOC ))`, per-speaker tints, Privacy Veil, Scene Focus partner pinning, Scene Export, and an RP quick composer with a 500-byte sentence splitter.
+  - **Detached Secondary Windows & Drag Selection**: Detach extra tabs into independent floating windows, click and drag across lines to copy text, and click achievement links.
+  - Resizable window with its own font and font size (Dalamud font atlas, 12-40 px, plus per-tab overrides).
   - Each channel has its own colour. By default these are the colours from the game's Log Window settings, and you can
     change any of them.
   - Sender names are bold and coloured. Timestamps are optional (Local, Server ST, or Eorzea ET; 24 h, seconds optional). Player names support **Follow game** and initials formats.
@@ -88,8 +91,7 @@ instructions with troubleshooting, see the
     returns before hiding the game's chat again, so it does not flash.
   - If the game's own chat input gets the keyboard while Prime Chat is not drawn, the game's chat is shown: you never
     type into a hidden box.
-- **Looks like the game**: the dark panels, gold headings, tabs, buttons and tooltips of the game's own windows. Chat
-  text keeps the channel colours, and item names use the game's rarity colours.
+- **Custom looks or the game look**: pick from **Aether Glass**, **Chronicle**, **Tomestone HUD**, **Storybook** (RP with **Casual**, **Formal**, and **Romantic** moods), or **Legacy** (the dark panels and gold headings of the game's own windows), and recolour accent/surface tints anytime. Chat text keeps the channel colours, item names use rarity colours, and optional style-matched icon packs can replace default game glyphs.
   - "Game font for the tab row, its menus and the headings" (on by default) uses the game's Axis font there. Chat
     lines, the input and the buttons under the chat use the chat font you choose.
   - Options: compact lines, dimmer standard emotes, hide the title bar (its buttons move to the end of the tab row),
@@ -262,12 +264,16 @@ and delete the `PrimeChat` folder above and `PrimeChat.json`.
 - It starts only two programs, each only when you click: your web browser, for a web address you clicked and
   confirmed, and Windows File Explorer, for **Open history folder**.
 
-**How it sends.** Prime Chat sends a chat line only when you type it and confirm it with Enter, or with Send or Start
+**How it sends.** Prime Chat sends a chat line when you type it and confirm it with Enter, or with Send or Start
 on the on-screen keyboard: one press, one line, through the game's own chat entry point (the same one the game's
 chat box uses). The desktop window follows the same rule. Three items in the player menu, **Invite to party**, **Add
 to Friend List** and **Add to Blacklist**, run the game's own action, and only when you click them; for the last
-two Prime Chat targets that player for a moment and then puts your previous target back. Nothing else is sent. There
-is no automation, no auto-reply, no macros and no timed messages, and it never posts anything about plugins.
+two Prime Chat targets that player for a moment and then puts your previous target back.
+
+There is also one optional, opt-in convenience feature (**Settings > Input & Pad > After a duty**, off by default): when
+enabled, it sends one plain-text line you configured (default `"GGWP"`) a few seconds after a duty completes with other
+players. It never runs when alone or with NPC companions only, never sends `/` commands, waits while you are typing,
+and drops cleanly if you leave early. No other messages are sent automatically.
 
 ## Disclaimer
 

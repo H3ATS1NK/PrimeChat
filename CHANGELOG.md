@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0.0
+
+- **Five visual styles & Recolour Studio.** Choose between **Aether Glass** (frosted translucent dark panels), **Chronicle** (textured medieval journal with corner filigree), **Tomestone HUD** (clean tactical dark mode with left navigation rail), **Storybook** (dedicated roleplay mode), and **Legacy** (classic game look). Recolour any aesthetic freely with a two-colour Accent/Surface picker, curated colour presets, automatic contrast adjustment, and a guided **Style Setup Wizard** (`/pchat setup`).
+- **Optional style-matched icon packs.** Five embedded crisp icon atlases can replace game default icons across tabs, channels, inline glyphs (HQ, Collectable, Link arrows, Map flag, Gil, Auto-Translate), and player status badges (Sprout, Returner, Mentor, Party Leader, RP, GM).
+- **Storybook Roleplay mode & three RP moods.** Switch in and out of Roleplay mode anytime with the one-click **RP** toggle in the tab bar (or `/pchat rp`) and choose between **Casual** (warm tavern), **Formal** (gilded ballroom folio), and **Romantic** (velvet ember) moods. Includes spoken `"quote"` highlighting, dimmed `(( OOC ))` remarks, soft per-speaker tints, Privacy Veil, Scene Focus partner pinning, Scene Export, and a quick RP composer with 500-byte sentence splitting.
+- **Overhauled Settings window.** New icon sidebar navigation with live style mini-preview, Recolour Studio, icon pack preview grid, and quick RP/Wizard buttons.
+- **Detached secondary chat windows.** Pop any tab out into its own independent in-game chat window with per-tab styling, lock, and click-through.
+- **Drag text selection, achievement links & extra player actions.** Click and drag directly across feed lines to copy selected text, inspect shared achievement links, and access expanded player context-menu actions.
+- **Direct Chat, inline game graphics & shortcuts.** Seamless Direct Chat first-letter transfer, inline `BitmapFontIcon` graphics inside chat lines, `/clearlog` & channel-switch commands, `Alt+S/P/A/Y/H/G/L/R` channel shortcuts, failed-tell routing, per-tab font sizes, and 2D HUD obstacle scooting (with item/action tooltip cards clear of chat by default).
+- **Optional after-duty message.** Opt-in setting (off by default in **Settings > Input & Pad > After a duty**) that can send one plain-text message (default `"GGWP"`, 3 s delay, Party/Alliance/Say) after completing a duty with other players, waiting while you type and never sending commands or running solo/with NPCs only.
+
 ## 0.2.3.0
 
 - **The game's Link goes into Prime Chat's input.** Linking an item, map flag, quest, status or Party Finder listing
