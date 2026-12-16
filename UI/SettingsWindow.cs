@@ -1291,7 +1291,9 @@ internal sealed class SettingsWindow : Window
         var s = S;
         Header("Native chat");
         Check("Hide the game's chat window while Prime Chat is open", s.HideNativeChat, v => s.HideNativeChat = v);
-        Hint("On by default. It comes back when Prime Chat is closed, collapsed, disabled or unloaded, after logout, and in group pose while Dalamud hides plugin windows there. In cutscenes and with the UI hidden the game hides its chat itself; Prime Chat takes over again shortly after.");
+        Hint("On by default. It comes back when Prime Chat is closed, collapsed, disabled or unloaded, and after logout. In cutscenes and with the UI hidden the game hides its chat itself; Prime Chat takes over again shortly after.");
+        Check("Keep Prime Chat on screen in group pose", s.ShowInGroupPose, v => s.ShowInGroupPose = v);
+        Hint("On by default. Off: Dalamud hides Prime Chat in group pose and the game's chat comes back there. Your hide UI key still hides it for screenshots.");
         if (s.HideNativeChat)
         {
             ImGui.Indent();

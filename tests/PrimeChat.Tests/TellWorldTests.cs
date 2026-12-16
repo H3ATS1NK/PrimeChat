@@ -206,10 +206,10 @@ public class WpfPopoutSourceTests
     public void Window_SendsOnlyFromTrySend_WhichOnlyEnterReaches_AndHasNoApplicationOrProcess()
     {
         var w = Src("Desktop", "PopoutWindow.cs");
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(w, @"link\.TrySend\(").Count);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(w, @"link\.TrySend\("));
         var sendIdx = w.IndexOf("link.TrySend(", StringComparison.Ordinal);
         Assert.True(w.LastIndexOf("private void TrySend()", sendIdx, StringComparison.Ordinal) >= 0);
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(w, @"[^\w.]TrySend\(\);").Count); // only the Enter handler
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(w, @"[^\w.]TrySend\(\);")); // only the Enter handler
         Assert.Contains("case Key.Enter when !ctrl:", w);
         Assert.Contains("if (!e.IsRepeat) TrySend();", w);
         foreach (var f in new[] { "PopoutWindow.cs", "PopoutLink.cs", "LineBlock.cs", "PopoutXaml.cs", "PopoutPlace.cs" })
@@ -225,7 +225,7 @@ public class WpfPopoutSourceTests
     {
         var host = Src("Game", "WpfSpike.cs");
         // the window is constructed only inside Run (the WPF thread), never in Toggle/NoteUpdate/Dispose
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(host, @"new PopoutWindow\(").Count);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(host, @"new PopoutWindow\("));
         Assert.True(host.IndexOf("new PopoutWindow(", StringComparison.Ordinal) > host.IndexOf("private void Run(", StringComparison.Ordinal));
         Assert.DoesNotContain(".Show()", host.Substring(0, host.IndexOf("private void Run(", StringComparison.Ordinal)));
         Assert.Contains("SetApartmentState(ApartmentState.STA)", host);

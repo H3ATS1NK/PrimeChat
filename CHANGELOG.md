@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Prime Chat stays on screen in group pose.** Before, Dalamud hid it there and the game's chat came back. Turn it off in Settings > Input & Pad if you prefer the old way. Your hide UI key still hides it for screenshots.
+
 ## 0.3.0.2
 
 - **Space before `/` sends as plain text.** Leaving a space before `/` (such as ` /dance`, ` /p`, ` /me waves`, or ` /clearlog`) now sends it as plain text on your active channel instead of executing a command, matching the game's chat. Input history keeps the leading space when recalled with Up/Down.

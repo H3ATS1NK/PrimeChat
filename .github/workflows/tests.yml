@@ -1,0 +1,21 @@
+# Runs the offline Core tests (no Dalamud, no game) on every push and pull request.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run tests
+        run: dotnet test tests/PrimeChat.Tests/PrimeChat.Tests.csproj --nologo

@@ -122,6 +122,7 @@ public sealed class Configuration : IPluginConfiguration
     public static Configuration Load(IDalamudPluginInterface pi)
     {
         Configuration? cfg = null;
+        var damaged = false; // the file is there but (part of) it could not be read: keep a copy before it is saved over
         try
         {
             var file = pi.ConfigFile;
@@ -134,15 +135,18 @@ public sealed class Configuration : IPluginConfiguration
                     TypeNameHandling = TypeNameHandling.None,
                     MissingMemberHandling = MissingMemberHandling.Ignore,
                     MetadataPropertyHandling = MetadataPropertyHandling.Default, // "$type" is read as metadata and ignored (TypeNameHandling.None)
-                    Error = (_, e) => e.ErrorContext.Handled = true, // a bad field keeps its default, not the whole file
+                    Error = (_, e) => { e.ErrorContext.Handled = true; damaged = true; }, // a bad field keeps its default, not the whole file
                 });
+                if (cfg == null && json.Trim().Length > 0) damaged = true;
             }
         }
         catch (Exception ex)
         {
             try { Svc.Log.Warning(ex, "PrimeChat: config file could not be read, trying Dalamud's loader"); } catch { }
             cfg = null;
+            damaged = true;
         }
+        if (damaged) KeepDamagedCopy(pi.ConfigFile.FullName);
         if (cfg == null)
         {
             try { cfg = pi.GetPluginConfig() as Configuration; }
@@ -157,6 +161,24 @@ public sealed class Configuration : IPluginConfiguration
     }
 
     /// <summary>Nulls from old/edited files become defaults; duplicates are dropped.</summary>
+    /// <summary>
+    /// Copies a config file that could not be read (fully) next to it as "&lt;name&gt;.unreadable", so the tabs and colours
+    /// in it are not lost when the repaired settings are saved over it. Replaces an earlier copy. Never throws.
+    /// </summary>
+    internal static void KeepDamagedCopy(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            File.Copy(path, path + ".unreadable", true);
+            try { Svc.Log.Warning("PrimeChat: part of the config file could not be read; a copy was kept as " + Path.GetFileName(path) + ".unreadable"); } catch { }
+        }
+        catch (Exception ex)
+        {
+            try { Svc.Log.Warning(ex, "PrimeChat: copy of the unreadable config file not kept"); } catch { }
+        }
+    }
+
     private void Repair()
     {
         var d = new ChatSettings();
