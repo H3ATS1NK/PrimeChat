@@ -37,37 +37,54 @@ public sealed class Plugin : IDalamudPlugin
         pi.Create<Svc>();
         // compile the plugin off the game's thread while the rest loads (the first draw waits for the UI part, max 1 s)
         Warmup.Start(typeof(Plugin).Assembly, warm.Token);
-        Config = Configuration.Load(pi);
-        if (!Config.Initialised || Config.Settings.Tabs.Count == 0)
-        {
-            Config.Settings.Tabs = TabPresets.Defaults();
-            Config.Initialised = true;
-            try { Config.Save(); } catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: first-run config not saved"); }
-        }
-        else if (Config.MigratedThisLoad)
-        {
-            // a one-time change ran (v2: hide the game's chat window by default): save so it never runs again
-            try { Config.Save(); } catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: migrated config not saved"); }
-        }
-        var s = Config.Settings;
-        // A start at the title screen follows a closed game or a logout: that session's tell tabs are hidden (pinned ones
-        // stay). A reload while logged in keeps them. Their lines stay in the history; the next tell shows a tab again.
-        var putAway = 0;
         try
         {
-            putAway = TellTabs.AtPluginStart(Svc.ClientState.IsLoggedIn, s.Tabs, s.HiddenTellTabs);
-            if (putAway > 0) Config.Save();
+            Config = Configuration.Load(pi);
+            if (!Config.Initialised || Config.Settings.Tabs.Count == 0)
+            {
+                Config.Settings.Tabs = TabPresets.Defaults();
+                Config.Initialised = true;
+                try { Config.Save(); } catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: first-run config not saved"); }
+            }
+            else if (Config.MigratedThisLoad)
+            {
+                // a one-time change ran (v2: hide the game's chat window by default): save so it never runs again
+                try { Config.Save(); } catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: migrated config not saved"); }
+            }
+            var s = Config.Settings;
+            // A start at the title screen follows a closed game or a logout: that session's tell tabs are hidden (pinned ones
+            // stay). A reload while logged in keeps them. Their lines stay in the history; the next tell shows a tab again.
+            var putAway = 0;
+            try
+            {
+                putAway = TellTabs.AtPluginStart(Svc.ClientState.IsLoggedIn, s.Tabs, s.HiddenTellTabs);
+                if (putAway > 0) Config.Save();
+            }
+            catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: tell tabs not hidden"); }
+            // The shared base-game look: the game's own fonts for headings and buttons (created once, never in a draw).
+            try { PrimeTheme.Fonts = new PrimeFonts(pi.UiBuilder.FontAtlas, s.GameFontForUi); }
+            catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: game fonts for the UI not created"); }
+            var historyDir = Path.Combine(pi.ConfigDirectory.FullName, "history");
+            var historyStore = new JsonlHistoryStore(s.ToHistoryOptions(historyDir));
+            Store = new ChatStore(s.MaxMessagesInMemory, s.Tabs, s.AutoTellTabs, s.MaxTellTabs, s.HiddenTellTabs);
+            Host = new ChatHost(Config, Store, historyStore, historyDir);
+            Ui = new ChatUi(Host, windows);
+            if (putAway > 0) Ui.ReportInfo(TellTabs.PutAwayNote(putAway));
         }
-        catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: tell tabs not hidden"); }
-        // The shared base-game look: the game's own fonts for headings and buttons (created once, never in a draw).
-        try { PrimeTheme.Fonts = new PrimeFonts(pi.UiBuilder.FontAtlas, s.GameFontForUi); }
-        catch (Exception ex) { Svc.Log.Warning(ex, "PrimeChat: game fonts for the UI not created"); }
-        var historyDir = Path.Combine(pi.ConfigDirectory.FullName, "history");
-        var historyStore = new JsonlHistoryStore(s.ToHistoryOptions(historyDir));
-        Store = new ChatStore(s.MaxMessagesInMemory, s.Tabs, s.AutoTellTabs, s.MaxTellTabs, s.HiddenTellTabs);
-        Host = new ChatHost(Config, Store, historyStore, historyDir);
-        Ui = new ChatUi(Host, windows);
-        if (putAway > 0) Ui.ReportInfo(TellTabs.PutAwayNote(putAway));
+        catch
+        {
+            // Failed before the draw and command hooks: stop the warm-up and release the UI fonts, so a failed load leaves
+            // nothing running until the game restarts.
+            try { warm.Cancel(); } catch (Exception) { }
+            if (Host != null)
+            {
+                try { Host.Dispose(); } catch (Exception) { }
+                try { Host.DisposeFonts(); } catch (Exception) { }
+            }
+            try { PrimeTheme.Fonts?.Dispose(); } catch (Exception) { }
+            PrimeTheme.Fonts = null;
+            throw;
+        }
         // UI error sink: only the place, exception type and stack (never chat text, names or exception messages).
         ChatUi.ErrorLog = msg => { try { Svc.Log.Warning(msg); } catch (Exception) { /* never throw from logging */ } };
 
