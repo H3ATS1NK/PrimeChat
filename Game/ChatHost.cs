@@ -917,7 +917,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // remembered windows; the normal rules apply again once the game shows its UI and PrimeChat had time to
             // draw again (UiReturnGraceMs), so the native chat does not flash in between.
             // Group pose is different: the game keeps its chat log and input there (emote commands), so the normal
-            // rules apply: when Dalamud does not draw PrimeChat in group pose, the game's chat comes back.
+            // rules apply: PrimeChat stays drawn there unless ShowInGroupPose is off, and when Dalamud does not draw it
+            // in group pose, the game's chat comes back.
             var now = Environment.TickCount64;
             linkshellNames.Update(loggedIn, now);
             if (loggedIn && frame % 30 == 0)
@@ -1097,6 +1098,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             LastUiHidden = Svc.GameGui.GameUiHidden;
             LastCutscene = Svc.PluginInterface.UiBuilder.CutsceneActive;
             LastGpose = Svc.ClientState.IsGPosing;
+            // Dalamud hides plugin windows in group pose unless asked not to: keep PrimeChat there when the player wants it
+            var keepInGpose = Settings.ShowInGroupPose;
+            if (Svc.PluginInterface.UiBuilder.DisableGposeUiHide != keepInGpose) Svc.PluginInterface.UiBuilder.DisableGposeUiHide = keepInGpose;
             // group pose is not counted: the game keeps its chat there (see OnUpdate)
             return LastUiHidden || LastCutscene;
         }

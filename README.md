@@ -85,8 +85,9 @@ instructions with troubleshooting, see the
     HUD parts, corner prompts and tooltips that sit under Prime Chat to the other side of the screen, and puts them
     back when Prime Chat moves or closes, when HUD Layout opens, on logout and on unload.
   - It comes back when Prime Chat is closed, collapsed, disabled or unloaded, and after logout.
-  - In group pose the game keeps its chat (for emote commands). When Dalamud hides plugin windows there (its
-    default), the game's chat comes back until you leave group pose.
+  - In group pose Prime Chat stays on screen, so you can keep typing emote commands. Turn off Settings > Input & Pad >
+    "Keep Prime Chat on screen in group pose" to let Dalamud hide it there; the game's chat then comes back until you
+    leave group pose. Your hide UI key still hides it for screenshots.
   - In cutscenes and with the UI hidden, the game hides its chat itself. Prime Chat waits a moment after the UI
     returns before hiding the game's chat again, so it does not flash.
   - If the game's own chat input gets the keyboard while Prime Chat is not drawn, the game's chat is shown: you never
