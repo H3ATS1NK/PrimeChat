@@ -90,6 +90,7 @@ internal sealed class ChatCapture : IDisposable
         string world = "";
         string homeWorld = "";
         uint senderIconId = 0;
+        uint linkWorldId = 0; // the sender's home world from the player link (0: no link or no world)
         SeString? sender = null;
         try { sender = m.Sender; } catch (Exception ex) { BridgeLog.Warn(ex, "chat capture: sender"); }
         if (sender != null)
@@ -104,6 +105,7 @@ internal sealed class ChatCapture : IDisposable
             {
                 name = CleanName(pp.PlayerName);
                 (worldId, world, homeWorld) = WorldFor(pp);
+                try { linkWorldId = pp.World.RowId; } catch { linkWorldId = 0; }
             }
             else
             {
@@ -117,10 +119,9 @@ internal sealed class ChatCapture : IDisposable
             }
         }
 
-        var local = host.LocalPlayerName;
         var fromLocal = m.SourceKind == XivChatRelationKind.LocalPlayer
                         || channel == ChatChannel.TellOutgoing
-                        || (name.Length > 0 && local.Length > 0 && string.Equals(name, local, StringComparison.Ordinal));
+                        || SenderWorlds.IsLocalName(name, linkWorldId, host.LocalPlayerName, host.LocalHomeWorldId);
 
         // ---- body ----
         builder.Reset();

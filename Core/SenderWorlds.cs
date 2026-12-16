@@ -25,6 +25,18 @@ public static class SenderWorlds
         return (linkWorldId, name);
     }
 
+    /// <summary>
+    /// Is a line with this sender name yours? Names are only unique per home world: a player with your name from another
+    /// world (cross-world party, alliance, Say) is not you. A link without a world, or your home world not known yet, falls
+    /// back to the name alone.
+    /// </summary>
+    public static bool IsLocalName(string name, uint linkWorldId, string localName, uint localHomeWorldId)
+    {
+        if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(localName)) return false;
+        if (!string.Equals(name, localName, StringComparison.Ordinal)) return false;
+        return linkWorldId == 0 || localHomeWorldId == 0 || linkWorldId == localHomeWorldId;
+    }
+
     /// <summary>The sender's home world name for tell targets: whenever the link has a world, also your own. "" when unknown.</summary>
     public static string HomeName(uint linkWorldId, Func<uint, string>? worldName)
     {

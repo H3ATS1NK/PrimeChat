@@ -336,6 +336,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         }
     }
     internal uint LocalWorldId => localWorldId;
+    /// <summary>Your home world (0 while logged out): tells a player with your name from another world apart from you.</summary>
+    internal uint LocalHomeWorldId => localHomeWorldId;
+    private uint localHomeWorldId;
 
     private void RefreshIdentity()
     {
@@ -347,9 +350,11 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
                 localName = "";
                 localWorldName = "";
                 localWorldId = 0;
+                localHomeWorldId = 0;
                 return;
             }
             localName = Svc.PlayerState.CharacterName ?? "";
+            localHomeWorldId = Svc.PlayerState.HomeWorld.RowId;
             var wid = Svc.PlayerState.CurrentWorld.RowId;
             if (wid != localWorldId)
             {

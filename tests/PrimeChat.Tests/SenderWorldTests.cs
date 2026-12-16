@@ -115,4 +115,14 @@ public sealed class SenderWorldTests : IDisposable
         Assert.Equal(0u, back!.SenderWorldId);
         Assert.Equal(0u, SenderWorlds.ToMatch(back.SenderWorldId, back.Time, Phoenix, T0.AddHours(3)));
     }
+
+    [Theory]
+    [InlineData("Alex Example", 0u, 0u, true)]    // your own line: no player link
+    [InlineData("Alex Example", 73u, 73u, true)]  // linked, same home world
+    [InlineData("Alex Example", 73u, 0u, true)]   // home world not known yet: name only
+    [InlineData("Alex Example", 40u, 73u, false)] // same name, another world: someone else
+    [InlineData("Other Name", 0u, 73u, false)]
+    [InlineData("", 0u, 73u, false)]
+    public void SameNameFromAnotherWorldIsNotYou(string name, uint linkWorld, uint homeWorld, bool expected) =>
+        Assert.Equal(expected, SenderWorlds.IsLocalName(name, linkWorld, "Alex Example", homeWorld));
 }
