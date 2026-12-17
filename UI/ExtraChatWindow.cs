@@ -4,6 +4,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
+using PrimeChat.Contracts;
 using PrimeChat.Core;
 using PrimeShared;
 
@@ -87,7 +88,12 @@ internal sealed class ExtraChatWindow : Window
                 ui.CloseExtraWindow(cfg.Id);
                 return;
             }
-            if (ui.Fonts.RegularSize <= 0f) ui.Main.GatherFonts();
+            // The main window may be closed or collapsed: this window then does the per-frame setup itself, so it never
+            // draws with last frame's texture handles, fonts or style (see ChatIcons).
+            ui.BeginFrame();
+            if (ui.FontsFrame != ImGui.GetFrameCount())
+                using (ui.Host.PushFont(FontRole.Regular))
+                    ui.Main.GatherFonts();
 
             var s = ui.Host.Settings;
             var alpha = (s.DimWhenNotHovered && !IsHovered && !IsFocused) ? Math.Clamp(s.IdleOpacity, 0.05f, 1f) : 1f;
