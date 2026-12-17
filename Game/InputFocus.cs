@@ -410,6 +410,7 @@ internal sealed unsafe class InputFocus
     public int IdleBoxTaken { get; private set; }
     public int ShownBoxLinksTaken { get; private set; }
     public int ItemLinksTaken { get; private set; }
+    public int FlagLinksTakenQuietly { get; private set; } // a map flag moved without taking the keyboard from the game
 
     /// <summary>
     /// Each tick, before the game's chat is shown or hidden for this tick (so a Link into a hidden box never flashes it up):
@@ -459,6 +460,12 @@ internal sealed unsafe class InputFocus
     /// <summary>The text to Prime Chat's input; an item placeholder in it brings the game's linked item along.</summary>
     private void HandOver(string text, IChatUi ui, Func<uint, bool, PendingItemLink> makeLink, bool focus)
     {
+        // 2026-12-17 (a tester: Ctrl+right-click on the map "works only after a 5th or 6th click", "chat gets focused").
+        // Ctrl+right-click on the map sets the flag and writes "<flag>" into the game's box. Focusing Prime Chat's input
+        // for it took the keyboard from the game (ImGui wants text input), so the game no longer saw Ctrl and the next
+        // clicks on the map did not place the flag. A flag stays in Prime Chat's line without the cursor: the map keeps
+        // working, and the chat key (or a click on the input) sends it as usual.
+        if (focus && GameBox.OnlyLinks(text, GameLinkWords.Flag)) { focus = false; FlagLinksTakenQuietly++; }
         var isLink = GameBox.NeedsTrailingSpace(text, GameLinkWords.Links);
         PendingItemLink? item = null;
         if (GameBox.Contains(text, GameLinkWords.Item))

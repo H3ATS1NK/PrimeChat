@@ -201,7 +201,8 @@ internal sealed class HideDiag
         sb.Append("moved from the game's box to Prime Chat's input (counts): at a redirect ").Append(focus.BoxTextTaken.ToString(CultureInfo.InvariantCulture))
           .Append(", from the hidden box without focus ").Append(focus.IdleBoxTaken.ToString(CultureInfo.InvariantCulture))
           .Append(", links from the shown box ").Append(focus.ShownBoxLinksTaken.ToString(CultureInfo.InvariantCulture))
-          .Append(", item links made ").AppendLine(focus.ItemLinksTaken.ToString(CultureInfo.InvariantCulture));
+          .Append(", item links made ").Append(focus.ItemLinksTaken.ToString(CultureInfo.InvariantCulture))
+          .Append(", map flags taken without focus ").AppendLine(focus.FlagLinksTakenQuietly.ToString(CultureInfo.InvariantCulture));
         sb.Append("'/' prefills: ").Append(UI.ChatUi.DiagSlashPrefills.ToString(CultureInfo.InvariantCulture))
           .Append(", '/' taken from the game's box: ").Append(focus.BoxSlashTaken.ToString(CultureInfo.InvariantCulture))
           .Append(", late '/' emptied there: ").Append(focus.StraySlashes.ToString(CultureInfo.InvariantCulture))

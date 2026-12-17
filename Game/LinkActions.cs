@@ -40,6 +40,26 @@ internal sealed class LinkActions
         }
     }
 
+    /// <summary>Moves the player's map flag to the link's place, as a click on the link would, but without opening the map:
+    /// "&lt;flag&gt;" in a sent line is the game's own flag, so "Link in chat" must point it here first, or the game says
+    /// "(No location set for map link)" (no flag yet) or links wherever the old flag was. RawX/RawY are world X/Z × 1000.</summary>
+    public unsafe bool SetMapFlag(LinkInfo? map)
+    {
+        if (map == null || map.Kind != LinkKind.Map || map.TerritoryId == 0 || map.MapId == 0) return false;
+        try
+        {
+            var agent = AgentMap.Instance();
+            if (agent == null) return false;
+            agent->SetFlagMapMarker(map.TerritoryId, map.MapId, new System.Numerics.Vector3(map.RawX / 1000f, 0f, map.RawY / 1000f));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            BridgeLog.Warn(ex, "set map flag");
+            return false;
+        }
+    }
+
     /// <summary>The player clicked another plugin's link: the handler that plugin registered with Dalamud for this command gets
     /// it, as a text-only string of the link's words. The game's chat hands over the link itself: a handler that reads the
     /// text sees the same words; one that reads the link payload gets a text payload here (a DalamudLinkPayload cannot be

@@ -185,6 +185,8 @@ internal sealed class InputBar
         t = GameBox.WithItemLinks(t, itemPlaceholders, link, MaxLinks - pending.Count, added);
         pending.AddRange(added);
         var current = text;
+        // The same link again (each Ctrl+right-click on the map writes "<flag>"): the line already has it.
+        if (isLink && added.Count == 0 && GameBox.EndsWithSame(current, t)) return;
         var sep = current.Length == 0 || char.IsWhiteSpace(current[^1]) ? "" : " ";
         var trail = isLink || added.Count > 0 ? " " : "";
         Append(sep + t + trail);

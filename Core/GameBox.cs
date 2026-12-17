@@ -32,6 +32,7 @@ public static class GameBox
 {
     /// <summary>The English placeholders, used when the game's own sheet cannot be read.</summary>
     public static readonly string[] EnglishItem = { "<item>" };
+    public static readonly string[] EnglishFlag = { "<flag>" };
     public static readonly string[] EnglishLinks = { "<item>", "<flag>", "<quest>", "<status>", "<pfinder>" };
 
     /// <summary>What the box holds. Never throws.</summary>
@@ -79,6 +80,18 @@ public static class GameBox
             i += matched;
         }
         return any;
+    }
+
+    /// <summary>
+    /// True when the line already ends with the placeholder(s) about to be added, so adding them again would only repeat
+    /// them: "&lt;flag&gt;" is always the game's one current flag, so a second Ctrl+right-click on the map adds nothing new.
+    /// Case-insensitive. Never throws.
+    /// </summary>
+    public static bool EndsWithSame(string? line, string? links)
+    {
+        var l = (line ?? "").TrimEnd();
+        var t = (links ?? "").Trim();
+        return t.Length > 0 && l.EndsWith(t, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>True when any of the placeholders occurs in the text (case-insensitive). Never throws.</summary>
