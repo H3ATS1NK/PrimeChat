@@ -27,6 +27,14 @@ public class DetachedWindowFrameTests
     }
 
     [Fact]
+    public void ADetachedWindowIsHiddenWhileTheMainWindowIsClosed()
+    {
+        var src = TestSource.Read("UI", "ExtraChatWindow.cs");
+        Assert.Contains("public override bool DrawConditions() => ui.Host.IsLoggedIn && ui.Main.IsOpen;", src);
+        Assert.Contains("InGameHudRect => IsOpen && ui.Main.IsOpen &&", src); // a hidden window moves no game HUD
+    }
+
+    [Fact]
     public void ThePerFrameSetupRunsOncePerFrameWhicheverWindowAsks()
     {
         var begin = TestSource.Body(TestSource.Read("UI", "ChatUi.cs"), "internal void BeginFrame()");
