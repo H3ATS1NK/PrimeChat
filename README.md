@@ -1,5 +1,9 @@
 # Prime Chat
 
+[![Join the Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/aBRtM2QcDZ)
+
+**Join the Discord:** https://discord.gg/aBRtM2QcDZ for help, news and to chat with other players.
+
 A modern, readable replacement for the FFXIV chat window: a Dalamud plugin (API 15). It adds bigger text, clear
 colours, easy tabs, search across past sessions and clickable links. It works fully with keyboard and mouse. A controller
 also works, but you never need one.
