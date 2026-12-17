@@ -252,10 +252,12 @@ internal sealed class LinkInteraction
                 if (ImGui.MenuItem("Open map") && !host.OpenMap(link)) ui.SetStatus("The game did not open the map for this flag.", StatusKind.Warning);
                 if (ImGui.MenuItem("Link in chat"))
                 {
-                    ui.Input.InsertPlainText("<flag>");
+                    // <flag> is the game's current flag, so point it at this link first (a received link does not move it).
+                    if (host.SetMapFlag(link)) ui.Input.InsertPlainText("<flag>");
+                    else ui.SetStatus("The game did not set your map flag here, so <flag> was not added.", StatusKind.Warning);
                     ImGui.CloseCurrentPopup();
                 }
-                PrimeTheme.Tooltip("Adds <flag> to your input line (uses your current map flag when sent).");
+                PrimeTheme.Tooltip("Sets your map flag to this place and adds <flag> to your input line. You still press Enter to send.");
                 if (ImGui.MenuItem("Copy place and coordinates")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
                 break;
             }

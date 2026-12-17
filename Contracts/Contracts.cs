@@ -143,6 +143,9 @@ public interface IChatHost
     }
     /// <summary>Opens the game map at the link's flag (IGameGui.OpenMapWithMapLink). False if the game refused.</summary>
     bool OpenMap(LinkInfo map);
+    /// <summary>Puts the player's map flag at the link's place (AgentMap.SetFlagMapMarker), without opening the map, so a
+    /// "&lt;flag&gt;" sent next carries this place. False if the game refused.</summary>
+    bool SetMapFlag(LinkInfo map) => false;
     bool TryOnItem(uint itemId) => false;
     bool CompareItem(uint itemId) => false;
     bool SearchForItem(uint itemId) => false;

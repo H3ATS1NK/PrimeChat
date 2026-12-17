@@ -176,4 +176,26 @@ public class GameBoxTests
         var bar = TestSource.Body(Code("UI", "InputBar.cs"), "public void TakeFromGameBox(");
         Assert.Contains("ItemLinkPolicy.Allowed(ItemLinkSource.GameChatLink)", bar);
     }
+
+    // 2026-12-17 a tester: Ctrl+right-click on the map "works only after a 5th or 6th click", "chat gets focused".
+    [Theory]
+    [InlineData("", "<flag>", false)]
+    [InlineData("<flag> ", "<flag>", true)]
+    [InlineData("meet here <FLAG>", "<flag>", true)]
+    [InlineData("<flag> then", "<flag>", false)]
+    [InlineData("<item>", "<flag>", false)]
+    [InlineData("<flag>", "", false)]
+    public void EndsWithSame_ARepeatedLinkIsNotAddedTwice(string line, string links, bool same) =>
+        Assert.Equal(same, GameBox.EndsWithSame(line, links));
+
+    [Fact]
+    public void AMapFlagMovesWithoutTakingTheKeyboardFromTheGame()
+    {
+        var handOver = TestSource.Body(Code("Game", "InputFocus.cs"), "private void HandOver(");
+        Assert.Contains("if (focus && GameBox.OnlyLinks(text, GameLinkWords.Flag)) { focus = false;", handOver);
+        Assert.True(GameBox.OnlyLinks("<flag>", GameBox.EnglishFlag));
+        Assert.False(GameBox.OnlyLinks("<flag> <item>", GameBox.EnglishFlag));
+        var bar = TestSource.Body(Code("UI", "InputBar.cs"), "public void TakeFromGameBox(");
+        Assert.Contains("GameBox.EndsWithSame(current, t)) return;", bar);
+    }
 }

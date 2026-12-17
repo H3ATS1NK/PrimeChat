@@ -462,6 +462,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public bool TryGetFontIcon(uint iconId, out ImTextureID texture, out Vector2 uv0, out Vector2 uv1, out float aspect) =>
         fontIcons.TryGet(iconId, out texture, out uv0, out uv1, out aspect);
     public bool OpenMap(LinkInfo map) => links.OpenMap(map);
+    public bool SetMapFlag(LinkInfo map) => links.SetMapFlag(map);
     public bool TryOnItem(uint itemId) => VanillaActions.TryOnItem(itemId);
     public bool CompareItem(uint itemId) => VanillaActions.CompareItem(itemId);
     public bool SearchForItem(uint itemId) => VanillaActions.SearchForItem(itemId);

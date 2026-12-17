@@ -13,17 +13,21 @@ namespace PrimeChat.Game;
 internal static class GameLinkWords
 {
     private static readonly uint[] ItemRows = { 1096, 1097 };
+    private const uint FlagRow = 1048;
     private static readonly uint[] LinkRows = { 1096, 1097, 1048, 1042, 1043, 1114, 1115, 1120, 1121 };
     private static string[]? item;
+    private static string[]? flag;
     private static string[]? links;
 
     public static IReadOnlyList<string> Item { get { Load(); return item!; } }
+    public static IReadOnlyList<string> Flag { get { Load(); return flag!; } }
     public static IReadOnlyList<string> Links { get { Load(); return links!; } }
 
     private static void Load()
     {
-        if (item != null && links != null) return;
+        if (item != null && flag != null && links != null) return;
         var its = new List<string>(GameBox.EnglishItem);
+        var fl = new List<string>(GameBox.EnglishFlag);
         var all = new List<string>(GameBox.EnglishLinks);
         try
         {
@@ -34,11 +38,13 @@ internal static class GameLinkWords
                 var w = row.Param.ExtractText().Trim();
                 if (w.Length < 3 || w[0] != '<' || w[^1] != '>') continue;
                 if (!all.Exists(x => string.Equals(x, w, StringComparison.OrdinalIgnoreCase))) all.Add(w);
+                if (id == FlagRow && !fl.Exists(x => string.Equals(x, w, StringComparison.OrdinalIgnoreCase))) fl.Add(w);
                 if (Array.IndexOf(ItemRows, id) >= 0 && !its.Exists(x => string.Equals(x, w, StringComparison.OrdinalIgnoreCase))) its.Add(w);
             }
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "read the game's link placeholders (English ones are used)"); }
         item = its.ToArray();
+        flag = fl.ToArray();
         links = all.ToArray();
     }
 }
