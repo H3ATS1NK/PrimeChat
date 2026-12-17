@@ -731,6 +731,7 @@ internal sealed class ChatWindow : Window
                 : Math.Max(2f, f.RegularSize * 0.18f));
         f.LineHeight = MathF.Ceiling(f.TextHeight + gap);
         ui.Fonts = f;
+        ui.FontsFrame = ImGui.GetFrameCount();
     }
 
     // ------------------------------------------------------------------ quick filter

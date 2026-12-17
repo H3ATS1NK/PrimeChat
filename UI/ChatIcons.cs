@@ -20,6 +20,12 @@ internal static class ChatIcons
 
     private static readonly ImTextureID[] AtlasTex = new ImTextureID[8];
     private static readonly bool[] AtlasReady = new bool[8];
+    // 2026-12-17 (a tester: the game crashed in the graphics driver a moment after /pchat closed the main window while a
+    // detached tab window stayed open). Dalamud's texture handles are valid for the frame they were read in only: it
+    // unloads a shared texture nobody asked for lately. Only the main window refreshed these, so with it closed or
+    // collapsed a detached window kept drawing icons from handles of an unloaded texture. The handles now count only in
+    // the frame they were read (anything else draws the vector icon), and every window refreshes them (ChatUi.BeginFrame).
+    private static int atlasFrame = -1;
 
     private static readonly ChatIconPack[] SpritePacks =
     {
@@ -33,6 +39,9 @@ internal static class ChatIcons
     /// <summary>Refreshes cached Dalamud texture handles once per frame (never inside per-message loops).</summary>
     public static void SyncAtlases(IChatHost host)
     {
+        var frame = ImGui.GetFrameCount();
+        if (frame == atlasFrame) return; // already read in this frame (several windows ask)
+        atlasFrame = frame;
         for (var i = 0; i < SpritePacks.Length; i++)
         {
             var p = SpritePacks[i];
@@ -122,7 +131,7 @@ internal static class ChatIcons
         if (pack == ChatIconPack.TextTagsOnly) return;
 
         var packIdx = (int)pack;
-        if ((uint)packIdx < (uint)AtlasReady.Length && AtlasReady[packIdx])
+        if ((uint)packIdx < (uint)AtlasReady.Length && AtlasReady[packIdx] && atlasFrame == ImGui.GetFrameCount())
         {
             var tex = AtlasTex[packIdx];
             if (id == ChatIconId.AutoTranslate)

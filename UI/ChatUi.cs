@@ -384,8 +384,14 @@ public sealed class ChatUi : IChatUi
 
     // ------------------------------------------------------------------ shared helpers for the UI parts
 
+    /// <summary>The per-frame setup every chat window draws with (theme, icon textures, line style). Runs once per ImGui
+    /// frame, from whichever window draws first: the main window, or a detached tab window while the main one is closed
+    /// or collapsed.</summary>
     internal void BeginFrame()
     {
+        var imFrame = ImGui.GetFrameCount();
+        if (imFrame == begunFrame) return;
+        begunFrame = imFrame;
         frame++;
         var io = ImGui.GetIO();
         NavVisible = io.NavVisible;
@@ -452,6 +458,9 @@ public sealed class ChatUi : IChatUi
         if (PrimeTheme.Fonts != null && PrimeTheme.Fonts.Enabled != s.GameFontForUi) PrimeTheme.Fonts.Enabled = s.GameFontForUi;
     }
 
+    private int begunFrame = -1;
+    /// <summary>The ImGui frame the fonts in <see cref="Fonts"/> were read in (font pointers are not kept across frames).</summary>
+    internal int FontsFrame = -1;
     private long slashTypedAt = long.MinValue / 2;
     private Func<uint, float>? fontIconAspectFn;
 
