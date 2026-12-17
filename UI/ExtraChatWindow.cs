@@ -40,9 +40,12 @@ internal sealed class ExtraChatWindow : Window
 
     public ExtraWindowConfig Config => cfg;
 
-    internal HudRect? InGameHudRect => IsOpen && inGameHudRect is HudRect { IsValid: true } r ? r : null;
+    internal HudRect? InGameHudRect => IsOpen && ui.Main.IsOpen && inGameHudRect is HudRect { IsValid: true } r ? r : null;
 
-    public override bool DrawConditions() => ui.Host.IsLoggedIn;
+    // 2026-12-17 (Paige): /pchat and the main window's X close all of Prime Chat. A detached tab window stays open in the
+    // settings and comes back with the main window; it is only not drawn while the main window is closed (the game's own
+    // chat is on screen then). A collapsed main window does not hide it.
+    public override bool DrawConditions() => ui.Host.IsLoggedIn && ui.Main.IsOpen;
 
     public override void PreDraw()
     {

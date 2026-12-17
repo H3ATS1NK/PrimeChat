@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`/pchat` hides and shows all of Prime Chat.** Closing the main window (with `/pchat` or its X) now also hides detached tab windows, instead of leaving them next to the game's chat. They come back, where they were, when you open Prime Chat again.
 - **Fixed a game crash after closing Prime Chat with a detached tab window open.** Closing or collapsing the main window (for example with `/pchat`) while a detached tab window stayed on screen could crash the game a moment later, and after logging back in the detached window showed blank lines. Detached windows now keep themselves up to date when the main window is not drawn.
 - **Placing map flags works on the first click.** Ctrl+right-clicking the map put `<flag>` in Prime Chat's input and moved the cursor there, so the game stopped seeing Ctrl and the next clicks on the map did nothing. The flag now goes into your line without taking the keyboard (press your chat key to send it), and clicking again doesn't stack up repeated `<flag>`s.
 - **"Link in chat" on a map link links that place.** It now moves your map flag there first, instead of sending wherever your old flag was (or "No location set for map link" when you had none).
