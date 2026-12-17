@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0.3
 
 - **`/pchat` hides and shows all of Prime Chat.** Closing the main window (with `/pchat` or its X) now also hides detached tab windows, instead of leaving them next to the game's chat. They come back, where they were, when you open Prime Chat again.
 - **Fixed a game crash after closing Prime Chat with a detached tab window open.** Closing or collapsing the main window (for example with `/pchat`) while a detached tab window stayed on screen could crash the game a moment later, and after logging back in the detached window showed blank lines. Detached windows now keep themselves up to date when the main window is not drawn.
