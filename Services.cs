@@ -28,5 +28,4 @@ internal sealed class Svc
     [PluginService] internal static IGameInteropProvider Interop { get; private set; } = null!;
     [PluginService] internal static ITargetManager Targets { get; private set; } = null!;
     [PluginService] internal static IPartyList Party { get; private set; } = null!;
-    [PluginService] internal static IDutyState DutyState { get; private set; } = null!;
 }

@@ -52,7 +52,6 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     internal UpdateProfile Profile => prof;
     private readonly ItemLinkOffers offers;
     private readonly HideDiag diag = new();
-    private GgDriver? gg; // optional message after a duty is completed (created in Start)
 #if PRIMECHAT_DEV
     // Dev builds only (-p:PrimeChatDev=true): the companion pipe server and exe launcher, and the WPF window. A release
     // build does not contain this code at all (PrimeChat.csproj removes CompanionServer.cs, WpfSpike.cs and Desktop\).
@@ -219,7 +218,6 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             catch (Exception ex) { BridgeLog.Warn(ex, "tell error templates"); }
         });
         history.Start(Store, Math.Max(0, Settings.RestoreOnStart));
-        try { gg = new GgDriver(); } catch (Exception ex) { BridgeLog.Warn(ex, "gg: start"); }
     }
 
     // ================= IChatHost: model =================
@@ -967,24 +965,6 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         catch (Exception ex) { BridgeLog.Warn(ex, "update: hud scoot"); }
         try { itemTip.Tick(frame, !scooter.ScootsTooltips); } catch (Exception ex) { BridgeLog.Warn(ex, "update: item tooltip"); }
         try { CheckChatOnScreen(ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: chat on screen"); }
-        // the optional duty complete message waits while the player types (Prime Chat's box, its controller
-        // keyboard, or the game's own chat input)
-        try
-        {
-            if (gg != null)
-            {
-                // the party list is read only while a completion is waiting (no reads, no allocation otherwise)
-                var others = 0;
-                if (loggedIn && gg.WantsParty)
-                {
-                    var own = Svc.PlayerState.ContentId;
-                    foreach (var m in Svc.Party)
-                        if (m != null && GgMessage.IsOtherPlayer((ulong)m.ContentId, own)) others++;
-                }
-                gg.Tick(this, others, groupFacts.InAlliance, NativeInputActiveNow || ui?.InputBusy == true || ui?.PadKeyboardOpen == true);
-            }
-        }
-        catch (Exception ex) { BridgeLog.Warn(ex, "update: gg"); }
         prof.Mark(2);
 
         if (loggedIn)
@@ -1283,7 +1263,6 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try { companion.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose companion"); }
 #endif
         try { desktop?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose desktop window"); }
-        try { gg?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose gg"); }
 #if PRIMECHAT_DEV
         try { wpfSpike?.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "dispose wpf spike"); }
 #endif

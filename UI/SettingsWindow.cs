@@ -1219,50 +1219,6 @@ internal sealed class SettingsWindow : Window
         ImGui.Unindent();
     }
 
-    /// <summary>Optional message after a duty is completed (Core/GgMessage.cs, Game/GgDriver.cs).</summary>
-    private void DutyCompleteControls()
-    {
-        var g = S.Gg ??= new GgSettings();
-        Header("After a duty");
-        Check("Send a message when the duty is complete", g.Enabled, v => g.Enabled = v);
-        Hint("Once per duty, after the last boss, to the people you ran it with. Not when you are alone or with NPCs only, not after you have left, and never while you are typing: it waits for you, then goes or is dropped 15 s past its time.");
-        if (!g.Enabled) return;
-        ImGui.Indent();
-        var text = g.Messages ?? "";
-        if (ImGui.InputTextMultiline("Message##pc_gg", ref text, 2000, new Vector2(ImGui.GetFontSize() * 18f, ImGui.GetTextLineHeight() * 4.5f)))
-            g.Messages = text;
-        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
-        var usable = GgMessage.Usable(g.Messages).Count;
-        Hint(usable == 0 ? "No message to send: write one (a line starting with / is skipped)."
-            : usable == 1 ? "One message. Write more lines to have one picked at random each time."
-            : usable + " messages: one is picked at random, never the same one twice in a row.");
-        var delay = g.DelaySeconds;
-        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
-        if (ImGui.SliderFloat("Delay##pc_gg", ref delay, 0f, GgSettings.MaxDelaySeconds, "%.0f s"))
-            g.DelaySeconds = MathF.Round(Math.Clamp(delay, 0f, GgSettings.MaxDelaySeconds));
-        if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
-        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
-        if (ImGui.BeginCombo("Channel##pc_gg", GgMessage.ChannelLabel(g.Channel)))
-        {
-            try
-            {
-                foreach (var c in new[] { GgChannel.Party, GgChannel.Alliance, GgChannel.Say })
-                {
-                    if (ImGui.Selectable(GgMessage.ChannelLabel(c), c == g.Channel))
-                    {
-                        g.Channel = c;
-                        Changed();
-                    }
-                }
-            }
-            finally
-            {
-                ImGui.EndCombo();
-            }
-        }
-        ImGui.Unindent();
-    }
-
     private void AutoChannelCombo(string label, SendChannel value, Action<SendChannel> set)
     {
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
@@ -1346,7 +1302,6 @@ internal sealed class SettingsWindow : Window
         KeyTable();
 
         AutoChannelControls();
-        DutyCompleteControls();
 
         Header("Controller (optional)");
         var padOn = ui.Host.Pad.PadMode;

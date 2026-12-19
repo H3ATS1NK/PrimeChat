@@ -230,8 +230,6 @@ public interface IChatUi : IDisposable
     bool IsOpen { get; }
     /// <summary>Controller mode's on-screen keyboard is open: Start sends the line there instead of leaving controller mode.</summary>
     bool PadKeyboardOpen => false;
-    /// <summary>Prime Chat's input box holds text or has the keyboard (an optional after-duty message waits).</summary>
-    bool InputBusy => false;
     /// <summary>PrimeChat's settled rectangle in game-client coordinates when drawn inside the game window; null when closed, collapsed or popped out.</summary>
     HudRect? InGameHudRect { get; }
     /// <summary>Populates <paramref name="into"/> with rectangles of open extra chat windows inside the game viewport.</summary>

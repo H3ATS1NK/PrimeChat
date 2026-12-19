@@ -86,8 +86,6 @@ internal sealed class InputBar
 
     /// <summary>True while the text field has keyboard focus.</summary>
     public bool Active => active;
-    /// <summary>True when the box held text or had the keyboard at its last draw (see StepAutoChannel).</summary>
-    internal bool BoxBusy { get; private set; }
 
     public SendChannel Channel => channel;
 
@@ -873,7 +871,6 @@ internal sealed class InputBar
         var host = ui.Host;
         var boxBusy = AutoChannelDriver.BoxBusy(text.Length, pending.Count, pendingAppend != null || pendingReplace != null,
             active, focusRequested || slash.Waiting || slash.PendingInsert || gameKeyFrames > 0);
-        BoxBusy = boxBusy;
         var step = auto.Deliver(boxBusy, host.Settings, host.Settings.Tabs, ui.CurrentTab);
         if (step.TabsChanged) ui.Changed(false, layout: false);
         if (step.CurrentChannel is not { } c) return;

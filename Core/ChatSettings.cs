@@ -160,8 +160,6 @@ public sealed class ChatSettings
     public SendChannel AutoChannelParty { get; set; } = SendChannel.Party;
     /// <summary>Channel in an alliance (alliance raids and other duties of several parties).</summary>
     public SendChannel AutoChannelAlliance { get; set; } = SendChannel.Alliance;
-    /// <summary>Optional message after a duty is completed (Core/GgMessage.cs; off by default).</summary>
-    public GgSettings Gg { get; set; } = new();
 
     // ---- look ----
     /// <summary>Dim the window whenever the mouse is not over it (new messages do not wake it up).</summary>

@@ -10,7 +10,7 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
-**Playtest build 1 (0.3.0.3).** Please send bugs, ideas and anything that felt confusing to the
+**Playtest build 1 (0.3.0.4).** Please send bugs, ideas and anything that felt confusing to the
 [issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
 is about Prime Chat, what you did and what you saw. Please do not paste chat lines with other players' names.
 
@@ -273,12 +273,8 @@ and delete the `PrimeChat` folder above and `PrimeChat.json`.
 on the on-screen keyboard: one press, one line, through the game's own chat entry point (the same one the game's
 chat box uses). The desktop window follows the same rule. Three items in the player menu, **Invite to party**, **Add
 to Friend List** and **Add to Blacklist**, run the game's own action, and only when you click them; for the last
-two Prime Chat targets that player for a moment and then puts your previous target back.
-
-There is also one optional, opt-in convenience feature (**Settings > Input & Pad > After a duty**, off by default): when
-enabled, it sends one plain-text line you configured (default `"GGWP"`) a few seconds after a duty completes with other
-players. It never runs when alone or with NPC companions only, never sends `/` commands, waits while you are typing,
-and drops cleanly if you leave early. No other messages are sent automatically.
+two Prime Chat targets that player for a moment and then puts your previous target back. Prime Chat never sends a
+chat line on its own.
 
 ## Disclaimer
 

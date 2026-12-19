@@ -104,7 +104,6 @@ public sealed class ChatUi : IChatUi
 
     public bool IsOpen => Main.IsOpen && Main.DrawnRecently;
     public bool PadKeyboardOpen => PadKeyboard.IsOpen && IsOpen;
-    public bool InputBusy => IsOpen && Input.BoxBusy;
     public HudRect? InGameHudRect => Main.InGameHudRect;
 
     public void CollectExtraHudRects(List<HudRect> into)

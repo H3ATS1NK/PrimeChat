@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0.4
+
+- **Removed the optional after-duty message.** The opt-in setting that could send a line after a duty was completed is gone, together with its section in Settings > Input & Pad.
+
 ## 0.3.0.3
 
 - **`/pchat` hides and shows all of Prime Chat.** Closing the main window (with `/pchat` or its X) now also hides detached tab windows, instead of leaving them next to the game's chat. They come back, where they were, when you open Prime Chat again.
@@ -25,7 +29,6 @@
 - **Detached secondary chat windows.** Pop any tab out into its own independent in-game chat window with per-tab styling, lock, and click-through.
 - **Drag text selection, achievement links & extra player actions.** Click and drag directly across feed lines to copy selected text, inspect shared achievement links, and access expanded player context-menu actions.
 - **Direct Chat, inline game graphics & shortcuts.** Seamless Direct Chat first-letter transfer, inline `BitmapFontIcon` graphics inside chat lines, `/clearlog` & channel-switch commands, `Alt+S/P/A/Y/H/G/L/R` channel shortcuts, failed-tell routing, per-tab font sizes, and 2D HUD obstacle scooting (with item/action tooltip cards clear of chat by default).
-- **Optional after-duty message.** Opt-in setting (off by default in **Settings > Input & Pad > After a duty**) that can send one plain-text message (default `"GGWP"`, 3 s delay, Party/Alliance/Say) after completing a duty with other players, waiting while you type and never sending commands or running solo/with NPCs only.
 
 ## 0.2.3.0
 
