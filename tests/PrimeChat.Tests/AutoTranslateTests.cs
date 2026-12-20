@@ -92,4 +92,156 @@ public class AutoTranslateTests
         var tooLong = OutgoingBuilder.Build(filler + "a " + token, SendChannel.Say, null, null, new[] { at });
         Assert.Equal(SendRejectReason.TooLong, tooLong.Reject);
     }
+
+    // ---- 2026-12-20: "translate is broken" ----
+
+    private static string Src(params string[] path)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "PrimeChat.csproj"))) dir = dir.Parent;
+        return File.ReadAllText(Path.Combine(new[] { dir!.FullName }.Concat(path).ToArray()));
+    }
+
+    /// <summary>
+    /// The cause: the phrase the game shows for (group, key) is the Completion row whose ROW ID is key. The sheet's Key
+    /// column is the order inside the category ("Please use the auto-translate function." is row 101, Key 1), so
+    /// sending it named another phrase or none.
+    /// </summary>
+    [Fact]
+    public void CompletionSheet_SendsTheRowIdNotTheSortKey()
+    {
+        var src = Src("Game", "CompletionSheet.cs");
+        Assert.Contains("new CompletionEntry(group, row.RowId, text, title)", src);
+        Assert.DoesNotContain("new CompletionEntry(row.Group, row.Key", src);
+    }
+
+    [Fact]
+    public void CompletionLookup_PlainRowsAndHeadingsAreNotTables()
+    {
+        Assert.Null(CompletionLookup.Parse(null));
+        Assert.Null(CompletionLookup.Parse(""));
+        Assert.Null(CompletionLookup.Parse(" @ "));
+        Assert.Null(CompletionLookup.Parse("[1-2]"));
+        Assert.Null(CompletionLookup.Parse("not a sheet!"));
+    }
+
+    [Fact]
+    public void CompletionLookup_ReadsSheetColumnsAndRanges()
+    {
+        var jobs = CompletionLookup.Parse("ClassJob[1-43]")!;
+        Assert.Equal("ClassJob", jobs.Sheet);
+        Assert.Equal(new[] { 0 }, jobs.Columns);
+        Assert.Equal(new[] { (1u, 43u) }, jobs.Ranges);
+        Assert.False(jobs.AllRows);
+
+        var race = CompletionLookup.Parse("Race")!;
+        Assert.Equal("Race", race.Sheet);
+        Assert.True(race.AllRows);
+        Assert.Equal(new[] { 0 }, race.Columns);
+
+        var cmds = CompletionLookup.Parse("TextCommand[col-8,col-5,1-31,33-271, 729-733]")!;
+        Assert.Equal(new[] { 8, 5 }, cmds.Columns);
+        Assert.Equal(new[] { (1u, 31u), (33u, 271u), (729u, 733u) }, cmds.Ranges);
+
+        var minions = CompletionLookup.Parse("Companion[noun,1-67,71-152, 587-591, 593-593]")!;
+        Assert.Equal(new[] { 0 }, minions.Columns);
+        Assert.Equal(new[] { (1u, 67u), (71u, 152u), (587u, 591u), (593u, 593u) }, minions.Ranges);
+
+        var pets = CompletionLookup.Parse("Pet[0,1-2,6-8]")!;
+        Assert.Equal(new[] { (0u, 0u), (1u, 2u), (6u, 8u) }, pets.Ranges);
+
+        var egi = CompletionLookup.Parse("PetMirage[col-2]")!;
+        Assert.Equal(new[] { 2 }, egi.Columns);
+        Assert.True(egi.AllRows);
+    }
+
+    [Fact]
+    public void CompletionLookup_DropsMalformedRanges()
+    {
+        var l = CompletionLookup.Parse("Action[9-1,5-x,0-4000000000,7-7")!;
+        Assert.Equal(new[] { (7u, 7u) }, l.Ranges);
+    }
+
+    [Fact]
+    public void CompletionIndex_GroupName_DropsTheFullStopAndBrackets()
+    {
+        Assert.Equal("Greetings", CompletionIndex.GroupName("Greetings.", "\u3010Greetings\u3011"));
+        Assert.Equal("Mounts", CompletionIndex.GroupName("Mounts", "\u3010Mounts\u3011"));
+        Assert.Equal("Duty", CompletionIndex.GroupName("-", "\u3010Duty\u3011"));
+        Assert.Equal("", CompletionIndex.GroupName(null, null));
+    }
+
+    [Fact]
+    public void CompletionIndex_FindIsExact()
+    {
+        var idx = new CompletionIndex(new[]
+        {
+            new CompletionEntry(2, 201, "Hello!", "Greetings"),
+            new CompletionEntry(50, 19, "Paladin", "Classes & Jobs"),
+        });
+        Assert.Equal(19u, idx.Find("Paladin")!.Key);
+        Assert.Null(idx.Find("paladin"));
+        Assert.Null(idx.Find("Hello"));
+        Assert.Null(idx.Find(null));
+    }
+
+    [Fact]
+    public void Reclaim_FindsPhrasesFromHistoryAndLeavesCoveredOnes()
+    {
+        var idx = new CompletionIndex(new[]
+        {
+            new CompletionEntry(2, 201, "Hello!", "Greetings"),
+            new CompletionEntry(50, 19, "Paladin", "Classes & Jobs"),
+        });
+        var hello = CompletionIndex.FormatToken("Hello!");
+        var pld = CompletionIndex.FormatToken("Paladin");
+        var fake = CompletionIndex.FormatToken("not a phrase");
+
+        // nothing pending (a line recalled from history): both real phrases come back, the made-up one stays text
+        var found = CompletionIndex.Reclaim(hello + " lf " + pld + " " + fake, null, idx.Find);
+        Assert.Equal(2, found.Count);
+        Assert.Equal((2u, 201u, hello), (found[0].Group, found[0].Key, found[0].Token));
+        Assert.Equal((50u, 19u, pld), (found[1].Group, found[1].Key, found[1].Token));
+
+        // one Hello! already pending: only the second Hello! and the job are added
+        var pending = new[] { new PendingAutoTranslate(hello, 2, 201, "Hello!") };
+        found = CompletionIndex.Reclaim(hello + " " + hello + " " + pld, pending, idx.Find);
+        Assert.Equal(new[] { hello, pld }, found.Select(f => f.Token).ToArray());
+
+        // and the reclaimed line goes out as payloads
+        var all = pending.Concat(found).ToList();
+        var line = OutgoingBuilder.Build(hello + " " + hello + " " + pld, SendChannel.Party, null, null, all);
+        Assert.Equal(3, line.Parts.Count(p => p.AutoTranslate != null));
+    }
+
+    [Fact]
+    public void Reclaim_HandlesStrayBrackets()
+    {
+        var idx = new CompletionIndex(new[] { new CompletionEntry(2, 201, "Hello!", "Greetings") });
+        var open = SegmentBuilder.AutoTranslateOpen.ToString();
+        var close = SegmentBuilder.AutoTranslateClose.ToString();
+        Assert.Empty(CompletionIndex.Reclaim(open + "Hello!", null, idx.Find));
+        Assert.Empty(CompletionIndex.Reclaim(close + "Hello!" + open, null, idx.Find));
+        Assert.Single(CompletionIndex.Reclaim(open + " x " + open + "Hello!" + close, null, idx.Find));
+        Assert.Empty(CompletionIndex.Reclaim("", null, idx.Find));
+    }
+
+    /// <summary>Dalamud gives a received phrase as "open, space, text, space, close": the spaces are not shown.</summary>
+    [Fact]
+    public void SegmentBuilder_AutoTranslate_DropsDalamudsPaddingSpaces()
+    {
+        var b = new SegmentBuilder();
+        b.AutoTranslate(SegmentBuilder.AutoTranslateOpen + " Good game! " + SegmentBuilder.AutoTranslateClose);
+        Assert.Equal(SegmentBuilder.AutoTranslateOpen + "Good game!" + SegmentBuilder.AutoTranslateClose,
+            new ChatMessage { Segments = b.Build() }.PlainText);
+    }
+
+    [Fact]
+    public void InputBar_ReclaimsPhrasesBeforeSending()
+    {
+        var src = Src("UI", "InputBar.cs");
+        var reclaim = src.IndexOf("CompletionIndex.Reclaim(typed, pendingAt, host.FindCompletion)", StringComparison.Ordinal);
+        var prepare = src.IndexOf("OutgoingBuilder.Prepare(typed, channel, tellTarget, pending, host.KnownWorld, host.LocalWorldName, pendingAt)", StringComparison.Ordinal);
+        Assert.True(reclaim > 0 && prepare > reclaim);
+    }
 }

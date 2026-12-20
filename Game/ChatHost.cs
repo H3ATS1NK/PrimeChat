@@ -788,8 +788,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     public void SearchCompletions(string query, List<CompletionEntry> into, int max = 20) =>
         Completions.Search(query, into, max);
+    public CompletionEntry? FindCompletion(string text) => Completions.Find(text);
     public IReadOnlyList<(uint Group, string Title, int Count)> CompletionGroups => Completions.Groups;
-    public void CompletionsInGroup(uint group, List<CompletionEntry> into, int max = 200) =>
+    public void CompletionsInGroup(uint group, List<CompletionEntry> into, int max = 6000) =>
         Completions.InGroup(group, into, max);
 
     public void SearchCommands(string query, List<CommandEntry> into, int max = 20) =>

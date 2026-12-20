@@ -143,7 +143,8 @@ public sealed class SegmentBuilder
         var span = text.AsSpan();
         if (span.Length > 0 && span[0] == AutoTranslateOpen) span = span.Slice(1);
         if (span.Length > 0 && span[^1] == AutoTranslateClose) span = span.Slice(0, span.Length - 1);
-        var inner = span.ToString();
+        // Dalamud hands the phrase over as "<open> text <close>": the spaces are not part of the phrase
+        var inner = span.Trim().ToString();
         if (inner.Length == 0) return;
         PushColor(AutoTranslateOpenColor);
         Text(AutoTranslateOpen.ToString());

@@ -961,6 +961,8 @@ internal sealed class InputBar
         // 2026-12-06 tell world: the game wants "First Last@World" on every typed tell, own world included. Prepare is
         // shared with the companion window, so both inputs turn a typed line into the same OutgoingLine.
         var host = ui.Host;
+        // a line from history or a paste: its bracketed phrases go out as real auto-translate phrases again
+        pendingAt.AddRange(CompletionIndex.Reclaim(typed, pendingAt, host.FindCompletion));
         var line = OutgoingBuilder.Prepare(typed, channel, tellTarget, pending, host.KnownWorld, host.LocalWorldName, pendingAt);
         if (!line.Ok)
         {
@@ -1155,8 +1157,8 @@ internal sealed class InputBar
     private void SearchPopupEntries()
     {
         if (compIsCommand) ui.Host.SearchCommands(compQuery, cmdResults, 20);
-        else if (string.IsNullOrWhiteSpace(compQuery) && compGroup is { } grp) ui.Host.CompletionsInGroup(grp, compResults, 200);
-        else ui.Host.SearchCompletions(compQuery, compResults, 20);
+        else if (string.IsNullOrWhiteSpace(compQuery) && compGroup is { } grp) ui.Host.CompletionsInGroup(grp, compResults, 6000);
+        else ui.Host.SearchCompletions(compQuery, compResults, 50);
     }
 
     private void DrawCompletionPopup()
