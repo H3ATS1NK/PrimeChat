@@ -1087,8 +1087,12 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Dalamud hides plugin windows in group pose unless asked not to: keep PrimeChat there when the player wants it
             var keepInGpose = Settings.ShowInGroupPose;
             if (Svc.PluginInterface.UiBuilder.DisableGposeUiHide != keepInGpose) Svc.PluginInterface.UiBuilder.DisableGposeUiHide = keepInGpose;
-            // group pose is not counted: the game keeps its chat there (see OnUpdate)
-            return LastUiHidden || LastCutscene;
+            // The same for cutscenes: PrimeChat stays drawn there when the player wants it
+            var keepInCutscene = Settings.ShowInCutscenes;
+            if (Svc.PluginInterface.UiBuilder.DisableCutsceneUiHide != keepInCutscene) Svc.PluginInterface.UiBuilder.DisableCutsceneUiHide = keepInCutscene;
+            // group pose is not counted: the game keeps its chat there (see OnUpdate). A cutscene PrimeChat stays drawn in
+            // is not counted either: the normal rules apply while it is on screen.
+            return LastUiHidden || (LastCutscene && !keepInCutscene);
         }
         catch (Exception)
         {

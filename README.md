@@ -10,7 +10,7 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
-**Playtest build 1 (0.3.0.4).** Please send bugs, ideas and anything that felt confusing to the
+**Playtest build 1 (0.3.0.5).** Please send bugs, ideas and anything that felt confusing to the
 [issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
 is about Prime Chat, what you did and what you saw. Please do not paste chat lines with other players' names.
 
@@ -92,6 +92,8 @@ instructions with troubleshooting, see the
   - In group pose Prime Chat stays on screen, so you can keep typing emote commands. Turn off Settings > Input & Pad >
     "Keep Prime Chat on screen in group pose" to let Dalamud hide it there; the game's chat then comes back until you
     leave group pose. Your hide UI key still hides it for screenshots.
+  - In cutscenes Prime Chat stays on screen too. Turn off Settings > Input & Pad > "Keep Prime Chat on screen during
+    cutscenes" to hide it there until the cutscene ends.
   - In cutscenes and with the UI hidden, the game hides its chat itself. Prime Chat waits a moment after the UI
     returns before hiding the game's chat again, so it does not flash.
   - If the game's own chat input gets the keyboard while Prime Chat is not drawn, the game's chat is shown: you never

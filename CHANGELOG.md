@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0.5
+
+- **Prime Chat stays on screen during cutscenes.** Before, it disappeared whenever a cutscene played, so you could miss chat until it ended. Turn it off in Settings > Input & Pad > "Keep Prime Chat on screen during cutscenes" if you prefer the old way. Your hide UI key still hides it.
+
 ## 0.3.0.4
 
 - **Removed the optional after-duty message.** The opt-in setting that could send a line after a duty was completed is gone, together with its section in Settings > Input & Pad.
