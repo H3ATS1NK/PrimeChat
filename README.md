@@ -31,15 +31,15 @@ instructions with troubleshooting, see the
   - Sender names are bold and coloured. Timestamps are optional (Local, Server ST, or Eorzea ET; 24 h, seconds optional). Player names support **Follow game** and initials formats.
   - Discord's text marks show as styling: `*bold*`, `_italic_`, `__underline__`, `~~strikethrough~~`, and "speech in
     quotation marks" in italics. Links are never touched, and the line you send is what you typed. Switch it off in
-    Settings > Appearance.
+    Settings > Text & Window.
   - In say, party, alliance, FC, linkshell, PvP team, novice network and tells, a line wrapped in single stars,
     such as `*She would walk away*`, shows in bold without the player's name. In the chat window its right-click menu
     holds the player's menu; in the desktop window, point at it to see who wrote it.
-  - Pick a colour for your own say and tell lines (Settings > Colours) and one for each tell partner (right-click their
+  - Pick a colour for your own say and tell lines (Settings > Channel Colours) and one for each tell partner (right-click their
     tell tab).
   - Lines in a row from the same sender are grouped: the name shows once, and the next lines start right under the
     first line's text, each with its own time. Date lines separate the days.
-  - Party and alliance names show in their role colour with the job's short name or icon (Settings > Appearance >
+  - Party and alliance names show in their role colour with the job's short name or icon (Settings > Text & Window >
     Party), and alliance lines show `(A)`/`(B)`/`(C)` letters. Entering a duty shows one local line, "Entering <duty>.", which is never sent.
   - Spam control per category (loot, loot rolls, combat, crafting, gathering, progress, emotes, NPC, login/logout,
     recruitment): show it, fold it into one "12 loot messages" line (click to expand) or hide it.
@@ -66,9 +66,9 @@ instructions with troubleshooting, see the
   - Items: hover for the game's own item tooltip (including what other plugins add) or Prime Chat's card. Right-click to link in chat, **Try on**, **Compare**, **Search for item**, **Search recipes using this**, copy name, or search history. The game's own "Link" also inserts directly into Prime Chat's input.
   - Map flags: open the game map at the flag, or insert `<flag>` into chat.
   - Quests & statuses: hover status links for icon and description tooltips; click quest links to open in the Journal.
-  - Players: right-click to send a tell, open their tell tab, **Examine**, **View Adventurer Plate**, **Target**, copy the name, or show only / hide this player in the tab.
-    The same menu has **Invite to party**, **Add to Friend List** and **Add to Blacklist**: each runs the game's own
-    action, and only when you click it. Add to Friend List and Add to Blacklist work when the player is nearby: Prime
+  - Players: right-click to send a tell, open their tell tab, **Examine**, **View Adventurer Plate**, **View search info**, **Target**, copy the name, or show only / hide this player in the tab.
+    The same menu has **Invite to party**, **Add to Friend List**, **Add to Blacklist**, **Mute player** and, for a
+    party leader, **Kick from party**: each runs the game's own action, and only when you click it. Add to Friend List and Add to Blacklist work when the player is nearby: Prime
     Chat targets them for a moment, runs the game's command, then puts your previous target back.
   - Web addresses: open in your browser after a confirm that shows the real address.
   - Party Finder listings: open the listing in the game's Party Finder, as in the game's chat. Listings saved in the
@@ -81,11 +81,11 @@ instructions with troubleshooting, see the
     `/fc`, `/l1`, `/cwl1` and so on. Sending a channel command alone switches the channel; `/clearlog` clears the active tab. Press **Tab** for auto-translate phrases (green/red brackets; search them or pick a category, including jobs, places and actions) or `/command` completion, and `Ctrl+R` to cycle through recent tell partners.
   - It has a channel picker (showing custom Linkshell and CWLS names), a tell target, input history (Up / Down), and remembers the last channel used in each tab.
     The picker shows the channel as its short tag (S, FC, LS1, T); a click opens every channel in a tray. Settings >
-    Appearance > Layout can show the full name instead.
+    Text & Window > Layout can show the full name instead.
   - `/me waves` in say is sent as the game's `/em waves`. In a tell, party, FC or linkshell it is sent there as
     `*waves*`, so it stays in that conversation.
 - **The game's chat window is hidden while Prime Chat is open** (on by default; you can turn it off in the settings).
-  - Optional, off by default: **Scoot HUD elements beneath Prime Chat** (Settings > Input & controller, under Native chat) moves the game's
+  - Optional, off by default: **Scoot HUD elements beneath Prime Chat** (Settings > Input & Pad, under Native chat) moves the game's
     HUD parts, corner prompts and tooltips that sit under Prime Chat to the other side of the screen, and puts them
     back when Prime Chat moves or closes, when HUD Layout opens, on logout and on unload.
   - It comes back when Prime Chat is closed, collapsed, disabled or unloaded, and after logout.
@@ -150,6 +150,8 @@ are in `tests/PrimeChat.Tests` (`dotnet test`).
 |---|---|
 | `/pchat` | Open / close the chat window (any word it does not know does the same) |
 | `/pchat settings` (or `/pchat config`) | Settings window |
+| `/pchat setup` (or `/pchat wizard`) | Style and icon setup wizard |
+| `/pchat rp` | Roleplay (Storybook) mode on / off |
 | `/pchat focus` | Put the cursor in the input box |
 | `/pchat reply` (or `/pchat r`) | A tell to whoever sent you the last tell, in the input box (nothing is sent until you press Enter) |
 | `/pchat pad` | Controller mode on / off (good for a cross-hotbar macro) |
@@ -173,6 +175,7 @@ The window remembers whether it was open and opens again at the next start.
 | Ctrl+F | Search (pressed again: back to the search box; pressed in the search box: close it) |
 | Alt+F | Filter this tab (pressed again in the filter box, or Esc there: close it) |
 | Ctrl+R | Reply to the last tell |
+| Alt+S / P / A / Y / H / G / L / R | Switch channel: Say, Party, Alliance, Yell, Shout, Free Company, Linkshell, Reply (turn off in Settings > Input & Pad) |
 | Alt+U | Next tab with unread lines |
 | Ctrl+U | Back to the "New" marker |
 | Ctrl+W | Close the tell tab on screen |
@@ -204,7 +207,7 @@ writes `diag.txt` and `diag.prev.txt` there (plugin version, local time, states,
 screen and window sizes, and the names of game windows and HUD parts; no chat text and no player names) and logs short timing lines at Debug level. Delete `diag.on` to turn it off again.
 
 **Controller (optional).** Turn controller mode on with the gamepad button in the title bar, `/pchat pad`, or the
-settings. The gamepad button shows once a controller is used this session (Settings > Input & controller > Controller
+settings. The gamepad button shows once a controller is used this session (Settings > Input & Pad > Controller
 button: Auto, Always or Never). It needs "plugin gamepad input" turned on in Dalamud's settings. While it is on:
 
 | Button | What it does |
@@ -273,9 +276,10 @@ and delete the `PrimeChat` folder above and `PrimeChat.json`.
 
 **How it sends.** Prime Chat sends a chat line when you type it and confirm it with Enter, or with Send or Start
 on the on-screen keyboard: one press, one line, through the game's own chat entry point (the same one the game's
-chat box uses). The desktop window follows the same rule. Three items in the player menu, **Invite to party**, **Add
-to Friend List** and **Add to Blacklist**, run the game's own action, and only when you click them; for the last
-two Prime Chat targets that player for a moment and then puts your previous target back. Prime Chat never sends a
+chat box uses). The desktop window follows the same rule. Five items in the player menu, **Invite to party**, **Add
+to Friend List**, **Add to Blacklist**, **Mute player** and **Kick from party**, run the game's own action, and only
+when you click them; for Add to Friend List and Add to Blacklist Prime Chat targets that player for a moment and then
+puts your previous target back. Prime Chat never sends a
 chat line on its own.
 
 ## Disclaimer
@@ -285,9 +289,10 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
 
 ## Known limits
 
-- **Not supported**
-  - Game icons inside messages are not drawn: role, job and Novice Network icons show as a word in brackets, such as
-    `[Tank]` or `[WHM]`, and other icons show nothing.
+- **Game icons inside messages**
+  - Role, job, mentor and button icons are drawn from the game's icon sheet. With Settings > Text & Window > "Draw
+    game icons inside chat lines" turned off, or when an icon is not available, role, job and Novice Network icons show as a word in brackets,
+    such as `[Tank]` or `[WHM]`, and other icons show nothing.
 - **The on-screen keyboard**
   - It has no accented or Japanese letters.
   - It types into the line only: the name box of a tell is not typed from the pad (use a tell tab, or type
