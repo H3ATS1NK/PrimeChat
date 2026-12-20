@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
+using Lumina.Text.Payloads;
+using Lumina.Text.ReadOnly;
 using PrimeChat.Core;
 
 namespace PrimeChat.Game;
@@ -32,7 +36,7 @@ internal static class CompletionSheet
             uint group = row.Group;
             if (group == 0) continue;
             if (!names.ContainsKey(group)) { names[group] = ""; order.Add(group); }
-            if (row.LookupTable.ExtractText().Trim().Length == 0) continue;
+            if (LookupText(row.LookupTable).Length == 0) continue;
             var name = CompletionIndex.GroupName(row.GroupTitle.ExtractText(), row.Text.ExtractText());
             if (name.Length > 0 && names[group].Length == 0) names[group] = name;
         }
@@ -45,7 +49,7 @@ internal static class CompletionSheet
             uint group = row.Group;
             if (group == 0) continue;
             var title = names.TryGetValue(group, out var n) ? n : "";
-            var lookup = row.LookupTable.ExtractText().Trim();
+            var lookup = LookupText(row.LookupTable);
             if (lookup.Length == 0)
             {
                 var text = row.Text.ExtractText().Trim();
@@ -55,7 +59,7 @@ internal static class CompletionSheet
                 continue;
             }
             var spec = CompletionLookup.Parse(lookup);
-            if (spec == null) continue; // "@": a heading, not a phrase
+            if (spec == null) continue; // "@": a heading, not a phrase ("#": a table this cannot read)
             try
             {
                 if (!looked.TryGetValue(group, out var list)) looked[group] = list = new();
@@ -77,9 +81,26 @@ internal static class CompletionSheet
         return new CompletionIndex(all);
     }
 
+    /// <summary>
+    /// A LookupTable as text. It is plain text today, but the game may write a number in it as a macro: that number is
+    /// put in as digits. Any other macro makes the table unreadable ("#"), so that category is left out, not misread.
+    /// </summary>
+    private static string LookupText(ReadOnlySeString table)
+    {
+        if (table.IsEmpty) return "";
+        var sb = new StringBuilder();
+        foreach (var p in table)
+        {
+            if (p.Type == ReadOnlySePayloadType.Text) sb.Append(Encoding.UTF8.GetString(p.Body.Span));
+            else if (p.MacroCode == MacroCode.Num && p.TryGetExpression(out var e) && e.TryGetInt(out var v)) sb.Append(v.ToString(CultureInfo.InvariantCulture));
+            else return "#";
+        }
+        return sb.ToString().Trim();
+    }
+
     private static void ReadLookup(CompletionLookup spec, uint group, string title, List<CompletionEntry> into)
     {
-        var sheet = Svc.Data.Excel.GetSheet<RawRow>(null, spec.Sheet);
+        var sheet = Svc.Data.GetExcelSheet<RawRow>(name: spec.Sheet); // the client's language, as for the Completion sheet
         var columnCount = sheet.Columns.Count;
         var seen = new HashSet<uint>();
         var start = into.Count;

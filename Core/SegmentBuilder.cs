@@ -135,6 +135,8 @@ public sealed class SegmentBuilder
     public const char AutoTranslateClose = '\uE041';
     public const uint AutoTranslateOpenColor = 0x38D65EFF;
     public const uint AutoTranslateCloseColor = 0xFF5252FF;
+    private const string AutoTranslateIconOpen = "<icon(54)>";
+    private const string AutoTranslateIconClose = "<icon(55)>";
 
     /// <summary>An auto-translate phrase: green open bracket, body text in current colour, red close bracket.</summary>
     public void AutoTranslate(string? text)
@@ -144,6 +146,11 @@ public sealed class SegmentBuilder
         if (span.Length > 0 && span[0] == AutoTranslateOpen) span = span.Slice(1);
         if (span.Length > 0 && span[^1] == AutoTranslateClose) span = span.Slice(0, span.Length - 1);
         // Dalamud hands the phrase over as "<open> text <close>": the spaces are not part of the phrase
+        span = span.Trim();
+        // A phrase from another sheet (a job, a place, an action) can arrive with the game's bracket icons written out
+        // as "<icon(54)>text<icon(55)>": the brackets are drawn here, so those words are dropped
+        if (span.StartsWith(AutoTranslateIconOpen, StringComparison.Ordinal)) span = span.Slice(AutoTranslateIconOpen.Length);
+        if (span.EndsWith(AutoTranslateIconClose, StringComparison.Ordinal)) span = span.Slice(0, span.Length - AutoTranslateIconClose.Length);
         var inner = span.Trim().ToString();
         if (inner.Length == 0) return;
         PushColor(AutoTranslateOpenColor);

@@ -244,4 +244,80 @@ public class AutoTranslateTests
         var prepare = src.IndexOf("OutgoingBuilder.Prepare(typed, channel, tellTarget, pending, host.KnownWorld, host.LocalWorldName, pendingAt)", StringComparison.Ordinal);
         Assert.True(reclaim > 0 && prepare > reclaim);
     }
+
+    // ---- round 2 ----
+
+    [Fact]
+    public void CompletionIndex_SearchInsideOneCategory()
+    {
+        var idx = new CompletionIndex(new[]
+        {
+            new CompletionEntry(2, 201, "Hello!", "Greetings"),
+            new CompletionEntry(50, 19, "paladin", "Classes & Jobs"),
+            new CompletionEntry(50, 20, "monk", "Classes & Jobs"),
+            new CompletionEntry(56, 7, "Paladin Stance", "Actions"),
+        });
+        var r = new List<CompletionEntry>();
+
+        idx.Search("pal", r, 10);
+        Assert.Equal(new[] { 19u, 7u }, r.Select(e => e.Key).ToArray());
+
+        idx.Search("pal", r, 10, 50);
+        Assert.Equal(new[] { 19u }, r.Select(e => e.Key).ToArray());
+
+        idx.Search("", r, 10, 50);
+        Assert.Equal(new[] { 19u, 20u }, r.Select(e => e.Key).ToArray());
+
+        idx.Search("pal", r, 10, 2);
+        Assert.Empty(r);
+
+        idx.Search("o", r, 1, 50); // the cap counts matches in the category, not entries walked
+        Assert.Single(r);
+        Assert.Equal(20u, r[0].Key);
+    }
+
+    [Fact]
+    public void Picker_SearchesInsideTheOpenCategoryAndKeepsTheSelectionInView()
+    {
+        var src = Src("UI", "InputBar.cs");
+        Assert.Contains("ui.Host.SearchCompletions(compQuery, compResults, 200, grp)", src);
+        Assert.DoesNotContain("if (!string.IsNullOrWhiteSpace(compQuery)) compGroup = null;", src); // typing no longer leaves the category
+        Assert.Contains("ImGui.SetScrollHereY(0.5f)", src);
+        Assert.Contains("queryWasEmpty && compQuery.Length == 0 && ImGui.IsKeyPressed(ImGuiKey.Backspace, false)", src);
+    }
+
+    /// <summary>The category sheets are read in the client's language like the Completion sheet, and a LookupTable that
+    /// holds a macro this cannot read drops that category instead of being misread.</summary>
+    [Fact]
+    public void CompletionSheet_ReadsCategorySheetsCarefully()
+    {
+        var src = Src("Game", "CompletionSheet.cs");
+        Assert.Contains("Svc.Data.GetExcelSheet<RawRow>(name: spec.Sheet)", src);
+        Assert.Contains("else return \"#\";", src);
+        Assert.Null(CompletionLookup.Parse("#"));
+    }
+
+    /// <summary>
+    /// A received phrase from another sheet (a job name) is wrapped by Dalamud in the game's bracket icons 54 and 55,
+    /// which can arrive spelled out. They must not show as text.
+    /// </summary>
+    [Theory]
+    [InlineData("\uE040 <icon(54)>paladin<icon(55)> \uE041")]
+    [InlineData("<icon(54)>paladin<icon(55)>")]
+    [InlineData("\uE040 paladin \uE041")]
+    [InlineData("paladin")]
+    public void SegmentBuilder_AutoTranslate_DropsSpelledOutBracketIcons(string received)
+    {
+        var b = new SegmentBuilder();
+        b.AutoTranslate(received);
+        Assert.Equal("\uE040paladin\uE041", new ChatMessage { Segments = b.Build() }.PlainText);
+    }
+
+    [Fact]
+    public void SegmentBuilder_AutoTranslate_OnlyIconsIsNothing()
+    {
+        var b = new SegmentBuilder();
+        b.AutoTranslate("\uE040 <icon(54)><icon(55)> \uE041");
+        Assert.Empty(b.Build());
+    }
 }

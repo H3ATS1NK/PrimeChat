@@ -37,6 +37,7 @@ internal sealed class InputBar
     private string compLastQuery = "";
     private uint? compGroup;
     private int compSelected;
+    private bool compScrollToSelected; // the arrow keys moved the selection: bring it into view once
     private Vector2 compAnchorMin;
     private Vector2 compAnchorMax;
     private readonly ImGui.ImGuiInputTextCallbackPtrDelegate callback;
@@ -1092,6 +1093,7 @@ internal sealed class InputBar
                     compLastQuery = "";
                     compGroup = null;
                     compSelected = 0;
+                    compScrollToSelected = true;
                     break;
                 }
                 case ImGuiInputTextFlags.CallbackAlways:
@@ -1157,7 +1159,12 @@ internal sealed class InputBar
     private void SearchPopupEntries()
     {
         if (compIsCommand) ui.Host.SearchCommands(compQuery, cmdResults, 20);
-        else if (string.IsNullOrWhiteSpace(compQuery) && compGroup is { } grp) ui.Host.CompletionsInGroup(grp, compResults, 6000);
+        else if (compGroup is { } grp)
+        {
+            // inside a category: all of it, or what the search matches in it
+            if (string.IsNullOrWhiteSpace(compQuery)) ui.Host.CompletionsInGroup(grp, compResults, 6000);
+            else ui.Host.SearchCompletions(compQuery, compResults, 200, grp);
+        }
         else ui.Host.SearchCompletions(compQuery, compResults, 50);
     }
 
@@ -1186,24 +1193,34 @@ internal sealed class InputBar
                 return;
             }
             if (compFocusSearch) { ImGui.SetKeyboardFocusHere(); compFocusSearch = false; }
+            var groups = ui.Host.CompletionGroups;
+            var queryWasEmpty = compQuery.Length == 0; // before this frame's typing: Backspace that empties the search is not "back"
             ImGui.SetNextItemWidth(-1f);
-            ImGui.InputTextWithHint("##pc_atcomp_q", compIsCommand ? "Filter /commands..." : "Search phrases or pick a category...", ref compQuery, 100);
+            var searchHint = compIsCommand ? "Filter /commands..." : compGroup != null ? "Search this category..." : "Search phrases or pick a category...";
+            ImGui.InputTextWithHint("##pc_atcomp_q", searchHint, ref compQuery, 100);
             if (!string.Equals(compQuery, compLastQuery, StringComparison.Ordinal))
             {
                 compLastQuery = compQuery;
-                if (!string.IsNullOrWhiteSpace(compQuery)) compGroup = null;
                 compSelected = 0;
+                compScrollToSelected = true;
                 SearchPopupEntries();
             }
 
-            var groups = ui.Host.CompletionGroups;
             var browsingCategories = !compIsCommand && string.IsNullOrWhiteSpace(compQuery) && compGroup == null && groups.Count > 0;
-            if (!compIsCommand && string.IsNullOrWhiteSpace(compQuery) && compGroup != null)
+            if (!compIsCommand && compGroup != null)
             {
-                if (PrimeTheme.SmallButton("< All categories") || (ImGui.IsKeyPressed(ImGuiKey.Backspace, false) && compQuery.Length == 0))
+                if (PrimeTheme.SmallButton("< All categories") || (queryWasEmpty && compQuery.Length == 0 && ImGui.IsKeyPressed(ImGuiKey.Backspace, false)))
                 {
+                    // back to the categories, on the one that was open
+                    var was = compGroup;
                     compGroup = null;
+                    compQuery = "";
+                    compLastQuery = "";
                     compSelected = 0;
+                    for (var i = 0; i < groups.Count; i++)
+                        if (groups[i].Group == was) { compSelected = i; break; }
+                    compScrollToSelected = true;
+                    return;
                 }
                 ImGui.SameLine();
                 foreach (var g in groups)
@@ -1219,13 +1236,14 @@ internal sealed class InputBar
             if (browsingCategories)
             {
                 var gCount = groups.Count;
-                if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) compSelected = Math.Min(gCount - 1, compSelected + 1);
-                if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) compSelected = Math.Max(0, compSelected - 1);
+                if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) { compSelected = Math.Min(gCount - 1, compSelected + 1); compScrollToSelected = true; }
+                if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) { compSelected = Math.Max(0, compSelected - 1); compScrollToSelected = true; }
                 var acceptCat = ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
                 if (acceptCat && compSelected >= 0 && compSelected < gCount)
                 {
                     compGroup = groups[compSelected].Group;
                     compSelected = 0;
+                    compScrollToSelected = true;
                     SearchPopupEntries();
                     return;
                 }
@@ -1238,9 +1256,11 @@ internal sealed class InputBar
                         {
                             compGroup = g.Group;
                             compSelected = 0;
+                            compScrollToSelected = true;
                             SearchPopupEntries();
                             break;
                         }
+                        if (i == compSelected && compScrollToSelected) { ImGui.SetScrollHereY(0.5f); compScrollToSelected = false; }
                     }
                 }
                 ImGui.EndChild();
@@ -1250,11 +1270,15 @@ internal sealed class InputBar
             var count = compIsCommand ? cmdResults.Count : compResults.Count;
             if (count == 0)
             {
-                ImGui.TextColored(Theme.Muted, compIsCommand ? "No matching commands." : "No matching phrases.");
+                ImGui.TextColored(Theme.Muted, compIsCommand ? "No matching commands."
+                    : groups.Count == 0 ? "Auto-translate phrases are still loading. Try again in a moment."
+                    : compGroup != null ? "No matching phrases in this category."
+                    : "No matching phrases.");
                 return;
             }
-            if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) compSelected = Math.Min(count - 1, compSelected + 1);
-            if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) compSelected = Math.Max(0, compSelected - 1);
+            if (compSelected >= count) compSelected = count - 1;
+            if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) { compSelected = Math.Min(count - 1, compSelected + 1); compScrollToSelected = true; }
+            if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) { compSelected = Math.Max(0, compSelected - 1); compScrollToSelected = true; }
             var acceptKey = ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
             if (acceptKey && compSelected >= 0 && compSelected < count)
             {
@@ -1280,6 +1304,7 @@ internal sealed class InputBar
                             ImGui.CloseCurrentPopup();
                             break;
                         }
+                        if (i == compSelected && compScrollToSelected) { ImGui.SetScrollHereY(0.5f); compScrollToSelected = false; }
                     }
                     else
                     {
@@ -1291,6 +1316,7 @@ internal sealed class InputBar
                             ImGui.CloseCurrentPopup();
                             break;
                         }
+                        if (i == compSelected && compScrollToSelected) { ImGui.SetScrollHereY(0.5f); compScrollToSelected = false; }
                     }
                 }
             }

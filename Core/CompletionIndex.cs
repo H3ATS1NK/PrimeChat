@@ -64,28 +64,35 @@ public sealed class CompletionIndex
                 into.Add(entries[i]);
     }
 
-    /// <summary>Fills <paramref name="into"/> with up to <paramref name="max"/> matching entries (exact, prefix, contains).</summary>
-    public void Search(string? query, List<CompletionEntry> into, int max = 20)
+    /// <summary>
+    /// Fills <paramref name="into"/> with up to <paramref name="max"/> matching entries (exact, prefix, contains), from
+    /// every category or only from <paramref name="group"/>.
+    /// </summary>
+    public void Search(string? query, List<CompletionEntry> into, int max = 20, uint? group = null)
     {
         into.Clear();
         if (entries.Length == 0 || max <= 0) return;
         var q = (query ?? "").Trim();
         if (q.Length == 0)
         {
-            var n = Math.Min(max, entries.Length);
-            for (var i = 0; i < n; i++) into.Add(entries[i]);
+            for (var i = 0; i < entries.Length && into.Count < max; i++)
+                if (group == null || entries[i].Group == group) into.Add(entries[i]);
             return;
         }
 
         // Exact matches first
         for (var i = 0; i < entries.Length && into.Count < max; i++)
+        {
+            if (group != null && entries[i].Group != group) continue;
             if (string.Equals(entries[i].Text, q, StringComparison.OrdinalIgnoreCase))
                 into.Add(entries[i]);
+        }
         if (into.Count >= max) return;
 
         // Prefix matches next
         for (var i = 0; i < entries.Length && into.Count < max; i++)
         {
+            if (group != null && entries[i].Group != group) continue;
             var t = entries[i].Text;
             if (!string.Equals(t, q, StringComparison.OrdinalIgnoreCase) && t.StartsWith(q, StringComparison.OrdinalIgnoreCase))
                 into.Add(entries[i]);
@@ -95,6 +102,7 @@ public sealed class CompletionIndex
         // Substring matches last
         for (var i = 0; i < entries.Length && into.Count < max; i++)
         {
+            if (group != null && entries[i].Group != group) continue;
             var t = entries[i].Text;
             if (!t.StartsWith(q, StringComparison.OrdinalIgnoreCase) && t.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
                 into.Add(entries[i]);
