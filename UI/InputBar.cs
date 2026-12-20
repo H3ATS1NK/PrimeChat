@@ -1065,8 +1065,26 @@ internal sealed class InputBar
                     break;
                 }
                 case ImGuiInputTextFlags.CallbackEdit:
+                {
                     history.ResetCursor();
+                    if (pendingAt.Count == 0) break;
+                    // a phrase is one unit: an edit that broke one takes the rest of it out too ('text' is still the
+                    // box as it was before this edit; ImGui hands the new buffer over after the callback)
+                    var cur = Encoding.UTF8.GetString(data.BufTextSpan);
+                    var cursorBytes = Math.Clamp(data.CursorPos, 0, data.BufTextLen);
+                    var cursorChars = Encoding.UTF8.GetCharCount(data.BufTextSpan.Slice(0, cursorBytes));
+                    var repaired = CompletionIndex.RepairEdit(text, cur, pendingAt, ref cursorChars);
+                    if (!string.Equals(repaired, cur, StringComparison.Ordinal))
+                    {
+                        data.DeleteChars(0, data.BufTextLen);
+                        data.InsertChars(0, repaired);
+                        var at = Encoding.UTF8.GetByteCount(repaired.AsSpan(0, Math.Clamp(cursorChars, 0, repaired.Length)));
+                        data.CursorPos = at;
+                        data.SelectionStart = at;
+                        data.SelectionEnd = at;
+                    }
                     break;
+                }
                 case ImGuiInputTextFlags.CallbackCompletion:
                 {
                     var cur = Encoding.UTF8.GetString(data.BufTextSpan);
@@ -1151,9 +1169,7 @@ internal sealed class InputBar
 
     private void PruneMissingAutoTranslates()
     {
-        for (var i = pendingAt.Count - 1; i >= 0; i--)
-            if (!text.Contains(pendingAt[i].Token, StringComparison.Ordinal))
-                pendingAt.RemoveAt(i);
+        CompletionIndex.Prune(text, pendingAt);
     }
 
     private void SearchPopupEntries()

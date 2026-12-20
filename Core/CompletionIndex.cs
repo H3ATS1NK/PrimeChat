@@ -184,4 +184,95 @@ public sealed class CompletionIndex
         }
         return found;
     }
+
+    /// <summary>
+    /// A phrase in the input box is one unit, as in the game's own chat box: an edit that breaks one (Backspace on its
+    /// closing bracket, Delete on its opening one, typing or pasting inside it, a selection that covers part of it)
+    /// takes the rest of that phrase out as well, so no half phrase with a stray bracket is left to be sent as text.
+    /// <paramref name="before"/> is the box before the edit, <paramref name="after"/> after it; returns what the box
+    /// should hold and moves <paramref name="cursor"/> (in chars) with it. Phrases the edit did not touch, and a line
+    /// that was replaced as a whole, come back unchanged.
+    /// </summary>
+    public static string RepairEdit(string? before, string? after, IReadOnlyList<PendingAutoTranslate>? pending, ref int cursor)
+    {
+        before ??= "";
+        after ??= "";
+        if (pending == null || pending.Count == 0 || before.Length == 0 || string.Equals(before, after, StringComparison.Ordinal)) return after;
+        int bl = before.Length, al = after.Length;
+        var p = 0;
+        while (p < bl && p < al && before[p] == after[p]) p++;
+        var q = 0;
+        while (q < bl - p && q < al - p && before[bl - 1 - q] == after[al - 1 - q]) q++;
+        // the edit replaced before[p .. bl-q) with after[p .. al-q)
+
+        List<(int Start, int End)>? claimed = null;
+        List<(int Start, int End)>? cuts = null; // pieces of 'after' that are what is left of a broken phrase
+        foreach (var t in pending)
+        {
+            if (t == null || string.IsNullOrEmpty(t.Token)) continue;
+            var len = t.Token.Length;
+            int from = 0, s = -1;
+            while (from <= bl - len)
+            {
+                var i = before.IndexOf(t.Token, from, StringComparison.Ordinal);
+                if (i < 0) break;
+                var taken = false;
+                if (claimed != null)
+                    foreach (var c in claimed)
+                        if (i < c.End && c.Start < i + len) { taken = true; break; }
+                if (!taken) { s = i; break; }
+                from = i + 1;
+            }
+            if (s < 0) continue;
+            var e = s + len;
+            (claimed ??= new()).Add((s, e));
+            if (e <= p || s >= bl - q) continue; // the edit did not reach into this phrase
+            var leftEnd = Math.Min(e, p); // its start survived in front of the edit
+            if (leftEnd > s) (cuts ??= new()).Add((s, leftEnd));
+            var rightStart = Math.Max(s, bl - q); // its end survived behind the edit
+            if (e > rightStart) (cuts ??= new()).Add((rightStart + al - bl, e + al - bl));
+        }
+        if (cuts == null) return after;
+
+        cuts.Sort((a, b) => a.Start.CompareTo(b.Start));
+        var sb = new System.Text.StringBuilder(al);
+        var pos = 0;
+        var newCursor = Math.Clamp(cursor, 0, al);
+        foreach (var (cs, ce) in cuts)
+        {
+            var start = Math.Clamp(cs, pos, al);
+            var end = Math.Clamp(ce, start, al);
+            sb.Append(after, pos, start - pos);
+            var c0 = Math.Clamp(cursor, 0, al);
+            if (c0 > start) newCursor -= Math.Min(end, c0) - start;
+            pos = end;
+        }
+        sb.Append(after, pos, al - pos);
+        cursor = Math.Clamp(newCursor, 0, sb.Length);
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Drops pending phrases whose token is no longer in <paramref name="text"/>: for each token, at most as many
+    /// entries stay as the text holds (the later ones go), so deleting one of two equal phrases forgets one.
+    /// </summary>
+    public static void Prune(string? text, List<PendingAutoTranslate> pending)
+    {
+        if (pending == null || pending.Count == 0) return;
+        text ??= "";
+        Dictionary<string, int>? room = null;
+        for (var i = 0; i < pending.Count; i++)
+        {
+            var token = pending[i]?.Token;
+            if (string.IsNullOrEmpty(token)) { pending.RemoveAt(i--); continue; }
+            room ??= new(StringComparer.Ordinal);
+            if (!room.TryGetValue(token, out var left))
+            {
+                left = 0;
+                for (var at = text.IndexOf(token, StringComparison.Ordinal); at >= 0; at = text.IndexOf(token, at + token.Length, StringComparison.Ordinal)) left++;
+            }
+            if (left > 0) room[token] = left - 1;
+            else { room[token] = 0; pending.RemoveAt(i--); }
+        }
+    }
 }
