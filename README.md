@@ -10,7 +10,7 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
-**Playtest build 1 (0.3.0.4).** Please send bugs, ideas and anything that felt confusing to the
+**Playtest build 1 (0.3.0.5).** Please send bugs, ideas and anything that felt confusing to the
 [issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
 is about Prime Chat, what you did and what you saw. Please do not paste chat lines with other players' names.
 
@@ -78,7 +78,7 @@ instructions with troubleshooting, see the
   - Any message can be copied.
 - **Sending**
   - The input box sends exactly what you typed, through the game's own chat processing: `/commands`, `/tell`, `/p`,
-    `/fc`, `/l1`, `/cwl1` and so on. Sending a channel command alone switches the channel; `/clearlog` clears the active tab. Press **Tab** for auto-translate phrases (green/red brackets) or `/command` completion, and `Ctrl+R` to cycle through recent tell partners.
+    `/fc`, `/l1`, `/cwl1` and so on. Sending a channel command alone switches the channel; `/clearlog` clears the active tab. Press **Tab** for auto-translate phrases (green/red brackets; search them or pick a category, including jobs, places and actions) or `/command` completion, and `Ctrl+R` to cycle through recent tell partners.
   - It has a channel picker (showing custom Linkshell and CWLS names), a tell target, input history (Up / Down), and remembers the last channel used in each tab.
     The picker shows the channel as its short tag (S, FC, LS1, T); a click opens every channel in a tray. Settings >
     Text & Window > Layout can show the full name instead.
@@ -92,6 +92,8 @@ instructions with troubleshooting, see the
   - In group pose Prime Chat stays on screen, so you can keep typing emote commands. Turn off Settings > Input & Pad >
     "Keep Prime Chat on screen in group pose" to let Dalamud hide it there; the game's chat then comes back until you
     leave group pose. Your hide UI key still hides it for screenshots.
+  - In cutscenes Prime Chat stays on screen too. Turn off Settings > Input & Pad > "Keep Prime Chat on screen during
+    cutscenes" to hide it there until the cutscene ends.
   - In cutscenes and with the UI hidden, the game hides its chat itself. Prime Chat waits a moment after the UI
     returns before hiding the game's chat again, so it does not flash.
   - If the game's own chat input gets the keyboard while Prime Chat is not drawn, the game's chat is shown: you never
@@ -222,7 +224,7 @@ button: Auto, Always or Never). It needs "plugin gamepad input" turned on in Dal
 | Start | Leave controller mode (on the on-screen keyboard: send) |
 
 Every action is a single press: no double-taps and no chords. Controller mode turns itself off when the window closes,
-on logout, on unload and, if you want, when combat starts.
+on logout, on unload, when a cutscene starts and, if you want, when combat starts.
 
 **Typing on the controller.** Press A on the input box, or the **Keyboard** button after it, to open the on-screen
 keyboard next to the chat window. It shows where the line goes and what you typed. While it is open it has the pad:

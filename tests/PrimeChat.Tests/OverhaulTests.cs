@@ -43,6 +43,22 @@ public class MigrationTests
     public void NewSettingsHideTheNativeChat() => Assert.True(new ChatSettings().HideNativeChat);
 
     [Fact]
+    public void CutscenesKeepPrimeChatByDefaultAndOffSticks()
+    {
+        Assert.True(new ChatSettings().ShowInCutscenes);
+        // a config saved before the setting existed: on
+        var old = JsonConvert.DeserializeObject<Stored>("{\"Settings\":{\"HideNativeChat\":true}}",
+            new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace })!;
+        Assert.True(old.Settings.ShowInCutscenes);
+        // switched off by the player: stays off after a save and load
+        old.Settings.ShowInCutscenes = false;
+        var again = JsonConvert.DeserializeObject<Stored>(JsonConvert.SerializeObject(old))!;
+        var v = again.Version;
+        ConfigMigration.Apply(ref v, again.Settings);
+        Assert.False(again.Settings.ShowInCutscenes);
+    }
+
+    [Fact]
     public void GroupPoseKeepsPrimeChatByDefaultAndOffSticks()
     {
         Assert.True(new ChatSettings().ShowInGroupPose);

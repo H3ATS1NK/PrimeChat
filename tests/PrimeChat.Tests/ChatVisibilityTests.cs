@@ -135,6 +135,30 @@ public class NoChatGuardTests
     }
 
     [Theory]
+    //          hide UI, cutscene, keep in cutscenes -> Prime Chat hidden, game UI off
+    [InlineData(false, false, true, false, false)]  // normal play
+    [InlineData(false, false, false, false, false)]
+    [InlineData(false, true, true, false, true)]    // cutscene, kept: drawn, but nothing of the game's is expected
+    [InlineData(false, true, false, true, true)]    // cutscene, not kept: hidden as before
+    [InlineData(true, false, true, true, true)]     // the hide UI key always hides it
+    [InlineData(true, true, true, true, true)]      // also in a cutscene Prime Chat is kept in
+    public void CutsceneKeepsPrimeChatOnlyWhenAsked(bool uiHidden, bool cutscene, bool keep, bool primeHidden, bool gameUiOff)
+    {
+        Assert.Equal(primeHidden, ChatVisibility.PrimeChatHiddenByGame(uiHidden, cutscene, keep));
+        Assert.Equal(gameUiOff, ChatVisibility.GameUiOff(uiHidden, cutscene));
+    }
+
+    [Fact]
+    public void PrimeChatClosedInAKeptCutscene_NoOpenChatButton()
+    {
+        // Prime Chat closed, the game hides its own chat for the cutscene: the "Open chat" button must not pop up
+        var g = new NoChatGuard();
+        var off = ChatVisibility.GameUiOff(false, true);
+        g.Update(true, off, false, false, 1000);
+        Assert.False(g.Update(true, off, false, false, 1000 + 60_000));
+    }
+
+    [Theory]
     [InlineData(false, false, false, false)] // logged out
     [InlineData(true, true, false, false)]   // cutscene / group pose / hide UI
     [InlineData(true, false, true, false)]   // PrimeChat on screen
