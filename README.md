@@ -221,7 +221,7 @@ button: Auto, Always or Never). It needs "plugin gamepad input" turned on in Dal
 | Start | Leave controller mode (on the on-screen keyboard: send) |
 
 Every action is a single press: no double-taps and no chords. Controller mode turns itself off when the window closes,
-on logout, on unload and, if you want, when combat starts.
+on logout, on unload, when a cutscene starts and, if you want, when combat starts.
 
 **Typing on the controller.** Press A on the input box, or the **Keyboard** button after it, to open the on-screen
 keyboard next to the chat window. It shows where the line goes and what you typed. While it is open it has the pad:

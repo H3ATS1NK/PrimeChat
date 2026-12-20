@@ -43,6 +43,7 @@ internal sealed unsafe class InputFocus
     private bool padRequested;
     private long padRequestedAt;
     private bool navBefore;
+    private bool padCutsceneBefore;
     private GamepadButtons prevHeld;
 
     /// <summary>Latest controller frame (built each tick).</summary>
@@ -589,8 +590,15 @@ internal sealed unsafe class InputFocus
         prevHeld = held;
         Frame = new PadFrame(mode && padRequested, pressed, held, ls, rs);
 
+        // A cutscene starting hands the pad back to the game (it is needed to advance or skip it), as it did when
+        // PrimeChat was hidden there. Only the start: controller mode can be switched on again inside a long cutscene.
+        var cutscene = false;
+        try { cutscene = Svc.PluginInterface.UiBuilder.CutsceneActive; } catch { }
+        var cutsceneStarted = cutscene && !padCutsceneBefore;
+        padCutsceneBefore = cutscene;
+
         if (!padRequested) return;
-        var leave = ((pressed & GamepadButtons.Start) != 0 && !(ui?.PadKeyboardOpen ?? false)) // safety net: always a way back to the game (on the keyboard Start sends)
+        var leave = cutsceneStarted || ((pressed & GamepadButtons.Start) != 0 && !(ui?.PadKeyboardOpen ?? false)) // safety net: always a way back to the game (on the keyboard Start sends)
                     || !Svc.ClientState.IsLoggedIn
                     || (s.PadModeExitOnCombat && Svc.Condition[ConditionFlag.InCombat])
                     || (ui != null && !ui.IsOpen && Environment.TickCount64 - padRequestedAt > PadCloseGraceMs);

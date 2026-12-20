@@ -2,7 +2,7 @@
 
 ## 0.3.0.5
 
-- **Prime Chat stays on screen during cutscenes.** Before, it disappeared whenever a cutscene played, so you could miss chat until it ended. Turn it off in Settings > Input & Pad > "Keep Prime Chat on screen during cutscenes" if you prefer the old way. Your hide UI key still hides it.
+- **Prime Chat stays on screen during cutscenes.** Before, it disappeared whenever a cutscene played, so you could miss chat until it ended. Turn it off in Settings > Input & Pad > "Keep Prime Chat on screen during cutscenes" if you prefer the old way. Your hide UI key still hides it, and controller mode switches off when a cutscene starts so the pad can advance it.
 
 ## 0.3.0.4
 
