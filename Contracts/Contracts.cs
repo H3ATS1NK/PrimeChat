@@ -177,8 +177,10 @@ public interface IChatHost
     void OpenUrl(string url);
     /// <summary>Builds the token + data for "Link in chat" ("[Iron Ingot]" plus the HQ glyph when hq).</summary>
     PendingItemLink MakeItemLink(uint itemId, bool hq);
-    /// <summary>Searches auto-translate phrases matching query into <paramref name="into"/>.</summary>
-    void SearchCompletions(string query, System.Collections.Generic.List<CompletionEntry> into, int max = 20) { into.Clear(); }
+    /// <summary>Searches auto-translate phrases matching query into <paramref name="into"/>, in every category or only in <paramref name="group"/>.</summary>
+    void SearchCompletions(string query, System.Collections.Generic.List<CompletionEntry> into, int max = 20, uint? group = null) { into.Clear(); }
+    /// <summary>The auto-translate phrase with exactly this text, or null (also while the phrases are still loading).</summary>
+    CompletionEntry? FindCompletion(string text) => null;
     /// <summary>Auto-translate categories in game sheet order.</summary>
     IReadOnlyList<(uint Group, string Title, int Count)> CompletionGroups => Array.Empty<(uint, string, int)>();
     /// <summary>Lists auto-translate phrases in one category.</summary>
