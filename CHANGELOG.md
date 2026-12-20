@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0.5
+
+- **Fixed auto-translate phrases sending the wrong phrase or an empty one.** A phrase picked with Tab went out with the wrong number, so other players (and your own chat) saw a different phrase or empty brackets. Phrases now send as the one you picked.
+- **Auto-translate has the game's other categories.** Classes & Jobs, Places, Mounts, Minions, Actions, Weather, Text Commands and the rest are in the picker and the search, next to the phrase categories that were already there.
+- **Category headings are no longer offered as phrases**, phrases in a category are in the game's order, and a search result names its category.
+- **Phrases survive the input history.** A line with auto-translate phrases brought back with Up / Down (or pasted) sends them as real phrases again, instead of as plain text with brackets.
+- **Received phrases look right.** No more space inside the brackets, and a received job, place or action phrase can no longer show as `<icon(54)>...<icon(55)>`.
+- **A phrase in the input box is one unit, as in the game.** Backspace on a phrase removes all of it, instead of leaving a half phrase with a stray bracket that the game then refused to send.
+- **The phrase picker is easier to use.** Typing inside a category searches that category instead of leaving it, the arrow keys keep the selected line in view, "All categories" returns to the category you were in, and the picker says when the phrases are still loading.
+
 ## 0.3.0.4
 
 - **Removed the optional after-duty message.** The opt-in setting that could send a line after a duty was completed is gone, together with its section in Settings > Input & Pad.
