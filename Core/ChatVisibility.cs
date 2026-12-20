@@ -25,6 +25,15 @@ public static class ChatVisibility
         return overlapW >= Math.Min(MinOnScreenPx, w) && overlapH >= Math.Min(MinOnScreenPx, h);
     }
 
+    /// <summary>The game is not showing its own UI: the player's "hide UI" key, or a cutscene. Nothing of the game's
+    /// (its chat log, tooltips, HUD parts) is expected on screen then, whether or not PrimeChat stays drawn.</summary>
+    public static bool GameUiOff(bool uiHiddenByPlayer, bool cutscene) => uiHiddenByPlayer || cutscene;
+
+    /// <summary>PrimeChat itself is not drawn because the game hides its UI: always with the player's "hide UI" key, and
+    /// in a cutscene only when the player does not keep PrimeChat there (ChatSettings.ShowInCutscenes).</summary>
+    public static bool PrimeChatHiddenByGame(bool uiHiddenByPlayer, bool cutscene, bool keepInCutscenes)
+        => uiHiddenByPlayer || (cutscene && !keepInCutscenes);
+
     /// <summary>One diag line (numbers only).</summary>
     public static string Describe(AddonLook a, int screenW, int screenH)
     {

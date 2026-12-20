@@ -407,7 +407,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try
         {
             var chat = Ui?.InGameHudRect;
-            var canUse = Settings.ItemLinkHover == ItemHoverStyle.GameTooltip && loggedIn && !lastHidesUi
+            var canUse = Settings.ItemLinkHover == ItemHoverStyle.GameTooltip && loggedIn && !lastHidesUi && !lastGameUiOff
                 && chat is { IsValid: true } && linkRect.IsValid && DrawThreadId == UpdateThreadId
                 && item.Kind == LinkKind.Item && items.GetItemTooltip(item.ItemId, item.Hq) != null;
             return itemTip.Hover(item, linkRect, chat ?? default, fromPad, frame, canUse, screenW, screenH);
@@ -956,7 +956,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         try
         {
             var chatRect = ui?.InGameHudRect;
-            var canScoot = !lastHidesUi && chatRect is { IsValid: true };
+            var canScoot = !lastHidesUi && !lastGameUiOff && chatRect is { IsValid: true };
             var wantHud = canScoot && hider.Hiding && s.ScootHudUnderChat;
             var wantTooltips = canScoot && s.ScootTooltipsUnderChat;
             extraHudRects.Clear();
@@ -1088,11 +1088,18 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Dalamud hides plugin windows in group pose unless asked not to: keep PrimeChat there when the player wants it
             var keepInGpose = Settings.ShowInGroupPose;
             if (Svc.PluginInterface.UiBuilder.DisableGposeUiHide != keepInGpose) Svc.PluginInterface.UiBuilder.DisableGposeUiHide = keepInGpose;
-            // group pose is not counted: the game keeps its chat there (see OnUpdate)
-            return LastUiHidden || LastCutscene;
+            // The same for cutscenes: PrimeChat stays drawn there when the player wants it
+            var keepInCutscene = Settings.ShowInCutscenes;
+            if (Svc.PluginInterface.UiBuilder.DisableCutsceneUiHide != keepInCutscene) Svc.PluginInterface.UiBuilder.DisableCutsceneUiHide = keepInCutscene;
+            // group pose is not counted: the game keeps its chat there (see OnUpdate). A cutscene PrimeChat stays drawn in
+            // is not counted either: the normal rules apply while it is on screen. The game's own UI is off there all the
+            // same (lastGameUiOff): no game tooltip, no HUD scoot, no "Open chat" button.
+            lastGameUiOff = ChatVisibility.GameUiOff(LastUiHidden, LastCutscene);
+            return ChatVisibility.PrimeChatHiddenByGame(LastUiHidden, LastCutscene, keepInCutscene);
         }
         catch (Exception)
         {
+            lastGameUiOff = false;
             return false;
         }
     }
@@ -1116,6 +1123,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     // ---- "never no chat" (2026-12-06): is the game's chat log really on screen, and the way back when no chat is
     private readonly NoChatGuard noChat = new();
     private bool lastHidesUi;
+    /// <summary>The game's own UI is off (hide UI key or a cutscene), also while PrimeChat stays drawn in a cutscene.</summary>
+    private bool lastGameUiOff;
     private int screenW, screenH;
     private AddonLook lastChatLog, lastPanel0;
     internal NoChatGuard NoChat => noChat;
@@ -1132,7 +1141,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         var native = ChatVisibility.OnScreen(lastChatLog, screenW, screenH) || ChatVisibility.OnScreen(lastPanel0, screenW, screenH);
         if (!native)
             for (var i = 1; i <= 3 && !native; i++) native = ChatVisibility.OnScreen(LookAt("ChatLogPanel_" + i), screenW, screenH);
-        noChat.Update(loggedIn, lastHidesUi || GraceActive, ui?.IsOpen ?? false, native, Environment.TickCount64);
+        noChat.Update(loggedIn, lastHidesUi || lastGameUiOff || GraceActive, ui?.IsOpen ?? false, native, Environment.TickCount64);
     }
 
     internal AddonLook LookAt(string name)

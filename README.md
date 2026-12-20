@@ -92,6 +92,8 @@ instructions with troubleshooting, see the
   - In group pose Prime Chat stays on screen, so you can keep typing emote commands. Turn off Settings > Input & Pad >
     "Keep Prime Chat on screen in group pose" to let Dalamud hide it there; the game's chat then comes back until you
     leave group pose. Your hide UI key still hides it for screenshots.
+  - In cutscenes Prime Chat stays on screen too. Turn off Settings > Input & Pad > "Keep Prime Chat on screen during
+    cutscenes" to hide it there until the cutscene ends.
   - In cutscenes and with the UI hidden, the game hides its chat itself. Prime Chat waits a moment after the UI
     returns before hiding the game's chat again, so it does not flash.
   - If the game's own chat input gets the keyboard while Prime Chat is not drawn, the game's chat is shown: you never
@@ -219,7 +221,7 @@ button: Auto, Always or Never). It needs "plugin gamepad input" turned on in Dal
 | Start | Leave controller mode (on the on-screen keyboard: send) |
 
 Every action is a single press: no double-taps and no chords. Controller mode turns itself off when the window closes,
-on logout, on unload and, if you want, when combat starts.
+on logout, on unload, when a cutscene starts and, if you want, when combat starts.
 
 **Typing on the controller.** Press A on the input box, or the **Keyboard** button after it, to open the on-screen
 keyboard next to the chat window. It shows where the line goes and what you typed. While it is open it has the pad:

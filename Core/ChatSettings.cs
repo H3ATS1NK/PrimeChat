@@ -97,8 +97,11 @@ public sealed class ChatSettings
     /// <summary>When the native chat is hidden, the game's "open chat" (Enter, '/', controller chat key) focuses PrimeChat's input instead.</summary>
     public bool RedirectGameChatKey { get; set; } = true;
     /// <summary>Keep PrimeChat on screen in group pose (Dalamud hides plugin windows there by default, and the game's chat
-    /// came back in its place). The player's "hide UI" key and cutscenes still hide it.</summary>
+    /// came back in its place). The player's "hide UI" key still hides it; cutscenes have their own setting (<see cref="ShowInCutscenes"/>).</summary>
     public bool ShowInGroupPose { get; set; } = true;
+    /// <summary>Keep PrimeChat on screen during cutscenes (Dalamud hides plugin windows there by default). On by default.
+    /// The player's "hide UI" key still hides it.</summary>
+    public bool ShowInCutscenes { get; set; } = true;
     /// <summary>When native chat is hidden and PrimeChat sits over HUD widgets/notices, scoot them to the other side of the screen.
     /// Off by default since 0.2.0 (config version 4 turns it off once for older configs; turning it on afterwards sticks).</summary>
     public bool ScootHudUnderChat { get; set; }
