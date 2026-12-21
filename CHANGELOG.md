@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0.6
 
 - **Alt+F switches to Free Company chat, as in the game.** It used to open the tab filter, so the game's Free Company shortcut did nothing useful in Prime Chat. The channel shortcuts now use the game's own keys (Alt+S, P, A, Y, H, F, L, C, R: C is the cross-world linkshell); Alt+G still goes to Free Company. The tab filter moved to Ctrl+Shift+F (its button is unchanged).
 - **The game's chat keys work from the game.** Pressing Alt+S, Alt+P, Alt+F or any other chat channel key while playing (not clicked into Prime Chat) used to only put the cursor in Prime Chat's input, on whatever channel it was on. It now switches to that key's channel too, including keys you rebound in the game's Keybind settings, the Novice Network, PvP Team and cross-world linkshell keys.
@@ -8,6 +8,7 @@
 - **Keys you rebound in the game work inside Prime Chat.** While you type in Prime Chat, it reads your own chat keybinds from the game's Keybind settings (the default letters still work as well).
 - **The desktop window has the channel shortcuts too.**
 - **Alt+L cycles through your linkshells, as in the game.** Press it again for the next linkshell you are in, or Alt+Shift+L for the one before. It used to stay on the linkshell used last.
+- **The settings preview of the Tomestone HUD look no longer draws a line to the top of the screen.** The "General" tab marker in the preview now stays inside the preview.
 
 ## 0.3.0.5
 
