@@ -222,13 +222,13 @@ public sealed class ChatUi : IChatUi
         Pending.Enqueue(() => Input.RequestFocusFromGame());
     }
 
-    public void SwitchChannelFromGame(SendChannel channel)
+    public void SwitchChannelFromGame(SendChannel channel, bool always)
     {
         Open();
         Main.RequestFocus = true;
         Pending.Enqueue(() =>
         {
-            Input.SetChannel(channel, null, false);
+            Input.SetChannelFromKey(channel, always);
             Input.RequestFocusFromGame();
         });
     }

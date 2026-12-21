@@ -106,6 +106,7 @@ internal sealed class HideDiag
         sb.Append("InventoryLinkMenu: ").AppendLine(s.InventoryLinkMenu.ToString());
         sb.Append("GameLinksToPrimeChat: ").AppendLine(s.GameLinksToPrimeChat.ToString());
         sb.Append("ChannelCommandSwitches: ").AppendLine(s.ChannelCommandSwitches.ToString());
+        sb.Append("ChannelHotkeys: ").Append(s.ChannelHotkeys.ToString()).Append(", one message: ").AppendLine(s.ChannelKeysOneMessage.ToString());
         sb.Append("AllianceTags: ").AppendLine(s.AllianceTags.ToString());
         var tip = h.ItemTip;
         sb.Append("ItemLinkHover: ").Append(s.ItemLinkHover.ToString())

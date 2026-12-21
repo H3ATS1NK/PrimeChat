@@ -179,14 +179,14 @@ internal sealed unsafe class InputFocus
                 if (at < 0 && string.Equals(self->TellName.ToString().Trim(), who, StringComparison.OrdinalIgnoreCase)) wid = self->TellWorldId;
                 gameTell = (who, wid);
                 gameTellFromHook = false; // gets the same quiet periods as the poll (our own "/t" sends, incoming tells)
-                channelKey.Note(0, 0, Environment.TickCount64); // a tell: no channel key waits
+                channelKey.Note(0, 0, false, Environment.TickCount64); // a tell: no channel key waits
             }
             else
             {
                 // no person: a channel key (Alt+S, Alt+F, the player's own binds) or the game setting its channel. It
                 // only counts when the game's chat box gets the focus right after (UpdateRedirect).
                 ChannelKeysSeen++;
-                channelKey.Note(channel, linkshellIndex, Environment.TickCount64);
+                channelKey.Note(channel, linkshellIndex, setChatType != 0, Environment.TickCount64);
             }
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "the game's chat channel change"); }
@@ -337,7 +337,7 @@ internal sealed unsafe class InputFocus
                 // The game's channel key opened its (hidden) box on that channel: Prime Chat's input takes the channel
                 // with the keyboard, as the game's own chat would. Nothing is sent.
                 ChannelKeysTaken++;
-                ui.SwitchChannelFromGame(keyChannel);
+                ui.SwitchChannelFromGame(keyChannel.Channel, keyChannel.Always);
             }
             else
             {

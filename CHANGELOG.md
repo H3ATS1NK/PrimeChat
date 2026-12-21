@@ -4,6 +4,9 @@
 
 - **Alt+F switches to Free Company chat, as in the game.** It used to open the tab filter, so the game's Free Company shortcut did nothing useful in Prime Chat. The channel shortcuts now use the game's own keys (Alt+S, P, A, Y, H, F, L, R); Alt+G still goes to Free Company, and Alt+C goes to Alliance as well as Alt+A. The tab filter moved to Ctrl+Shift+F (its button is unchanged).
 - **The game's chat keys work from the game.** Pressing Alt+S, Alt+P, Alt+F or any other chat channel key while playing (not clicked into Prime Chat) used to only put the cursor in Prime Chat's input, on whatever channel it was on. It now switches to that key's channel too, including keys you rebound in the game's Keybind settings, the Novice Network, PvP Team and cross-world linkshell keys.
+- **Channel shortcuts switch for one message, as in the game.** Alt+S, Alt+P, Alt+F and the others now send your next line on that channel and then go back to the channel you were on, like the game's "Temporarily Switch Chat Mode" keys. The game's "Switch Chat Mode" keybinds stay switched. Prefer the old way? Turn off Settings > Input & Pad > "Channel shortcuts switch for one message, as in the game".
+- **Keys you rebound in the game work inside Prime Chat.** While you type in Prime Chat, it reads your own chat keybinds from the game's Keybind settings (the default letters still work as well).
+- **The desktop window has the channel shortcuts too.**
 - **Alt+L cycles through your linkshells, as in the game.** Press it again for the next linkshell you are in, or Alt+Shift+L for the one before. It used to stay on the linkshell used last.
 
 ## 0.3.0.5

@@ -41,6 +41,10 @@ internal sealed class DesktopWindowHost : IDisposable
     public volatile int SavedW;
     public volatile int SavedH;
     internal volatile DesktopSnapshot? Snapshot;
+    /// <summary>The chat channel keys for the window's thread: the player's binds as last read from the game, and the two settings.</summary>
+    internal volatile IReadOnlyList<GameChatKey> ChatKeys = Array.Empty<GameChatKey>();
+    internal volatile bool ChannelHotkeys = true;
+    internal volatile bool ChannelKeysOneMessage = true;
 
     private readonly object geoLock = new();
     private bool settingsInitialized;
@@ -64,6 +68,9 @@ internal sealed class DesktopWindowHost : IDisposable
     private void SyncFromHostLocked(ChatHost host)
     {
         var s = host.Settings;
+        ChatKeys = host.GameChatKeys;
+        ChannelHotkeys = s.ChannelHotkeys;
+        ChannelKeysOneMessage = s.ChannelKeysOneMessage;
         if (!settingsInitialized)
         {
             settingsInitialized = true;
@@ -493,7 +500,16 @@ internal sealed class DesktopForm : Form
             var rect = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             host.ReportGeometry(rect, onTop.Checked);
         });
-        channelBox.SelectedIndexChanged += (_, _) => Guard(() => { picker.ChannelPicked(); target.Visible = SelectedChannel == SendChannel.Tell; UpdateCounter(); });
+        channelBox.SelectedIndexChanged += (_, _) => Guard(() =>
+        {
+            if (!keyChange) once.Cancel(); // a pick by hand, a tab's channel, a channel command: it stays
+            var c = SelectedChannel;
+            if (c is >= SendChannel.Ls1 and <= SendChannel.Ls8) lastLs = c;
+            else if (c is >= SendChannel.Cwls1 and <= SendChannel.Cwls8) lastCwls = c;
+            if (!goingBack) picker.ChannelPicked(); // a key is the player's pick; the way back after the line is not
+            target.Visible = c == SendChannel.Tell;
+            UpdateCounter();
+        });
         KeyDown += OnFormKeyDown;
         KeyUp += (_, e) => { if (e.KeyCode == Keys.W) picker.CloseKeyUp(); };
         Deactivate += (_, _) => picker.CloseKeyUp(); // W released in another window: the next press counts
@@ -548,6 +564,66 @@ internal sealed class DesktopForm : Form
             geoPendingSaveAt = Environment.TickCount64 + 400;
     }
 
+    // The game's chat channel keys, as in the chat window (Core/GameChatKeys.cs): the player's binds, then the default
+    // letters; for one message, then back.
+    private readonly TempChannel once = new();
+    private bool keyChange; // the channel box is being set by a channel key or its way back, not by hand
+    private bool goingBack; // ... by the way back
+    private SendChannel lastLs = SendChannel.Ls1, lastCwls = SendChannel.Cwls1;
+
+    private void SelectChannelQuietly(SendChannel c)
+    {
+        keyChange = true;
+        try
+        {
+            for (var i = 0; i < SendChannels.All.Count; i++)
+                if (SendChannels.All[i] == c) { channelBox.SelectedIndex = i; break; }
+        }
+        finally { keyChange = false; }
+    }
+
+    private bool TakeChatKey(KeyEventArgs e)
+    {
+        if (!host.ChannelHotkeys) return false;
+        var code = (int)e.KeyCode;
+        if (GameChatKeys.Match(host.ChatKeys, vk => vk == code, e.Control, e.Shift, e.Alt) is not { } key) return false;
+        e.Handled = true;
+        e.SuppressKeyPress = true;
+        Guard(() =>
+        {
+            var cmd = key.Command;
+            if (cmd.Kind == GameChatKeyKind.Reply) { ReplyToLastTell(); return; }
+            var current = SelectedChannel;
+            var to = cmd.Kind switch
+            {
+                GameChatKeyKind.Linkshell => ChannelShortcuts.NextLinkshell(current, lastLs, cmd.Dir, _ => true),
+                GameChatKeyKind.CrossLinkshell => ChannelShortcuts.NextCrossLinkshell(current, lastCwls, cmd.Dir, _ => true),
+                _ => cmd.Channel,
+            };
+            if (cmd.Always || !host.ChannelKeysOneMessage)
+            {
+                for (var i = 0; i < SendChannels.All.Count; i++)
+                    if (SendChannels.All[i] == to) { channelBox.SelectedIndex = i; break; }
+            }
+            else
+            {
+                if (once.Active || to != current) once.Begin(current, target.Text);
+                SelectChannelQuietly(to);
+            }
+            input.Focus();
+        });
+        return true;
+    }
+
+    /// <summary>The line of a one-message channel key went out: back to the channel (and person) from before.</summary>
+    private void GoBackAfterKey()
+    {
+        if (once.End() is not { } back) return;
+        goingBack = true;
+        try { SelectChannelQuietly(back.Channel); } // the name box still holds the person of a tell
+        finally { goingBack = false; }
+    }
+
     private void OnFormKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Alt && !e.Control && !e.Shift)
@@ -559,9 +635,11 @@ internal sealed class DesktopForm : Form
                 tabBox.SelectedIndex = idx;
                 e.Handled = true;
                 e.SuppressKeyPress = true;
+                return;
             }
-            return;
         }
+        if (TakeChatKey(e)) return;
+        if (e.Alt && !e.Control && !e.Shift) return;
         if (e.Control && !e.Alt && !e.Shift && e.KeyCode == Keys.R)
         {
             e.Handled = true;
@@ -765,6 +843,7 @@ internal sealed class DesktopForm : Form
             {
                 history.Add(waitingText.TrimEnd());
                 if (input.Text == waitingText) input.Clear(); // the line went out: clear it (unless you typed on)
+                GoBackAfterKey();
                 SetStatus("Sent.");
             }
             else SetStatus(message.Length > 0 ? message : "Not sent.");

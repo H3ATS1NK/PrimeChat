@@ -1272,7 +1272,9 @@ internal sealed class SettingsWindow : Window
         Check("A channel command alone switches the channel", s.ChannelCommandSwitches, v => s.ChannelCommandSwitches = v);
         Hint("On by default, as in the game: /s, /p, /a, /y, /sh, /fc, /n, /pt, /l1 to /l8, /l, /cwl1 to /cwl8, /cwl, or /t First Last@World, with no message, switches the channel and sends nothing.");
         Check("Channel shortcuts (Alt+S/P/A/Y/H/F/L/R)", s.ChannelHotkeys, v => s.ChannelHotkeys = v);
-        Hint("The game's own keys: Alt+S Say, Alt+P Party, Alt+A or Alt+C Alliance, Alt+Y Yell, Alt+H Shout, Alt+F Free Company (Alt+G works too), Alt+L Linkshell (again: the next one, Alt+Shift+L: the one before), Alt+R Reply. Pressed in the game instead, the game's own chat keys (also ones you rebound) open Prime Chat's input on their channel.");
+        Hint("The game's own keys: Alt+S Say, Alt+P Party, Alt+A or Alt+C Alliance, Alt+Y Yell, Alt+H Shout, Alt+F Free Company (Alt+G works too), Alt+L Linkshell (again: the next one, Alt+Shift+L: the one before), Alt+R Reply. Keys you rebound in the game's Keybind settings (Chat) work here too, and pressed in the game they open Prime Chat's input on their channel.");
+        Check("Channel shortcuts switch for one message, as in the game", s.ChannelKeysOneMessage, v => s.ChannelKeysOneMessage = v);
+        Hint("On by default: after the line is sent (or you leave the box empty) the channel goes back to the one before. The game's \"Switch Chat Mode\" keybinds always stay. Off: every channel shortcut stays until you change it.");
         var current = Array.FindIndex(FocusKeys, k => k.Vk == s.FocusKey);
         if (current < 0) current = 0;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);

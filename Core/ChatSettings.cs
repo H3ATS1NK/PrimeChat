@@ -128,6 +128,8 @@ public sealed class ChatSettings
     public bool ChannelCommandSwitches { get; set; } = true;
     /// <summary>Vanilla Alt+key channel shortcuts (Alt+S/P/A/Y/H/G/L/R) in the chat window.</summary>
     public bool ChannelHotkeys { get; set; } = true;
+    /// <summary>A channel key switches the channel for one message, then goes back, as the game's keys do. Off: the switch stays.</summary>
+    public bool ChannelKeysOneMessage { get; set; } = true;
     /// <summary>The chat window was open when the game/plugin last stopped: it opens again at load.</summary>
     public bool WindowOpen { get; set; } = true;
     /// <summary>Leave controller mode automatically when combat starts.</summary>

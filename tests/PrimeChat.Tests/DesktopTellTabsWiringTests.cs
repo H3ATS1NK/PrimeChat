@@ -117,8 +117,9 @@ public class DesktopTellTabsWiringTests
         // after an aim at the tab, Ctrl+R, Ctrl+Up/Down and a channel command typed alone ("/p", which also tells the
         // picker itself). A new place must keep that true.
         Assert.Contains("target.TextChanged += (_, _) => Guard(() => { picker.ChannelPicked(); UpdateCounter(); });", form);
-        Assert.Contains("channelBox.SelectedIndexChanged += (_, _) => Guard(() => { picker.ChannelPicked();", form);
-        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(form, @"channelBox\.SelectedIndex\s*=(?!=)").Count);
+        // ... and the chat channel keys (a key is the player's pick too; only the way back after its one message is not)
+        Assert.Contains("if (!goingBack) picker.ChannelPicked();", Between(form, "channelBox.SelectedIndexChanged += ", "KeyDown += OnFormKeyDown;"));
+        Assert.Equal(7, System.Text.RegularExpressions.Regex.Matches(form, @"channelBox\.SelectedIndex\s*=(?!=)").Count);
         Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(form, @"target\.Text\s*=(?!=)").Count);
         Assert.Contains("picker.ChannelPicked(); // the player's own pick", form);
         // W released while the tab menu had the keys arms Ctrl+W again

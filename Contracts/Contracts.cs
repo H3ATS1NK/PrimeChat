@@ -93,6 +93,9 @@ public interface IChatHost
     int GameLogNameType => 0;
     /// <summary>Real name of Linkshell 1-8 or CWLS 1-8 if joined, else null.</summary>
     string? SendChannelName(SendChannel channel) => null;
+    /// <summary>The player's own keys for the game's chat keybinds, as last read from the game (empty when not read:
+    /// the default letters apply). Core/GameChatKeys.cs.</summary>
+    IReadOnlyList<GameChatKey> GameChatKeys => Array.Empty<GameChatKey>();
 
     // ---- companion window (DESIGN.md §10) ----
     /// <summary>The companion app is connected right now.</summary>
@@ -255,9 +258,10 @@ public interface IChatUi : IDisposable
     void FocusInputForCommand() => FocusInputFromGameKey();
     /// <summary>
     /// One of the game's chat channel keys (Alt+S, Alt+F, the player's own binds) was pressed in the game and redirected
-    /// to PrimeChat: switch the input to that channel and focus it. Nothing is sent.
+    /// to PrimeChat: switch the input to that channel and focus it. always: the game changed its chat mode for good;
+    /// otherwise for one message, as the game's "Temporarily Switch Chat Mode" keys do. Nothing is sent.
     /// </summary>
-    void SwitchChannelFromGame(SendChannel channel) => FocusInputFromGameKey();
+    void SwitchChannelFromGame(SendChannel channel, bool always) => FocusInputFromGameKey();
     /// <summary>
     /// The game opened its chat input with a tell target (party list "Send Tell", the Reply key...) while the native chat
     /// is hidden: switch PrimeChat's input to a tell to target ("First Last" or "First Last@World") and focus it. Nothing is sent.

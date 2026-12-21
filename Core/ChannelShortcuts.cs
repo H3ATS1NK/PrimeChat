@@ -43,20 +43,27 @@ public static class ChannelShortcuts
     /// linkshell, the next one you are in (wrapping). A linkshell you are not in is skipped. When none is known to be
     /// joined (not logged in, or the names are not read yet) it is the linkshell used last.
     /// </summary>
-    public static SendChannel NextLinkshell(SendChannel current, SendChannel last, int dir, Func<SendChannel, bool> joined)
+    public static SendChannel NextLinkshell(SendChannel current, SendChannel last, int dir, Func<SendChannel, bool> joined) =>
+        NextShell(SendChannel.Ls1, current, last, dir, joined);
+
+    /// <summary>The same for the cross-world linkshell key.</summary>
+    public static SendChannel NextCrossLinkshell(SendChannel current, SendChannel last, int dir, Func<SendChannel, bool> joined) =>
+        NextShell(SendChannel.Cwls1, current, last, dir, joined);
+
+    private static SendChannel NextShell(SendChannel first, SendChannel current, SendChannel last, int dir, Func<SendChannel, bool> joined)
     {
-        static bool IsLs(SendChannel c) => c is >= SendChannel.Ls1 and <= SendChannel.Ls8;
-        if (!IsLs(last)) last = SendChannel.Ls1;
-        var onLs = IsLs(current);
-        if (!onLs && joined(last)) return last;
+        bool IsShell(SendChannel c) => c >= first && (int)c < (int)first + 8;
+        if (!IsShell(last)) last = first;
+        var onShell = IsShell(current);
+        if (!onShell && joined(last)) return last;
         var step = dir < 0 ? -1 : 1;
-        var from = (onLs ? current : last) - SendChannel.Ls1;
+        var from = (onShell ? current : last) - first;
         for (var i = 1; i <= 8; i++)
         {
-            var c = (SendChannel)((int)SendChannel.Ls1 + ((from + step * i) % 8 + 8) % 8);
+            var c = (SendChannel)((int)first + ((from + step * i) % 8 + 8) % 8);
             if (joined(c)) return c;
         }
-        return onLs ? current : last;
+        return onShell ? current : last;
     }
 
     /// <summary>The channel of a shortcut; null for Linkshell (the linkshell used last) and Reply (the last tell's sender).</summary>

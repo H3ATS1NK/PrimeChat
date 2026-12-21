@@ -109,14 +109,15 @@ public class ChannelShortcutTests
     public void The_chat_window_cycles_linkshells_with_Alt_L_and_Alt_Shift_L()
     {
         var code = Src("UI/ChatWindow.cs");
-        Assert.Contains("ChannelShortcuts.NextLinkshell(ui.Input.Channel, ui.Input.ActiveLinkshell, shift ? -1 : 1, c => ui.Host.SendChannelName(c) != null)", code);
+        Assert.Contains("ChannelShortcuts.NextLinkshell(ui.Input.Channel, ui.Input.ActiveLinkshell, cmd.Dir, joined)", code);
+        Assert.Contains("Func<SendChannel, bool> joined = c => ui.Host.SendChannelName(c) != null;", code);
     }
 
     [Fact]
     public void The_chat_window_takes_its_channel_keys_from_the_list_and_Alt_F_is_no_longer_the_filter()
     {
         var code = Src("UI/ChatWindow.cs");
-        Assert.Contains("foreach (var (letter, target) in ChannelShortcuts.Keys)", code);
+        Assert.Contains("GameChatKeys.Match(ui.Host.GameChatKeys, GameKeyPressed, ctrl, shift, alt)", code);
         Assert.DoesNotContain("if (ImGui.IsKeyPressed(ImGuiKey.F, false)) ToggleFilter();", code);
         // the filter moved to Ctrl+Shift+F, and Ctrl+F alone stays the search
         Assert.Contains("if (ctrl && shift && !alt && ImGui.IsKeyPressed(ImGuiKey.F, false)) ToggleFilter();", code);

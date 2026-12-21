@@ -1121,23 +1121,28 @@ internal sealed class ChatWindow : Window
                     if (ImGui.IsKeyPressed(ImGuiKey.Key1 + k, false)) Tabs.SelectIndex(k);
                 if (ImGui.IsKeyPressed(ImGuiKey.U, false)) Tabs.NextUnread();
             }
-            // the game's own letters (Alt+F is Free Company there, so the tab filter is Ctrl+Shift+F)
-            if (ui.Host.Settings.ChannelHotkeys && !filterActive && !ui.Search.Typing)
+        }
+        // The game's chat keys (Alt+F is Free Company there, so the tab filter is Ctrl+Shift+F): the player's own binds
+        // from the game's Keybind settings first, then the game's default letters (Core/GameChatKeys.cs).
+        if (ui.Host.Settings.ChannelHotkeys && !filterActive && !ui.Search.Typing
+            && GameChatKeys.Match(ui.Host.GameChatKeys, GameKeyPressed, ctrl, shift, alt) is { } chatKey)
+        {
+            var cmd = chatKey.Command;
+            Func<SendChannel, bool> joined = c => ui.Host.SendChannelName(c) != null;
+            switch (cmd.Kind)
             {
-                foreach (var (letter, target) in ChannelShortcuts.Keys)
-                {
-                    if (!ImGui.IsKeyPressed(ImGuiKey.A + (letter - 'A'), false)) continue;
-                    if (target == ChannelShortcut.Linkshell)
-                    {
-                        // Alt+L forward, Alt+Shift+L back, through the linkshells you are in, as in the game
-                        var ls = ChannelShortcuts.NextLinkshell(ui.Input.Channel, ui.Input.ActiveLinkshell, shift ? -1 : 1, c => ui.Host.SendChannelName(c) != null);
-                        ui.Input.SetChannel(ls, null, true);
-                    }
-                    else if (shift) { /* Shift belongs to Alt+Shift+L only */ }
-                    else if (target == ChannelShortcut.Reply) ui.ReplyToLastTell();
-                    else if (ChannelShortcuts.Channel(target) is { } ch) ui.Input.SetChannel(ch, null, true);
+                case GameChatKeyKind.Reply:
+                    ui.ReplyToLastTell();
                     break;
-                }
+                case GameChatKeyKind.Linkshell:
+                    ui.Input.SetChannelFromKey(ChannelShortcuts.NextLinkshell(ui.Input.Channel, ui.Input.ActiveLinkshell, cmd.Dir, joined), cmd.Always);
+                    break;
+                case GameChatKeyKind.CrossLinkshell:
+                    ui.Input.SetChannelFromKey(ChannelShortcuts.NextCrossLinkshell(ui.Input.Channel, ui.Input.ActiveCrossLinkshell, cmd.Dir, joined), cmd.Always);
+                    break;
+                default:
+                    ui.Input.SetChannelFromKey(cmd.Channel, cmd.Always);
+                    break;
             }
         }
 
@@ -1157,6 +1162,19 @@ internal sealed class ChatWindow : Window
             else if ((ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)) && !io.NavVisible)
                 ui.Input.RequestFocus();
         }
+    }
+
+    /// <summary>A letter, digit or function key (by its Windows key code) went down this frame.</summary>
+    private static bool GameKeyPressed(int vk)
+    {
+        if (!GameChatKeys.TryGroup(vk, out var group, out var index)) return false;
+        var key = group switch
+        {
+            GameKeyGroup.Letter => ImGuiKey.A + index,
+            GameKeyGroup.Digit => ImGuiKey.Key0 + index,
+            _ => ImGuiKey.F1 + index,
+        };
+        return ImGui.IsKeyPressed(key, false);
     }
 
     /// <summary>Ctrl+U: back to where the unread lines of this visit started.</summary>

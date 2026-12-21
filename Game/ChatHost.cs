@@ -785,6 +785,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     public int GameLogNameType { get; private set; }
     public string? SendChannelName(SendChannel channel) => linkshellNames.For(channel);
+    private readonly GameChatKeyReader chatKeys = new();
+    public IReadOnlyList<GameChatKey> GameChatKeys => chatKeys.Keys;
 
     public void SearchCompletions(string query, List<CompletionEntry> into, int max = 20, uint? group = null) =>
         Completions.Search(query, into, max, group);
@@ -926,6 +928,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // in group pose, the game's chat comes back.
             var now = Environment.TickCount64;
             linkshellNames.Update(loggedIn, now);
+            chatKeys.Update(loggedIn, now);
             if (loggedIn && frame % 30 == 0)
             {
                 try { if (Svc.GameConfig.TryGet(Dalamud.Game.Config.UiConfigOption.LogNameType, out uint lnt)) GameLogNameType = (int)lnt; }

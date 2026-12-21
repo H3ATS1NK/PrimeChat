@@ -43,20 +43,25 @@ public sealed class GameChannelKey
     public const long FreshMs = 750;
 
     private SendChannel? waiting;
+    private bool waitingAlways;
     private long notedAt;
 
-    /// <summary>The game switched its chat channel (no person attached). Tell and unknown numbers clear what waited.</summary>
-    public void Note(int gameChannel, uint linkshellIndex, long now)
+    /// <summary>
+    /// The game switched its chat channel (no person attached). always: the game changed its chat mode for good (a
+    /// "Switch Chat Mode to ..." key), not for one message. Tell and unknown numbers clear what waited.
+    /// </summary>
+    public void Note(int gameChannel, uint linkshellIndex, bool always, long now)
     {
         waiting = GameChannels.FromGame(gameChannel, linkshellIndex);
+        waitingAlways = always;
         notedAt = now;
     }
 
     /// <summary>The game's chat box got the focus: the channel of the key pressed just now, once; null when there was none.</summary>
-    public SendChannel? Take(long now)
+    public (SendChannel Channel, bool Always)? Take(long now)
     {
         var c = waiting;
         waiting = null;
-        return c != null && now - notedAt <= FreshMs && now >= notedAt ? c : null;
+        return c is { } channel && now - notedAt <= FreshMs && now >= notedAt ? (channel, waitingAlways) : null;
     }
 }

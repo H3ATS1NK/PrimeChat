@@ -55,8 +55,8 @@ public class GameChannelKeyTests
     public void The_channel_of_a_key_pressed_just_now_is_taken_once()
     {
         var k = new GameChannelKey();
-        k.Note(6, 0, now: 1000);
-        Assert.Equal(SendChannel.FreeCompany, k.Take(now: 1030));
+        k.Note(6, 0, always: false, now: 1000);
+        Assert.Equal((SendChannel.FreeCompany, false), k.Take(now: 1030));
         Assert.Null(k.Take(now: 1040)); // a second Enter keeps Prime Chat's own channel
     }
 
@@ -64,7 +64,7 @@ public class GameChannelKeyTests
     public void A_channel_the_game_set_long_ago_is_not_a_key_press()
     {
         var k = new GameChannelKey();
-        k.Note(2, 0, now: 1000); // e.g. the game restoring its channel at login
+        k.Note(2, 0, always: true, now: 1000); // e.g. the game restoring its channel at login
         Assert.Null(k.Take(now: 1000 + GameChannelKey.FreshMs + 1));
         Assert.Null(k.Take(now: 1010)); // and it is gone
     }
@@ -73,17 +73,17 @@ public class GameChannelKeyTests
     public void The_last_key_wins()
     {
         var k = new GameChannelKey();
-        k.Note(1, 0, now: 1000);
-        k.Note(19, 2, now: 1010);
-        Assert.Equal(SendChannel.Ls3, k.Take(now: 1020));
+        k.Note(1, 0, always: false, now: 1000);
+        k.Note(19, 2, always: true, now: 1010);
+        Assert.Equal((SendChannel.Ls3, true), k.Take(now: 1020)); // a "switch chat mode" key: it stays
     }
 
     [Fact]
     public void A_tell_or_unknown_channel_clears_what_waited()
     {
         var k = new GameChannelKey();
-        k.Note(1, 0, now: 1000);
-        k.Note(0, 0, now: 1005); // the Reply key: the tell path takes over
+        k.Note(1, 0, always: false, now: 1000);
+        k.Note(0, 0, always: false, now: 1005); // the Reply key: the tell path takes over
         Assert.Null(k.Take(now: 1010));
     }
 
@@ -96,11 +96,11 @@ public class GameChannelKeyTests
     public void The_bridge_notes_the_games_channel_change_and_hands_it_over_with_the_focus()
     {
         var focus = Src("Game/InputFocus.cs");
-        Assert.Contains("channelKey.Note(channel, linkshellIndex, Environment.TickCount64);", focus);
+        Assert.Contains("channelKey.Note(channel, linkshellIndex, setChatType != 0, Environment.TickCount64);", focus);
         Assert.Contains("if (channelKey.Take(now) is { } keyChannel)", focus);
-        Assert.Contains("ui.SwitchChannelFromGame(keyChannel);", focus);
+        Assert.Contains("ui.SwitchChannelFromGame(keyChannel.Channel, keyChannel.Always);", focus);
         var ui = Src("UI/ChatUi.cs");
-        Assert.Contains("public void SwitchChannelFromGame(SendChannel channel)", ui);
-        Assert.Contains("void SwitchChannelFromGame(SendChannel channel) => FocusInputFromGameKey();", Src("Contracts/Contracts.cs"));
+        Assert.Contains("public void SwitchChannelFromGame(SendChannel channel, bool always)", ui);
+        Assert.Contains("void SwitchChannelFromGame(SendChannel channel, bool always) => FocusInputFromGameKey();", Src("Contracts/Contracts.cs"));
     }
 }

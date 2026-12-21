@@ -265,7 +265,9 @@ public class AutoChannelRound2Tests
         Assert.Contains("PickFromPicker(c);", Body(src, "private void TrayEntry(SendChannel c)"));
         // every place that assigns the box's channel is a hand pick, a tab load, or the driver's result
         var assigns = Regex.Matches(src, @"\bchannel = [^=]").Count;
-        Assert.Equal(7, assigns); // field start value, SetChannel, LoadTab x2, CycleChannel, picker, StepAutoChannel
+        // field start value, SetChannel, LoadTab x2, CycleChannel, picker, StepAutoChannel; and a channel key for one
+        // message with its way back (SetChannelFromKey, GoBackAfterKey), which is no lasting pick
+        Assert.Equal(9, assigns);
     }
 
     [Fact]
