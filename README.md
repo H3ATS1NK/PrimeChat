@@ -175,7 +175,7 @@ The window remembers whether it was open and opens again at the next start.
 | Ctrl+F | Search (pressed again: back to the search box; pressed in the search box: close it) |
 | Ctrl+Shift+F | Filter this tab (pressed again in the filter box, or Esc there: close it) |
 | Ctrl+R | Reply to the last tell |
-| Alt+S / P / A / Y / H / F / L / R | Switch channel, with the game's own keys: Say, Party, Alliance, Yell, Shout, Free Company, Linkshell, Reply. Alt+G (Free Company) and Alt+C (Alliance) work too. Alt+L again goes to the next linkshell you are in, Alt+Shift+L to the one before. As in the game, the switch is for one message, then the channel goes back (Settings > Input & Pad > "Channel shortcuts switch for one message" to make it stay). Keys you rebound in the game's Keybind settings work too. Turn the shortcuts off in Settings > Input & Pad. |
+| Alt+S / P / A / Y / H / F / L / C / R | Switch channel, with the game's own keys: Say, Party, Alliance, Yell, Shout, Free Company, Linkshell, Cross-world Linkshell, Reply. Alt+G (Free Company) works too. Alt+L again goes to the next linkshell you are in, Alt+Shift+L to the one before. As in the game, the switch is for one message, then the channel goes back (Settings > Input & Pad > "Channel shortcuts switch for one message" to make it stay). Keys you rebound in the game's Keybind settings work too. Turn the shortcuts off in Settings > Input & Pad. |
 | The game's own chat keys, pressed in the game | Open Prime Chat's input on that channel (Say, Party, Free Company, a linkshell, Reply ...), also with keys you rebound in the game's Keybind settings |
 | Alt+U | Next tab with unread lines |
 | Ctrl+U | Back to the "New" marker |

@@ -32,8 +32,8 @@ public class ChannelShortcutTests
         Assert.Equal(ChannelShortcut.FreeCompany, ChannelShortcuts.ForLetter('G'));
 
     [Fact]
-    public void Alt_C_is_alliance_too() =>
-        Assert.Equal(ChannelShortcut.Alliance, ChannelShortcuts.ForLetter('C'));
+    public void Alt_C_is_the_cross_world_linkshell_as_in_the_game() => // seen in game: not Alliance, as one wiki page says
+        Assert.Equal(ChannelShortcut.CrossLinkshell, ChannelShortcuts.ForLetter('C'));
 
     [Theory]
     [InlineData('U')] // next unread tab
@@ -61,6 +61,7 @@ public class ChannelShortcutTests
 
     [Theory]
     [InlineData(ChannelShortcut.Linkshell)] // the linkshell used last: the input bar knows it
+    [InlineData(ChannelShortcut.CrossLinkshell)]
     [InlineData(ChannelShortcut.Reply)]     // the last tell's sender
     public void Linkshell_and_reply_have_no_fixed_channel(ChannelShortcut s) => Assert.Null(ChannelShortcuts.Channel(s));
 

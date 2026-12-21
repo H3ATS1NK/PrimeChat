@@ -125,7 +125,7 @@ public class GameChatKeyTests
         Assert.Equal(SendChannel.FreeCompany, Key('F').Command.Channel);
         Assert.Equal(SendChannel.FreeCompany, Key('G').Command.Channel);
         Assert.Equal(SendChannel.Alliance, Key('A').Command.Channel);
-        Assert.Equal(SendChannel.Alliance, Key('C').Command.Channel);
+        Assert.Equal((GameChatKeyKind.CrossLinkshell, 1), (Key('C').Command.Kind, Key('C').Command.Dir));
         Assert.Equal((GameChatKeyKind.Linkshell, 1), (Key('L').Command.Kind, Key('L').Command.Dir));
         Assert.Equal((GameChatKeyKind.Linkshell, -1), (Key('L', shift: true).Command.Kind, Key('L', shift: true).Command.Dir));
         Assert.Equal(GameChatKeyKind.Reply, Key('R').Command.Kind);

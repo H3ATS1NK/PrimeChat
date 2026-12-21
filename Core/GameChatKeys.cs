@@ -91,6 +91,7 @@ public static class GameChatKeys
             var cmd = target switch
             {
                 ChannelShortcut.Linkshell => new GameChatCommand("", GameChatKeyKind.Linkshell, SendChannel.Say, 1, false),
+                ChannelShortcut.CrossLinkshell => new GameChatCommand("", GameChatKeyKind.CrossLinkshell, SendChannel.Say, 1, false),
                 ChannelShortcut.Reply => new GameChatCommand("", GameChatKeyKind.Reply, SendChannel.Say, 1, false),
                 _ => new GameChatCommand("", GameChatKeyKind.Channel, ChannelShortcuts.Channel(target) ?? SendChannel.Say, 0, false),
             };
