@@ -52,6 +52,42 @@ internal sealed class InputBar
     private string? tabPartner; // the shown tell tab's partner as last loaded
 
     internal SendChannel ActiveLinkshell => lastLs;
+    internal SendChannel ActiveCrossLinkshell => lastCwls;
+
+    // A channel key switches for one message, as the game's "Temporarily Switch Chat Mode" keys do (Core/GameChatKeys.cs):
+    // where to go back to once the line is sent, or the box is left empty.
+    private readonly TempChannel once = new();
+    private long onceAt = long.MinValue / 2;
+    private const long OnceSettleMs = 400; // the box may lose and regain the keyboard in the frames around the key
+
+    /// <summary>
+    /// A chat channel key (Prime Chat's window or the game's own key): switch to the channel and focus the box. For one
+    /// message, then back to the channel from before; always (the game's "Switch Chat Mode" binds), or with the
+    /// one-message setting off, the switch stays like a pick by hand. Nothing is sent.
+    /// </summary>
+    public void SetChannelFromKey(SendChannel c, bool always)
+    {
+        if (always || !ui.Host.Settings.ChannelKeysOneMessage || c == SendChannel.Tell)
+        {
+            SetChannel(c, null, true);
+            return;
+        }
+        if (once.Active || c != channel)
+        {
+            once.Begin(channel, tellTarget);
+            onceAt = Environment.TickCount64;
+        }
+        channel = c;
+        NoteShellChannel(c);
+        focusRequested = true;
+        moveCursorToEnd = true;
+    }
+
+    private void GoBackAfterKey((SendChannel Channel, string TellTarget) back)
+    {
+        channel = back.Channel;
+        tellTarget = back.TellTarget;
+    }
 
     private void NoteShellChannel(SendChannel c)
     {
@@ -145,6 +181,7 @@ internal sealed class InputBar
     {
         keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
         auto.HandChoice(ui.CurrentTab?.Id);
+        once.Cancel(); // and it stays
         channel = c;
         NoteShellChannel(c);
         if (target != null) tellTarget = target;
@@ -219,6 +256,7 @@ internal sealed class InputBar
         tabId = tab.Id;
         tabPartner = tab.TellPartner;
         if (!keep.TabChanged(follow)) return;
+        once.Cancel(); // another tab: its own channel
         if (tab.TellPartner != null)
         {
             channel = SendChannel.Tell;
@@ -254,6 +292,7 @@ internal sealed class InputBar
     {
         var idx = Array.IndexOf(AllChannels, channel);
         idx = (idx + dir + AllChannels.Length) % AllChannels.Length;
+        once.Cancel();
         channel = AllChannels[idx];
         NoteShellChannel(channel);
         keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
@@ -382,6 +421,10 @@ internal sealed class InputBar
         if (nowActive && activatedFrames > 0 && padKb && ui.Pad.EditPressedRecently && !ui.PadKeyboard.IsOpen) { activatedFrames = 0; ui.PadKeyboard.Open(); }
         var left = active && !nowActive;
         active = nowActive;
+        // a one-message key, then the box was left with nothing typed: back to the channel from before, as in the game
+        if (left && once.Active && !focusRequested && text.Trim().Length == 0 && pending.Count == 0
+            && Environment.TickCount64 - onceAt > OnceSettleMs && once.End() is { } unused)
+            GoBackAfterKey(unused);
         if (gameKeyFrames > 0)
         {
             // The game's own chat key was redirected here: if that key was '/', start a command (same path as typing '/'
@@ -663,6 +706,7 @@ internal sealed class InputBar
     /// <summary>The player picked a channel in the picker (list or tray).</summary>
     private void PickFromPicker(SendChannel c)
     {
+        once.Cancel();
         channel = c;
         NoteShellChannel(c);
         keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
@@ -846,6 +890,7 @@ internal sealed class InputBar
                     if (ImGui.Selectable(partner))
                     {
                         tellTarget = partner;
+                        once.Cancel();
                         keep.HandPick(); // the player's pick: the keep ends, nothing re-aims
                         RememberChannel();
                         focusRequested = true;
@@ -875,6 +920,7 @@ internal sealed class InputBar
         var step = auto.Deliver(boxBusy, host.Settings, host.Settings.Tabs, ui.CurrentTab);
         if (step.TabsChanged) ui.Changed(false, layout: false);
         if (step.CurrentChannel is not { } c) return;
+        once.Cancel();
         channel = c;
         ui.SetStatus(step.Line ?? "", StatusKind.Info);
     }
@@ -981,6 +1027,7 @@ internal sealed class InputBar
             pendingReplace = null;
             pending.Clear();
             pendingAt.Clear();
+            var back = once.End(); // a one-message channel key: this was the message
             if (keep.Sent())
             {
                 // the line went where it was aimed; the box follows the tab on screen again (nothing remembered on it)
@@ -988,6 +1035,7 @@ internal sealed class InputBar
                 tabId = null;
                 if (shown != null) LoadTab(shown);
             }
+            else if (back is { } before) GoBackAfterKey(before);
             else if (!isCommand) RememberChannel();
             ui.SetStatus("", StatusKind.Info);
             focusRequested = ui.Host.Settings.StayInInputAfterSend;

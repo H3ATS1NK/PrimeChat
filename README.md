@@ -57,7 +57,7 @@ instructions with troubleshooting, see the
 - **Search**
   - Full-text search (case-insensitive) across this session and the saved history.
   - Filter results by channel, sender and date. Click a result to see it in context (the lines around it).
-  - A quick filter (Alt+F) shows only the lines of the current tab that contain some text.
+  - A quick filter (Ctrl+Shift+F) shows only the lines of the current tab that contain some text.
 - **History between sessions**
   - Saved as JSON-lines files in the plugin's config folder, local only.
   - Files rotate by day and size. The total size and the number of days kept are capped, and you can change both.
@@ -120,7 +120,7 @@ instructions with troubleshooting, see the
   (`/pchat popout`, or **Settings > Open the desktop window**). Pick a tab at the top, tick **Always on top** if you
   want it over the game, choose the channel at the bottom left, type and press Enter. Closing it never affects the
   game, and it remembers its position, size, and **Always on top** state across reloads (`Ctrl+Tab`, `Alt+1..9`,
-  `Ctrl+R`, `Up`/`Down` history, and `Ctrl+Up`/`Ctrl+Down` channel cycling work there too). On a tell tab, the × beside
+  the channel shortcuts, `Ctrl+R`, `Up`/`Down` history, and `Ctrl+Up`/`Ctrl+Down` channel cycling work there too). On a tell tab, the × beside
   the tab picker or `Ctrl+W` closes it, as in the chat window; right-click the picker to pin or close it.
 
 ## Install
@@ -173,9 +173,10 @@ The window remembers whether it was open and opens again at the next start.
 | PageUp / PageDown | Scroll a page |
 | Ctrl+Home / Ctrl+End | Oldest / newest |
 | Ctrl+F | Search (pressed again: back to the search box; pressed in the search box: close it) |
-| Alt+F | Filter this tab (pressed again in the filter box, or Esc there: close it) |
+| Ctrl+Shift+F | Filter this tab (pressed again in the filter box, or Esc there: close it) |
 | Ctrl+R | Reply to the last tell |
-| Alt+S / P / A / Y / H / G / L / R | Switch channel: Say, Party, Alliance, Yell, Shout, Free Company, Linkshell, Reply (turn off in Settings > Input & Pad) |
+| Alt+S / P / A / Y / H / F / L / C / R | Switch channel, with the game's own keys: Say, Party, Alliance, Yell, Shout, Free Company, Linkshell, Cross-world Linkshell, Reply. Alt+G (Free Company) works too. Alt+L again goes to the next linkshell you are in, Alt+Shift+L to the one before. As in the game, the switch is for one message, then the channel goes back (Settings > Input & Pad > "Channel shortcuts switch for one message" to make it stay). Keys you rebound in the game's Keybind settings work too. Turn the shortcuts off in Settings > Input & Pad. |
+| The game's own chat keys, pressed in the game | Open Prime Chat's input on that channel (Say, Party, Free Company, a linkshell, Reply ...), also with keys you rebound in the game's Keybind settings |
 | Alt+U | Next tab with unread lines |
 | Ctrl+U | Back to the "New" marker |
 | Ctrl+W | Close the tell tab on screen |

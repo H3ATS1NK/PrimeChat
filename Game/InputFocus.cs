@@ -88,6 +88,10 @@ internal sealed unsafe class InputFocus
     public int ChannelCalls { get; private set; }
     public int ChannelTellCalls { get; private set; }
     public int LastChannel { get; private set; } = -1;
+    /// <summary>The game's channel changes without a person, and how many of them reached PrimeChat's input as a channel key.</summary>
+    public int ChannelKeysSeen { get; private set; }
+    public int ChannelKeysTaken { get; private set; }
+    private readonly GameChannelKey channelKey = new();
     public int PollShellHits { get; private set; }
     public int PollAgentHits { get; private set; }
     public int GameSendTellsTaken { get; private set; }
@@ -175,6 +179,14 @@ internal sealed unsafe class InputFocus
                 if (at < 0 && string.Equals(self->TellName.ToString().Trim(), who, StringComparison.OrdinalIgnoreCase)) wid = self->TellWorldId;
                 gameTell = (who, wid);
                 gameTellFromHook = false; // gets the same quiet periods as the poll (our own "/t" sends, incoming tells)
+                channelKey.Note(0, 0, false, Environment.TickCount64); // a tell: no channel key waits
+            }
+            else
+            {
+                // no person: a channel key (Alt+S, Alt+F, the player's own binds) or the game setting its channel. It
+                // only counts when the game's chat box gets the focus right after (UpdateRedirect).
+                ChannelKeysSeen++;
+                channelKey.Note(channel, linkshellIndex, setChatType != 0, Environment.TickCount64);
             }
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "the game's chat channel change"); }
@@ -319,6 +331,13 @@ internal sealed unsafe class InputFocus
             {
                 TellPrefills++;
                 ui.StartTellFromGame(tell);
+            }
+            else if (channelKey.Take(now) is { } keyChannel)
+            {
+                // The game's channel key opened its (hidden) box on that channel: Prime Chat's input takes the channel
+                // with the keyboard, as the game's own chat would. Nothing is sent.
+                ChannelKeysTaken++;
+                ui.SwitchChannelFromGame(keyChannel.Channel, keyChannel.Always);
             }
             else
             {

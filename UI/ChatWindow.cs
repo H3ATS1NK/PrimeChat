@@ -653,7 +653,7 @@ internal sealed class ChatWindow : Window
             TBtn("##tm_pop", settings.PoppedOut ? ChatIconId.UiPopIn : ChatIconId.UiPopOut, "Pop out / Pop in", TogglePopOut, settings.PoppedOut);
             if (PadButtonShown)
                 TBtn("##tm_pad", ChatIconId.UiGamepad, "Controller mode (/pchat pad)", () => ui.Pad.Toggle(), ui.Host.Pad.PadMode);
-            TBtn("##tm_flt", ChatIconId.UiFilter, "Quick filter (Alt+F)", () => ToggleFilter(fromButton: true));
+            TBtn("##tm_flt", ChatIconId.UiFilter, "Quick filter (Ctrl+Shift+F)", () => ToggleFilter(fromButton: true));
             TBtn("##tm_srch", ChatIconId.UiSearch, "Search (Ctrl+F)", () => ui.Search.ToggleFromButton(), ui.Search.IsOpen);
 
             var rpBtnW = ImGui.CalcTextSize("RP").X + 12f * sc;
@@ -737,7 +737,7 @@ internal sealed class ChatWindow : Window
     // ------------------------------------------------------------------ quick filter
 
     /// <summary>
-    /// Alt+F (keyboard) or the filter button. Alt+F with a filter in place while the cursor is elsewhere puts the cursor
+    /// Ctrl+Shift+F (keyboard) or the filter button. Ctrl+Shift+F with a filter in place while the cursor is elsewhere puts the cursor
     /// back in the box; pressed in the box, it closes. The button always opens / closes (clicking it takes the keyboard
     /// from the box, so "in the box" cannot be told there).
     /// </summary>
@@ -1108,26 +1108,41 @@ internal sealed class ChatWindow : Window
         if (!ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.PageDown)) feed.ScrollPage(1);
         if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Home, false)) feed.ScrollTop();
         if (ctrl && ImGui.IsKeyPressed(ImGuiKey.End, false)) feed.ScrollBottom();
-        if (ctrl && ImGui.IsKeyPressed(ImGuiKey.F, false)) ui.Search.Toggle();
+        if (ctrl && !shift && ImGui.IsKeyPressed(ImGuiKey.F, false)) ui.Search.Toggle();
+        if (ctrl && shift && !alt && ImGui.IsKeyPressed(ImGuiKey.F, false)) ToggleFilter();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.U, false)) JumpToNew();
         if (ctrl && !alt && !shift && ImGui.IsKeyPressed(ImGuiKey.W, false)) ui.CloseCurrentTellTab();
-        if (alt && !ctrl && !shift)
+        if (alt && !ctrl)
         {
-            for (var k = 0; k < 9; k++)
-                if (ImGui.IsKeyPressed(ImGuiKey.Key1 + k, false)) Tabs.SelectIndex(k);
-            if (ImGui.IsKeyPressed(ImGuiKey.U, false)) Tabs.NextUnread();
-            if (ImGui.IsKeyPressed(ImGuiKey.F, false)) ToggleFilter();
-            if (ui.Host.Settings.ChannelHotkeys && !filterActive && !ui.Search.Typing)
+            if (!shift)
             {
-                if (ImGui.IsKeyPressed(ImGuiKey.S, false)) ui.Input.SetChannel(SendChannel.Say, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.P, false)) ui.Input.SetChannel(SendChannel.Party, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.A, false)) ui.Input.SetChannel(SendChannel.Alliance, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.Y, false)) ui.Input.SetChannel(SendChannel.Yell, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.H, false)) ui.Input.SetChannel(SendChannel.Shout, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.G, false)) ui.Input.SetChannel(SendChannel.FreeCompany, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.L, false)) ui.Input.SetChannel(ui.Input.ActiveLinkshell, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
+                for (var k = 0; k < 9; k++)
+                    if (ImGui.IsKeyPressed(ImGuiKey.Key1 + k, false)) Tabs.SelectIndex(k);
+                if (ImGui.IsKeyPressed(ImGuiKey.U, false)) Tabs.NextUnread();
+            }
+        }
+        // The game's chat keys (Alt+F is Free Company there, so the tab filter is Ctrl+Shift+F): the player's own binds
+        // from the game's Keybind settings first, then the game's default letters (Core/GameChatKeys.cs).
+        if (ui.Host.Settings.ChannelHotkeys && !filterActive && !ui.Search.Typing
+            && GameChatKeys.Match(ui.Host.GameChatKeys, GameKeyPressed, ctrl, shift, alt) is { } chatKey)
+        {
+            var cmd = chatKey.Command;
+            Func<SendChannel, bool> joined = c => ui.Host.SendChannelName(c) != null;
+            switch (cmd.Kind)
+            {
+                case GameChatKeyKind.Reply:
+                    ui.ReplyToLastTell();
+                    break;
+                case GameChatKeyKind.Linkshell:
+                    ui.Input.SetChannelFromKey(ChannelShortcuts.NextLinkshell(ui.Input.Channel, ui.Input.ActiveLinkshell, cmd.Dir, joined), cmd.Always);
+                    break;
+                case GameChatKeyKind.CrossLinkshell:
+                    ui.Input.SetChannelFromKey(ChannelShortcuts.NextCrossLinkshell(ui.Input.Channel, ui.Input.ActiveCrossLinkshell, cmd.Dir, joined), cmd.Always);
+                    break;
+                default:
+                    ui.Input.SetChannelFromKey(cmd.Channel, cmd.Always);
+                    break;
             }
         }
 
@@ -1147,6 +1162,19 @@ internal sealed class ChatWindow : Window
             else if ((ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false)) && !io.NavVisible)
                 ui.Input.RequestFocus();
         }
+    }
+
+    /// <summary>A letter, digit or function key (by its Windows key code) went down this frame.</summary>
+    private static bool GameKeyPressed(int vk)
+    {
+        if (!GameChatKeys.TryGroup(vk, out var group, out var index)) return false;
+        var key = group switch
+        {
+            GameKeyGroup.Letter => ImGuiKey.A + index,
+            GameKeyGroup.Digit => ImGuiKey.Key0 + index,
+            _ => ImGuiKey.F1 + index,
+        };
+        return ImGui.IsKeyPressed(key, false);
     }
 
     /// <summary>Ctrl+U: back to where the unread lines of this visit started.</summary>
