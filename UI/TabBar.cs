@@ -440,7 +440,7 @@ internal sealed class TabBar
                 settings.PoppedOut ? "Pop in: back into the game window" : "Pop out to own window", () => ui.Main.TogglePopOut(), settings.PoppedOut);
             if (showPadBtn)
                 ChromeBtn("##ch_pad", ChatIconId.UiGamepad, ui.Host.Pad.PadMode ? "Leave controller mode" : "Controller mode (/pchat pad)", () => ui.Pad.Toggle(), ui.Host.Pad.PadMode);
-            ChromeBtn("##ch_flt", ChatIconId.UiFilter, "Quick filter this tab (Alt+F)", () => ui.Main.ToggleFilter(fromButton: true));
+            ChromeBtn("##ch_flt", ChatIconId.UiFilter, "Quick filter this tab (Ctrl+Shift+F)", () => ui.Main.ToggleFilter(fromButton: true));
         }
         ChromeBtn("##ch_srch", ChatIconId.UiSearch, ui.Search.IsOpen ? "Close search" : "Search (Ctrl+F)", () => ui.Search.ToggleFromButton(), ui.Search.IsOpen);
         if (isStory)
@@ -713,7 +713,7 @@ internal sealed class TabBar
             Tip("Settings");
         }
         if (IconTab(FontAwesomeIcon.Filter, "##pc_tfilter", flags)) ui.Main.ToggleFilter(fromButton: true);
-        Tip("Filter this tab (Alt+F): show only lines that contain some text");
+        Tip("Filter this tab (Ctrl+Shift+F): show only lines that contain some text");
         if (ImGui.TabItemButton("RP##pc_trp", flags)) ui.ToggleRpMode();
         Tip("Switch to RP mode (Storybook layout, dialogue highlights, OOC muting, Scene Focus) (/pchat rp)");
         if (ImGui.TabItemButton("+", flags)) openAdd = true;

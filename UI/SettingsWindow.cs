@@ -1271,8 +1271,8 @@ internal sealed class SettingsWindow : Window
         Hint("Off (default): like the game's chat, Enter sends and leaves the box, so WASD moves your character again.");
         Check("A channel command alone switches the channel", s.ChannelCommandSwitches, v => s.ChannelCommandSwitches = v);
         Hint("On by default, as in the game: /s, /p, /a, /y, /sh, /fc, /n, /pt, /l1 to /l8, /l, /cwl1 to /cwl8, /cwl, or /t First Last@World, with no message, switches the channel and sends nothing.");
-        Check("Channel shortcuts (Alt+S/P/A/Y/H/G/L/R)", s.ChannelHotkeys, v => s.ChannelHotkeys = v);
-        Hint("Alt+S Say, Alt+P Party, Alt+A Alliance, Alt+Y Yell, Alt+H Shout, Alt+G Free Company, Alt+L Linkshell, Alt+R Reply.");
+        Check("Channel shortcuts (Alt+S/P/A/Y/H/F/L/R)", s.ChannelHotkeys, v => s.ChannelHotkeys = v);
+        Hint("The game's own keys: Alt+S Say, Alt+P Party, Alt+A or Alt+C Alliance, Alt+Y Yell, Alt+H Shout, Alt+F Free Company (Alt+G works too), Alt+L Linkshell, Alt+R Reply. They work while the Prime Chat window has the keyboard.");
         var current = Array.FindIndex(FocusKeys, k => k.Vk == s.FocusKey);
         if (current < 0) current = 0;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
@@ -1334,9 +1334,9 @@ internal sealed class SettingsWindow : Window
             ("PageUp / PageDown", "Scroll a page"),
             ("Ctrl+Home / Ctrl+End", "Oldest / newest"),
             ("Ctrl+F", "Search (again: back to the search box)"),
-            ("Alt+F", "Filter this tab (show only lines that contain...)"),
+            ("Ctrl+Shift+F", "Filter this tab (show only lines that contain...)"),
             ("Ctrl+R", "Reply to the last tell (fills in the input; you still press Enter)"),
-            ("Alt+S / P / A / Y / H / G / L / R", "Switch channel (Say, Party, Alliance, Yell, Shout, FC, Linkshell, Reply)"),
+            (ChannelShortcuts.Summary, "Switch channel (Say, Party, Alliance, Yell, Shout, FC, Linkshell, Reply)"),
             ("Alt+U", "Next tab with unread lines"),
             ("Ctrl+U", "Back to the \"New\" marker"),
             ("Ctrl+W", "Close the tell tab on screen when the input box is empty (it comes back as you left it at the next tell)"),

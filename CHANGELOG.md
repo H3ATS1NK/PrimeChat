@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Alt+F switches to Free Company chat, as in the game.** It used to open the tab filter, so the game's Free Company shortcut did nothing useful in Prime Chat. The channel shortcuts now use the game's own keys (Alt+S, P, A, Y, H, F, L, R); Alt+G still goes to Free Company, and Alt+C goes to Alliance as well as Alt+A. The tab filter moved to Ctrl+Shift+F (its button is unchanged).
+
 ## 0.3.0.5
 
 - **Fixed auto-translate phrases sending the wrong phrase or an empty one.** A phrase picked with Tab went out with the wrong number, so other players (and your own chat) saw a different phrase or empty brackets. Phrases now send as the one you picked.

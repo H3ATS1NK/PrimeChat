@@ -57,7 +57,7 @@ instructions with troubleshooting, see the
 - **Search**
   - Full-text search (case-insensitive) across this session and the saved history.
   - Filter results by channel, sender and date. Click a result to see it in context (the lines around it).
-  - A quick filter (Alt+F) shows only the lines of the current tab that contain some text.
+  - A quick filter (Ctrl+Shift+F) shows only the lines of the current tab that contain some text.
 - **History between sessions**
   - Saved as JSON-lines files in the plugin's config folder, local only.
   - Files rotate by day and size. The total size and the number of days kept are capped, and you can change both.
@@ -173,9 +173,9 @@ The window remembers whether it was open and opens again at the next start.
 | PageUp / PageDown | Scroll a page |
 | Ctrl+Home / Ctrl+End | Oldest / newest |
 | Ctrl+F | Search (pressed again: back to the search box; pressed in the search box: close it) |
-| Alt+F | Filter this tab (pressed again in the filter box, or Esc there: close it) |
+| Ctrl+Shift+F | Filter this tab (pressed again in the filter box, or Esc there: close it) |
 | Ctrl+R | Reply to the last tell |
-| Alt+S / P / A / Y / H / G / L / R | Switch channel: Say, Party, Alliance, Yell, Shout, Free Company, Linkshell, Reply (turn off in Settings > Input & Pad) |
+| Alt+S / P / A / Y / H / F / L / R | Switch channel, with the game's own keys: Say, Party, Alliance, Yell, Shout, Free Company, Linkshell, Reply. Alt+G (Free Company) and Alt+C (Alliance) work too. Turn off in Settings > Input & Pad. |
 | Alt+U | Next tab with unread lines |
 | Ctrl+U | Back to the "New" marker |
 | Ctrl+W | Close the tell tab on screen |

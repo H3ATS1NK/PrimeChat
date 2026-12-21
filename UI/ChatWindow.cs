@@ -653,7 +653,7 @@ internal sealed class ChatWindow : Window
             TBtn("##tm_pop", settings.PoppedOut ? ChatIconId.UiPopIn : ChatIconId.UiPopOut, "Pop out / Pop in", TogglePopOut, settings.PoppedOut);
             if (PadButtonShown)
                 TBtn("##tm_pad", ChatIconId.UiGamepad, "Controller mode (/pchat pad)", () => ui.Pad.Toggle(), ui.Host.Pad.PadMode);
-            TBtn("##tm_flt", ChatIconId.UiFilter, "Quick filter (Alt+F)", () => ToggleFilter(fromButton: true));
+            TBtn("##tm_flt", ChatIconId.UiFilter, "Quick filter (Ctrl+Shift+F)", () => ToggleFilter(fromButton: true));
             TBtn("##tm_srch", ChatIconId.UiSearch, "Search (Ctrl+F)", () => ui.Search.ToggleFromButton(), ui.Search.IsOpen);
 
             var rpBtnW = ImGui.CalcTextSize("RP").X + 12f * sc;
@@ -737,7 +737,7 @@ internal sealed class ChatWindow : Window
     // ------------------------------------------------------------------ quick filter
 
     /// <summary>
-    /// Alt+F (keyboard) or the filter button. Alt+F with a filter in place while the cursor is elsewhere puts the cursor
+    /// Ctrl+Shift+F (keyboard) or the filter button. Ctrl+Shift+F with a filter in place while the cursor is elsewhere puts the cursor
     /// back in the box; pressed in the box, it closes. The button always opens / closes (clicking it takes the keyboard
     /// from the box, so "in the box" cannot be told there).
     /// </summary>
@@ -1108,7 +1108,8 @@ internal sealed class ChatWindow : Window
         if (!ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.PageDown)) feed.ScrollPage(1);
         if (ctrl && ImGui.IsKeyPressed(ImGuiKey.Home, false)) feed.ScrollTop();
         if (ctrl && ImGui.IsKeyPressed(ImGuiKey.End, false)) feed.ScrollBottom();
-        if (ctrl && ImGui.IsKeyPressed(ImGuiKey.F, false)) ui.Search.Toggle();
+        if (ctrl && !shift && ImGui.IsKeyPressed(ImGuiKey.F, false)) ui.Search.Toggle();
+        if (ctrl && shift && !alt && ImGui.IsKeyPressed(ImGuiKey.F, false)) ToggleFilter();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.U, false)) JumpToNew();
         if (ctrl && !alt && !shift && ImGui.IsKeyPressed(ImGuiKey.W, false)) ui.CloseCurrentTellTab();
@@ -1117,17 +1118,16 @@ internal sealed class ChatWindow : Window
             for (var k = 0; k < 9; k++)
                 if (ImGui.IsKeyPressed(ImGuiKey.Key1 + k, false)) Tabs.SelectIndex(k);
             if (ImGui.IsKeyPressed(ImGuiKey.U, false)) Tabs.NextUnread();
-            if (ImGui.IsKeyPressed(ImGuiKey.F, false)) ToggleFilter();
+            // the game's own letters (Alt+F is Free Company there, so the tab filter is Ctrl+Shift+F)
             if (ui.Host.Settings.ChannelHotkeys && !filterActive && !ui.Search.Typing)
             {
-                if (ImGui.IsKeyPressed(ImGuiKey.S, false)) ui.Input.SetChannel(SendChannel.Say, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.P, false)) ui.Input.SetChannel(SendChannel.Party, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.A, false)) ui.Input.SetChannel(SendChannel.Alliance, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.Y, false)) ui.Input.SetChannel(SendChannel.Yell, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.H, false)) ui.Input.SetChannel(SendChannel.Shout, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.G, false)) ui.Input.SetChannel(SendChannel.FreeCompany, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.L, false)) ui.Input.SetChannel(ui.Input.ActiveLinkshell, null, true);
-                else if (ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
+                foreach (var (letter, target) in ChannelShortcuts.Keys)
+                {
+                    if (!ImGui.IsKeyPressed(ImGuiKey.A + (letter - 'A'), false)) continue;
+                    if (target == ChannelShortcut.Reply) ui.ReplyToLastTell();
+                    else ui.Input.SetChannel(ChannelShortcuts.Channel(target) ?? ui.Input.ActiveLinkshell, null, true);
+                    break;
+                }
             }
         }
 
