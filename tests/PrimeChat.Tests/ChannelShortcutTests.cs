@@ -64,6 +64,54 @@ public class ChannelShortcutTests
     [InlineData(ChannelShortcut.Reply)]     // the last tell's sender
     public void Linkshell_and_reply_have_no_fixed_channel(ChannelShortcut s) => Assert.Null(ChannelShortcuts.Channel(s));
 
+    // ---- Alt+L / Alt+Shift+L: the game cycles forward / back through the linkshells you are in
+
+    private static Func<SendChannel, bool> In(params SendChannel[] joined) => c => joined.Contains(c);
+
+    [Fact]
+    public void From_another_channel_Alt_L_goes_to_the_linkshell_used_last() =>
+        Assert.Equal(SendChannel.Ls3, ChannelShortcuts.NextLinkshell(SendChannel.Say, SendChannel.Ls3, 1, In(SendChannel.Ls1, SendChannel.Ls3)));
+
+    [Fact]
+    public void On_a_linkshell_Alt_L_goes_to_the_next_one_you_are_in_and_wraps()
+    {
+        var joined = In(SendChannel.Ls1, SendChannel.Ls3, SendChannel.Ls8);
+        Assert.Equal(SendChannel.Ls3, ChannelShortcuts.NextLinkshell(SendChannel.Ls1, SendChannel.Ls1, 1, joined));
+        Assert.Equal(SendChannel.Ls8, ChannelShortcuts.NextLinkshell(SendChannel.Ls3, SendChannel.Ls3, 1, joined));
+        Assert.Equal(SendChannel.Ls1, ChannelShortcuts.NextLinkshell(SendChannel.Ls8, SendChannel.Ls8, 1, joined));
+    }
+
+    [Fact]
+    public void With_Shift_it_goes_back()
+    {
+        var joined = In(SendChannel.Ls1, SendChannel.Ls3, SendChannel.Ls8);
+        Assert.Equal(SendChannel.Ls8, ChannelShortcuts.NextLinkshell(SendChannel.Ls1, SendChannel.Ls1, -1, joined));
+        Assert.Equal(SendChannel.Ls1, ChannelShortcuts.NextLinkshell(SendChannel.Ls3, SendChannel.Ls3, -1, joined));
+    }
+
+    [Fact]
+    public void From_another_channel_a_linkshell_you_left_is_skipped() =>
+        Assert.Equal(SendChannel.Ls5, ChannelShortcuts.NextLinkshell(SendChannel.Party, SendChannel.Ls2, 1, In(SendChannel.Ls5)));
+
+    [Fact]
+    public void With_one_linkshell_it_stays_there() =>
+        Assert.Equal(SendChannel.Ls2, ChannelShortcuts.NextLinkshell(SendChannel.Ls2, SendChannel.Ls2, 1, In(SendChannel.Ls2)));
+
+    [Fact]
+    public void When_the_linkshells_are_not_known_it_is_the_one_used_last_as_before()
+    {
+        Assert.Equal(SendChannel.Ls4, ChannelShortcuts.NextLinkshell(SendChannel.Say, SendChannel.Ls4, 1, In()));
+        Assert.Equal(SendChannel.Ls4, ChannelShortcuts.NextLinkshell(SendChannel.Ls4, SendChannel.Ls4, 1, In()));
+        Assert.Equal(SendChannel.Ls1, ChannelShortcuts.NextLinkshell(SendChannel.Say, SendChannel.Cwls2, -1, In())); // never a non-linkshell
+    }
+
+    [Fact]
+    public void The_chat_window_cycles_linkshells_with_Alt_L_and_Alt_Shift_L()
+    {
+        var code = Src("UI/ChatWindow.cs");
+        Assert.Contains("ChannelShortcuts.NextLinkshell(ui.Input.Channel, ui.Input.ActiveLinkshell, shift ? -1 : 1, c => ui.Host.SendChannelName(c) != null)", code);
+    }
+
     [Fact]
     public void The_chat_window_takes_its_channel_keys_from_the_list_and_Alt_F_is_no_longer_the_filter()
     {

@@ -1113,19 +1113,29 @@ internal sealed class ChatWindow : Window
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.R, false)) ui.ReplyToLastTell();
         if (ctrl && !alt && ImGui.IsKeyPressed(ImGuiKey.U, false)) JumpToNew();
         if (ctrl && !alt && !shift && ImGui.IsKeyPressed(ImGuiKey.W, false)) ui.CloseCurrentTellTab();
-        if (alt && !ctrl && !shift)
+        if (alt && !ctrl)
         {
-            for (var k = 0; k < 9; k++)
-                if (ImGui.IsKeyPressed(ImGuiKey.Key1 + k, false)) Tabs.SelectIndex(k);
-            if (ImGui.IsKeyPressed(ImGuiKey.U, false)) Tabs.NextUnread();
+            if (!shift)
+            {
+                for (var k = 0; k < 9; k++)
+                    if (ImGui.IsKeyPressed(ImGuiKey.Key1 + k, false)) Tabs.SelectIndex(k);
+                if (ImGui.IsKeyPressed(ImGuiKey.U, false)) Tabs.NextUnread();
+            }
             // the game's own letters (Alt+F is Free Company there, so the tab filter is Ctrl+Shift+F)
             if (ui.Host.Settings.ChannelHotkeys && !filterActive && !ui.Search.Typing)
             {
                 foreach (var (letter, target) in ChannelShortcuts.Keys)
                 {
                     if (!ImGui.IsKeyPressed(ImGuiKey.A + (letter - 'A'), false)) continue;
-                    if (target == ChannelShortcut.Reply) ui.ReplyToLastTell();
-                    else ui.Input.SetChannel(ChannelShortcuts.Channel(target) ?? ui.Input.ActiveLinkshell, null, true);
+                    if (target == ChannelShortcut.Linkshell)
+                    {
+                        // Alt+L forward, Alt+Shift+L back, through the linkshells you are in, as in the game
+                        var ls = ChannelShortcuts.NextLinkshell(ui.Input.Channel, ui.Input.ActiveLinkshell, shift ? -1 : 1, c => ui.Host.SendChannelName(c) != null);
+                        ui.Input.SetChannel(ls, null, true);
+                    }
+                    else if (shift) { /* Shift belongs to Alt+Shift+L only */ }
+                    else if (target == ChannelShortcut.Reply) ui.ReplyToLastTell();
+                    else if (ChannelShortcuts.Channel(target) is { } ch) ui.Input.SetChannel(ch, null, true);
                     break;
                 }
             }

@@ -38,6 +38,27 @@ public static class ChannelShortcuts
         return null;
     }
 
+    /// <summary>
+    /// Alt+L (dir 1) / Alt+Shift+L (dir -1), as in the game: from another channel, the linkshell used last; on a
+    /// linkshell, the next one you are in (wrapping). A linkshell you are not in is skipped. When none is known to be
+    /// joined (not logged in, or the names are not read yet) it is the linkshell used last.
+    /// </summary>
+    public static SendChannel NextLinkshell(SendChannel current, SendChannel last, int dir, Func<SendChannel, bool> joined)
+    {
+        static bool IsLs(SendChannel c) => c is >= SendChannel.Ls1 and <= SendChannel.Ls8;
+        if (!IsLs(last)) last = SendChannel.Ls1;
+        var onLs = IsLs(current);
+        if (!onLs && joined(last)) return last;
+        var step = dir < 0 ? -1 : 1;
+        var from = (onLs ? current : last) - SendChannel.Ls1;
+        for (var i = 1; i <= 8; i++)
+        {
+            var c = (SendChannel)((int)SendChannel.Ls1 + ((from + step * i) % 8 + 8) % 8);
+            if (joined(c)) return c;
+        }
+        return onLs ? current : last;
+    }
+
     /// <summary>The channel of a shortcut; null for Linkshell (the linkshell used last) and Reply (the last tell's sender).</summary>
     public static SendChannel? Channel(ChannelShortcut s) => s switch
     {
