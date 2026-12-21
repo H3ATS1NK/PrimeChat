@@ -727,7 +727,7 @@ internal sealed class ThemeEngine
             var railW = 64f * sc;
             dl.AddRectFilled(w0 + new Vector2(1, 8 * sc), new Vector2(w0.X + railW, w1.Y - 8 * sc), Theme.Pack(pal.BgRail));
             dl.AddLine(new Vector2(w0.X + railW, w0.Y + 2), new Vector2(w0.X + railW, w1.Y - 2), Theme.Pack(pal.Border));
-            dl.AddRectFilled(w0 + new Vector2(2, 12 * sc), new Vector2(w0.X + 5 * sc, 28 * sc), Theme.Pack(pal.Accent));
+            dl.AddRectFilled(w0 + new Vector2(2, 12 * sc), w0 + new Vector2(5 * sc, 28 * sc), Theme.Pack(pal.Accent)); // the "General" tab marker: its bottom is 28 below the preview, not 28 from the top of the screen
             dl.AddText(w0 + new Vector2(10 * sc, 12 * sc), Theme.Pack(pal.TextPrimary), "General");
             dl.AddText(w0 + new Vector2(10 * sc, 32 * sc), Theme.Pack(pal.TextMuted), "Party");
             xStart = w0.X + railW + 10f * sc;
