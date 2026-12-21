@@ -93,6 +93,16 @@ internal static unsafe class VanillaActions
         return true;
     });
 
+    /// <summary>Opens the game's Emotes window on this emote, as a click on an emote link does in the game's chat.</summary>
+    public static bool OpenEmote(uint emoteId) => RunOnGameThread("open emote", () =>
+    {
+        if (emoteId == 0) return false;
+        var agent = AgentEmote.Instance();
+        if (agent == null) return false;
+        agent->SearchForEmote(emoteId);
+        return true;
+    });
+
     public static bool ViewSearchInfo(Func<IGameObject?> findPlayer) => RunOnGameThread("view search info", () =>
     {
         var who = findPlayer();

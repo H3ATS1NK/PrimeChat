@@ -467,6 +467,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public bool SearchRecipesUsing(uint itemId) => VanillaActions.SearchRecipesUsing(itemId);
     public bool OpenQuestJournal(uint questId) => VanillaActions.OpenQuestJournal(questId);
     public bool OpenAchievement(uint achievementId) => VanillaActions.OpenAchievement(achievementId);
+    public bool OpenEmote(uint emoteId) => VanillaActions.OpenEmote(emoteId);
     public bool ExaminePlayer(string name, uint worldId, DateTimeOffset seenAt) =>
         VanillaActions.ExaminePlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
     public bool OpenAdventurerPlate(string name, uint worldId, DateTimeOffset seenAt) =>

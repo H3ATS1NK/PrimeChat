@@ -261,6 +261,7 @@ internal sealed class ChatCapture : IDisposable
                 var data = raw.Data;
                 if (IsTerminator(data)) builder.EndLink();
                 else if (AchievementLinks.TryParse(data, out var achId)) builder.BeginLink(LinkInfo.ForRow(LinkKind.Achievement, achId));
+                else if (EmoteLinks.TryParse(data, out var emoteId)) builder.BeginLink(LinkInfo.ForRow(LinkKind.Emote, emoteId));
                 else builder.Chunk(data);
                 break;
             }

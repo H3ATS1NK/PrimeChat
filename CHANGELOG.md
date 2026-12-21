@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Emote links in chat can be clicked, as in the game.** A link such as "Lookout" in the sightseeing log message ("Record it in your sightseeing log by using the emote Lookout") now opens the game's Emotes window on that emote. Lines received before this update stay plain text.
+
 ## 0.3.0.6
 
 - **Alt+F switches to Free Company chat, as in the game.** It used to open the tab filter, so the game's Free Company shortcut did nothing useful in Prime Chat. The channel shortcuts now use the game's own keys (Alt+S, P, A, Y, H, F, L, C, R: C is the cross-world linkshell); Alt+G still goes to Free Company. The tab filter moved to Ctrl+Shift+F (its button is unchanged).
