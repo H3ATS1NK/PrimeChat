@@ -182,6 +182,7 @@ internal sealed class HideDiag
         sb.Append("game Send Tell paths (counts, no names): context hook calls ").Append(focus.ContextTellCalls.ToString(CultureInfo.InvariantCulture))
           .Append(", channel hook ").Append(focus.ChannelHookOn ? "on" : "OFF").Append(" calls ").Append(focus.ChannelCalls.ToString(CultureInfo.InvariantCulture))
           .Append(" with a person ").Append(focus.ChannelTellCalls.ToString(CultureInfo.InvariantCulture)).Append(" last channel ").Append(focus.LastChannel.ToString(CultureInfo.InvariantCulture))
+          .Append(", channel keys seen ").Append(focus.ChannelKeysSeen.ToString(CultureInfo.InvariantCulture)).Append(" taken ").Append(focus.ChannelKeysTaken.ToString(CultureInfo.InvariantCulture))
           .Append(", tell target changed: shell ").Append(focus.PollShellHits.ToString(CultureInfo.InvariantCulture))
           .Append(" agent ").AppendLine(focus.PollAgentHits.ToString(CultureInfo.InvariantCulture));
         sb.Append("friend/blacklist adds (counts): asked ").Append(h.ListAdds.ToString(CultureInfo.InvariantCulture)).Append(", refused ").Append(h.ListRefused.ToString(CultureInfo.InvariantCulture))

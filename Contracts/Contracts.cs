@@ -254,6 +254,11 @@ public interface IChatUi : IDisposable
     /// </summary>
     void FocusInputForCommand() => FocusInputFromGameKey();
     /// <summary>
+    /// One of the game's chat channel keys (Alt+S, Alt+F, the player's own binds) was pressed in the game and redirected
+    /// to PrimeChat: switch the input to that channel and focus it. Nothing is sent.
+    /// </summary>
+    void SwitchChannelFromGame(SendChannel channel) => FocusInputFromGameKey();
+    /// <summary>
     /// The game opened its chat input with a tell target (party list "Send Tell", the Reply key...) while the native chat
     /// is hidden: switch PrimeChat's input to a tell to target ("First Last" or "First Last@World") and focus it. Nothing is sent.
     /// </summary>
