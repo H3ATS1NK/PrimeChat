@@ -16,8 +16,8 @@
   </ItemGroup>
   <!-- Source mode uses simulated game services. No Dalamud or game binaries are loaded. -->
   <ItemGroup Condition="'$(PrimeChatBinary)' == ''">
-    <Compile Include="../../Core/*.cs;../../Contracts/Contracts.cs;../../Game/PlayerActions.cs;../../Game/ChatSender.cs;../../Game/HistoryWriter.cs" />
-    <Compile Include="GameDoubles.cs;BridgeTests.cs;WriterTests.cs" />
+    <Compile Include="../../Core/*.cs;../../Contracts/Contracts.cs;../../Game/PlayerActions.cs;../../Game/ChatSender.cs;../../Game/HistoryWriter.cs;../../Game/NativeChatHider.cs;../../Game/GroupWatch.cs" />
+    <Compile Include="GameDoubles.cs;BridgeTests.cs;WriterTests.cs;WorldDoubles.cs;WorldTests.cs" />
   </ItemGroup>
   <!-- Binary mode exercises game-independent managed code from a private copy of the nominated DLL. -->
   <ItemGroup Condition="'$(PrimeChatBinary)' != ''">

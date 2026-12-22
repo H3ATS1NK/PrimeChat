@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+    <Reference Include="PrimeChat" HintPath="$(PrimeChatBinary)" Private="true" />
+    <Reference Include="Dalamud" HintPath="$(ImGuiDirectory)/Dalamud.dll" Private="true" />
+    <Reference Include="Dalamud.Bindings.ImGui" HintPath="$(ImGuiDirectory)/Dalamud.Bindings.ImGui.dll" Private="true" />
+    <Reference Include="HexaGen.Runtime" HintPath="$(ImGuiDirectory)/HexaGen.Runtime.dll" Private="true" />
+    <None Include="$(ImGuiDirectory)/cimgui.dll" Link="cimgui.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

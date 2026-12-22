@@ -1,9 +1,9 @@
 #requires -Version 7.0
-# The supplied plugin must be trusted. Tests execute a copy in a separate process.
+# The supplied plugin and any local Dalamud libraries must be trusted. Tests execute a copy in a separate process.
 [CmdletBinding()]
-param([string]$PluginDirectory, [string]$LauncherDirectory, [string]$NamesFile)
+param([string]$PluginDirectory, [string]$LauncherDirectory, [string]$NamesFile, [string]$ImGuiDirectory)
 $ErrorActionPreference = 'Stop'
-if (($LauncherDirectory -or $NamesFile) -and !$PluginDirectory) { throw 'Supply -PluginDirectory for live or release checks.' }
+if (($LauncherDirectory -or $NamesFile -or $ImGuiDirectory) -and !$PluginDirectory) { throw 'Supply -PluginDirectory for live, offscreen or release checks.' }
 $outDir = Join-Path $PSScriptRoot ('TestResults/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 New-Item -ItemType Directory -Path $outDir | Out-Null
 $report = Join-Path $outDir 'Playtest.md'
@@ -60,27 +60,32 @@ function Test-LiveSession([string]$folder, [datetime]$dllTime) {
     Add-Result $state "Last completed Prime Chat load $($loaded.ToString('yyyy-MM-dd HH:mm:ss zzz')). Subsequent tagged errors $errors, warnings $warn."
     $history = Join-Path $folder 'pluginConfigs/PrimeChat/history'
     if (!(Test-Path -LiteralPath $history)) { Add-Result SKIP 'No local history folder.'; return }
-    $total = $combat = $unknown = 0
+    $total = $combat = $unknown = $outgoing = $incoming = $group = $linked = 0
     $since = $loaded.ToUnixTimeMilliseconds()
     foreach ($file in Get-ChildItem -LiteralPath $history -File -Filter 'chat-*.jsonl') {
         if ($file.LastWriteTimeUtc -lt $loaded.UtcDateTime) { continue }
         $reader = Open-SharedText $file.FullName
         try {
             while ($null -ne ($line = $reader.ReadLine())) {
-                # Only extract timestamp and channel from the HistoryCodec prefix.
+                # Only count channel headers and the structured link marker from HistoryCodec.
                 if ($line -notmatch '^\{"v":1,"t":(\d+),"c":(\d+)[,}]') { $unknown++; continue }
                 if ([long]$Matches[1] -lt $since) { continue }
                 $total++
                 $channel = [int]$Matches[2]
+                if ($channel -eq 12) { $outgoing++ }
+                if ($channel -eq 13) { $incoming++ }
+                if ($channel -in 14,15,32) { $group++ }
+                if ($line.Contains('"l":{"k":')) { $linked++ }
                 if (($channel -ge 41 -and $channel -le 49) -or $channel -eq 58) { $combat++ }
             }
         } finally { $reader.Dispose() }
     }
     $state = if ($combat) {'FAIL'} elseif ($unknown) {'REVIEW'} elseif (!$total) {'SKIP'} else {'PASS'}
     Add-Result $state "History since load contained $total recognized rows, $combat battle rows. Unrecognized headers in scanned files $unknown. This sample cannot establish whether a battle occurred."
+    Add-Result INFO "Local history has $outgoing outgoing tell rows, $incoming incoming, $group party or alliance rows and $linked rows with links. These counts cannot confirm delivery, clicks or duty participation."
 }
 Set-Content -LiteralPath $report -Value "# Prime Chat playtest · $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss K')"
-Add-Content -LiteralPath $report -Value @('', 'Session scenarios overlap across runs. Only the source run simulates native services. No test drives the game client.', '')
+Add-Content -LiteralPath $report -Value @('', 'Session scenarios overlap across runs. All game-facing actions use test services. No test drives the game client.', '')
 Invoke-Checks 'Core' 'PrimeChat.Tests'
 Invoke-Checks 'Simulation' 'PrimeChat.Playtests'
 if ($PluginDirectory) {
@@ -97,15 +102,23 @@ if ($PluginDirectory) {
     if (!$NamesFile) { Add-Result SKIP 'No private terms file supplied.' }
     $artifacts = Join-Path $outDir 'binary'
     Invoke-Checks 'Installed' 'PrimeChat.Playtests' @('--artifacts-path', $artifacts, "-p:PrimeChatBinary=$($dll.FullName)")
+    if ($ImGuiDirectory) {
+        $bindings = (Get-Item -LiteralPath $ImGuiDirectory).FullName
+        Invoke-Checks 'Offscreen' 'PrimeChat.Offscreen' @('--artifacts-path', $artifacts,
+            "-p:PrimeChatBinary=$($dll.FullName)", "-p:ImGuiDirectory=$bindings",
+            '--blame-hang-timeout', '30s', '--blame-hang-dump-type', 'none')
+        Add-Result INFO 'Offscreen tests use an isolated ImGui context, synthetic messages and the default font. Legacy runs its feed without the game-dependent tab strip.'
+    }
+    else { Add-Result SKIP 'Supply -ImGuiDirectory to exercise the installed UI offscreen.' }
     $copies = @(Get-ChildItem -LiteralPath $artifacts -Recurse -Filter 'PrimeChat.dll' -File)
     if (!$copies -or ($copies | Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -ne $sha }) -or
         (Get-FileHash -LiteralPath $dll.FullName).Hash -ne $sha) { Add-Result FAIL 'Test DLL copy or installation changed.' }
-    else { Add-Result PASS 'The test copy matches the installed DLL byte for byte.' }
+    else { Add-Result PASS 'Every test copy matches the installed DLL byte for byte.' }
 }
 if ($LauncherDirectory) { Test-LiveSession $LauncherDirectory $dll.LastWriteTimeUtc }
-Add-Content -LiteralPath $report -Value @('', '## Still requires in-game observation', '',
+Add-Content -LiteralPath $report -Value @('', '## Beyond automated coverage', '',
     '- Native player and party menus, correct character, available commands and unchanged target',
-    '- Actual tell delivery and game keybinds, controller focus and UI rendering',
+    '- Server delivery, physical keybinds, hardware focus, in-game fonts, textures and HUD placement',
     '- Live duty transitions, PvP suppression and native chat restoration on unload')
 Write-Host "Report $report"
 if ($script:failed) { throw 'At least one playtest check failed. See the report.' }

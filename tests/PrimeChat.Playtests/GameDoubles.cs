@@ -40,8 +40,13 @@ namespace PrimeChat
             set { TargetWrites++; target = value; }
         }
         public nint PartyList;
-        public (nint Address, bool IsNull) GetAddonByName(string name) =>
-            name == "_PartyList" ? (PartyList, PartyList == 0) : (0, true);
+        public uint TerritoryType;
+        public readonly Dictionary<string, nint> Addons = [];
+        public (nint Address, bool IsNull) GetAddonByName(string name)
+        {
+            var address = name == "_PartyList" ? PartyList : Addons.GetValueOrDefault(name);
+            return (address, address == 0);
+        }
     }
     internal static class Svc
     {
@@ -50,7 +55,10 @@ namespace PrimeChat
         public static Client GameGui => ClientState;
         public static Client PlayerState => ClientState;
         public static readonly Dictionary<ConditionFlag, bool> Condition = new();
-        public static readonly List<object> Objects = [];
+        public static ObjectList Objects = new();
+        public static FakeLifecycle AddonLifecycle = new();
+        public static SheetData Data = new();
+        public static (int Length, bool IsAlliance) Party;
     }
     internal static class BridgeLog
     {
@@ -83,12 +91,16 @@ internal static unsafe class Fake
         Calls.Clear();
         Warnings.Clear();
         PrimeChat.Svc.ClientState = new();
-        PrimeChat.Svc.Objects.Clear();
+        PrimeChat.Svc.Objects = new();
+        PrimeChat.Svc.AddonLifecycle = new();
+        PrimeChat.Svc.Data = new();
+        PrimeChat.Svc.Party = default;
+        FFXIVClientStructs.FFXIV.Client.Game.GameMain.Current = null;
         foreach (var flag in Enum.GetValues<ConditionFlag>()) PrimeChat.Svc.Condition[flag] = false;
         FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentHUD.Current = null;
     }
 }
-namespace FFXIVClientStructs.FFXIV.Client.Game.Character { internal struct Character { public ulong ContentId; } }
+namespace FFXIVClientStructs.FFXIV.Client.Game.Character { internal unsafe struct Character { public ulong ContentId; public fixed byte FreeCompanyTag[6]; } }
 namespace FFXIVClientStructs.FFXIV.Client.Game.Object { internal struct GameObject; }
 namespace FFXIVClientStructs.FFXIV.Component.GUI { internal struct AtkUnitBase { public bool IsVisible; public int Id; } }
 namespace FFXIVClientStructs.FFXIV.Client.UI.Agent
