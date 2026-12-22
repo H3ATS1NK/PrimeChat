@@ -4,7 +4,8 @@
 
 - Right-click a player name and choose **Game player menu...** for the social and party actions the game offers. Prime Chat no longer changes targets to run friend or blacklist commands, calls the mute list directly, or constructs a kick command.
 - **Invite to party**, **Examine**, **View Adventurer Plate**, **View search info** and **Target** remain available outside PvP and area transitions. Nearby actions check the name and home world when clicked.
-- Combat and battle system messages remain in the live feed. New history files skip them even with older settings. Existing files retain their usual expiry dates.
+- Combat and battle system messages remain in the live feed. New history entries and scene exports skip them even with older settings. Existing history follows your retention settings.
+- Chat history still includes tells by default and is shared by characters using the same configuration. Use **Settings > History** to exclude tells, stop recording or delete saved messages. Exported scenes are separate files.
 
 ## 0.3.0.6
 

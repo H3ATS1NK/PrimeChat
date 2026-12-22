@@ -2,16 +2,17 @@
 
 [![Join the Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/aBRtM2QcDZ)
 
-**Join the Discord:** https://discord.gg/aBRtM2QcDZ for help, news and to chat with other players.
+Prime Chat replaces the FFXIV chat window with resizable text, channel colours, searchable history and tabs for
+individual conversations. Use a keyboard, mouse or controller. Type `/pchat` to toggle the window or
+`/pchat settings` to change it.
 
-A modern, readable replacement for the FFXIV chat window: a Dalamud plugin (API 15). It adds bigger text, clear
-colours, easy tabs, search across past sessions and clickable links. It works fully with keyboard and mouse. A controller
-also works, but you never need one.
+**Before you start**, Prime Chat saves chat locally by default, including tells. Characters that use the same
+plugin configuration share that history. To exclude tells or disable saving, open **Settings > History**.
+See [Privacy](#privacy) for retention, exported scenes and deletion.
 
-Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
-
-See [Install](#install) for the current public version. To [report a problem](https://github.com/H3ATS1NK/PrimeChat/issues),
-describe what you did and what happened. Remove player names and private messages from logs and screenshots.
+See [Install](#install) for the public release. To [report a problem](https://github.com/H3ATS1NK/PrimeChat/issues),
+include the plugin version, the steps you took and what happened. Remove player names and private messages
+from screenshots and logs. Prime Chat is unofficial and has no affiliation with Square Enix.
 
 ## What it does
 
@@ -120,11 +121,18 @@ describe what you did and what happened. Remove player names and private message
 
 ## Install
 
-### Public release via the custom repository
+### Choosing a build
 
-Prime Chat is currently distributed through the custom repository. This branch contains changes for review.
-The installed release may have different player menus and history settings. If switching between a development
-build and the installed plugin, disable the old copy before enabling the other. Both use the same settings and history.
+This branch contains the 0.4.0.0 review candidate. The [public release](https://github.com/H3ATS1NK/PrimeChat/releases)
+may have different player menus and history settings. Prime Chat has not yet been approved for the official listing.
+
+Use one copy at a time. Development, custom repository and official testing builds use the same internal name,
+settings and history. Before switching, close the game and back up the `PrimeChat` folder and the adjacent `PrimeChat.json` file described under [Privacy](#privacy).
+Disable the previous copy before loading another. Check the version and source in the plugin installer.
+If changing feeds, disable the old feed for this plugin where possible. Disabling a whole repository affects
+updates for its other plugins too.
+
+### Public release via the custom repository
 
 1. In game, type `/xlsettings` and open the **Experimental** tab.
 2. Under **Custom Plugin Repositories**, paste this address into the empty box, click the **+** button, make sure
@@ -139,9 +147,18 @@ history stays on your PC until you delete it (see Privacy below).
 
 ### Building from source
 
-`dotnet build -c Release` in this folder (it needs the Dalamud dev files that XIVLauncher installs). The offline tests
-are in `tests/PrimeChat.Tests` (`dotnet test`).
-`Shared/PrimeTheme.cs` is a copy of the look shared by the Prime plugins; change the master copy, not this one.
+With the .NET 10 SDK and Dalamud development files installed, run the following in a separate checkout.
+Building into a folder watched by Dalamud can reload a plugin during play.
+
+```powershell
+dotnet restore PrimeChat.csproj --locked-mode
+dotnet build PrimeChat.csproj -c Release --no-restore
+pwsh -NoProfile -File ./tests/Invoke-Playtest.ps1
+```
+
+See the [test guide](tests/README.md) for checking a trusted DLL, exercising the UI offscreen and reading local
+diagnostics. The [release checker](tests/ReleaseCheck/Program.cs) also accepts the package at
+`bin/Release/PrimeChat/latest.zip`. The release build needs no other Prime project.
 
 ## Commands
 
@@ -243,21 +260,23 @@ It has letters, numbers, space and `- / @ ' " * , . ? ! : ; ( ) _`. The **Close*
 window; the keyboard stays open after a send for the next line. The mouse can press its keys too. Start on an empty
 line only says so: Close, then Start, leaves controller mode.
 
-## Privacy: everything stays on your PC
+## Privacy
 
-**What is saved, and where.** Everything is in the plugin's config folder on this PC,
-`%APPDATA%\XIVLauncher\pluginConfigs\PrimeChat\`:
+**What is saved.** Chat history and exported scenes are stored under
+`%APPDATA%\XIVLauncher\pluginConfigs\PrimeChat\`.
 
 - `history\` holds local chat history shared by characters using this plugin configuration. By default it keeps
   up to 60 days and 256 MB. Change the limits or turn saving off in **Settings > History**.
 - `scenes\` holds the RP transcripts you choose to export. Delete these separately in File Explorer.
-- `PrimeChat.json` (one folder up, next to the other plugins' settings): your settings and tabs. Some of these hold
+- `PrimeChat.json` sits one folder up in `pluginConfigs` and holds settings and tabs. Some of these hold
   other players' names: a tell tab keeps the name and world of the person it is for, each tab remembers the last
   person you sent a tell to from there, and "Show only / Hide this player" saves that name as a tab rule.
 - `diag.txt` and `diag.prev.txt`: only if you turned diagnostics on (see above). Versions before 0.2.0 always wrote
   `diag.txt`; an old one can be deleted.
 
-Tells are saved to the history like other chat unless you tick **Don't save tells** in **Settings > History**.
+Select **Don't save tells** in **Settings > History** to exclude new tells. Clear **Save chat history** to stop
+saving new messages. Neither action erases earlier files. Scene export is a separate action and can include
+messages from the current session even when history saving is off. Check the transcript before sharing it.
 
 **How to delete it.** **Settings > History > Delete all history...** removes the saved history. It does not touch
 your tabs or the names in them (above). Closing a tell tab only hides it: its name and world stay in `PrimeChat.json`
@@ -265,21 +284,19 @@ for that person's next tell (past 100 hidden tabs, the oldest go unless you chan
 you remove the rule. **Open history folder** shows the files. You can also close the game
 and delete the `PrimeChat` folder above and `PrimeChat.json`.
 
-**What it never does.**
+**What leaves your PC.** Prime Chat has no telemetry, analytics or chat upload service. Sending a message or
+requesting a player action uses the game's own systems. Opening a Party Finder listing can ask the game server
+for that listing. A confirmed web address opens in your browser. Clicking another plugin's link passes its
+command ID and link text to that plugin's handler. That plugin controls what happens next.
 
-- No telemetry, no translation services and no web calls. The only exception is a web address you clicked and then
-  confirmed: your browser opens it.
-- Other players' names and messages are never sent anywhere. When something goes wrong, Prime Chat writes the place in
-  the plugin and the error to Dalamud's log on your PC; it never puts chat text or player names there itself.
-- It opens no connection to other programs: nothing outside the game can hand Prime Chat a line to send.
-- It starts only two programs, each only when you click: your web browser, for a web address you clicked and
-  confirmed, and Windows File Explorer, for **Open history folder**.
+The release build has no companion input server. The desktop window runs inside the same process. Opening
+the history folder launches File Explorer. Diagnostic files and Dalamud logs are local. Review them before sharing.
 
 **How it sends.** Prime Chat sends a chat line when you type it and confirm it with Enter, or with Send or Start
 on the on-screen keyboard: one press, one line, through the game's own chat entry point (the same one the game's
 chat box uses). The desktop window follows the same rule. **Invite to party** asks the game to invite the named player.
 **Game player menu...** leaves friend requests, blocking, muting and party management to the game's menu.
-Prime Chat never sends a chat line on its own.
+For a split RP post, check each part and confirm it separately. Prime Chat never sends a chat line on its own.
 
 ## Disclaimer
 
