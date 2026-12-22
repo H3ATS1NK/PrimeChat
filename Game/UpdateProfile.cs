@@ -17,7 +17,7 @@ internal sealed class UpdateProfile
 
     public static readonly string[] Names =
     {
-        "identity", "send", "native chat", "redirect", "controller", "tell tabs", "save", "history options", "companion", "diag",
+        "identity", "send", "native chat", "redirect", "controller", "tell tabs", "save", "desktop and companion", "diag",
     };
 
     private readonly long loadedTs = Stopwatch.GetTimestamp();

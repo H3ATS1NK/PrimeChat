@@ -28,7 +28,8 @@ internal sealed class HistoryWriter : IDisposable
     private readonly CancellationTokenSource cts = new();
     private readonly SemaphoreSlim wake = new(0, 1);
     private volatile IHistoryStore current;
-    private HistoryOptions? pendingOptions; // Interlocked
+    // Remains visible while the worker opens a store, even if opening it fails.
+    private volatile HistoryOptions requested;
     private int deleteRequested;            // Interlocked
     private volatile bool deleting;
     private Task? loop;
@@ -37,6 +38,7 @@ internal sealed class HistoryWriter : IDisposable
     public HistoryWriter(IHistoryStore initial, Func<HistoryOptions, IHistoryStore> factory)
     {
         current = initial;
+        requested = initial.Options;
         this.factory = factory;
     }
 
@@ -53,7 +55,13 @@ internal sealed class HistoryWriter : IDisposable
     public void Append(ChatMessage message)
     {
         if (message == null || disposed) return;
-        lock (swapLock) current.Append(message);
+        lock (swapLock)
+        {
+            // Apply stricter privacy choices before the worker can finish replacing the old store.
+            var policy = requested;
+            if (disposed || !policy.Enabled || policy.ExcludedChannels.Contains(message.Channel)) return;
+            current.Append(message);
+        }
     }
 
     /// <summary>Starts the loop. restoreCount messages are put back into the store (oldest first) if &gt; 0.</summary>
@@ -110,32 +118,44 @@ internal sealed class HistoryWriter : IDisposable
         }
     }
 
+    // Called under gate. File work must stay outside the lock used by Append.
+    private void ReplaceStore(HistoryOptions wanted)
+    {
+        IHistoryStore fresh;
+        try { fresh = factory(wanted); }
+        catch (Exception ex) { BridgeLog.Warn(ex, "history options change"); return; }
+
+        IHistoryStore? old = null;
+        lock (swapLock)
+        {
+            if (ReferenceEquals(wanted, requested))
+            {
+                old = current;
+                current = fresh;
+            }
+        }
+        if (old == null)
+        {
+            // A later click superseded this change. Do not apply stale retention limits.
+            try { fresh.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "history discard unused store"); }
+            return;
+        }
+        try { old.Flush(); } catch (Exception ex) { BridgeLog.Warn(ex, "history flush before options change"); }
+        try { old.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "history dispose on options change"); }
+        try { fresh.ApplyRetention(DateTimeOffset.UtcNow); } catch (Exception ex) { BridgeLog.Warn(ex, "history retention"); }
+    }
+
     /// <summary>Loop thread, under gate: options change (store swap + retention), then a requested delete.</summary>
     private void ProcessRequests()
     {
-        var wanted = Interlocked.Exchange(ref pendingOptions, null);
-        if (wanted != null && !SameOptions(current.Options, wanted))
-        {
-            IHistoryStore? fresh = null;
-            try { fresh = factory(wanted); }
-            catch (Exception ex) { BridgeLog.Warn(ex, "history options change"); }
-            if (fresh != null)
-            {
-                IHistoryStore old;
-                lock (swapLock)
-                {
-                    old = current;
-                    current = fresh;
-                }
-                try { old.Flush(); } catch (Exception ex) { BridgeLog.Warn(ex, "history flush before options change"); }
-                try { old.Dispose(); } catch (Exception ex) { BridgeLog.Warn(ex, "history dispose on options change"); }
-                try { fresh.ApplyRetention(DateTimeOffset.UtcNow); } catch (Exception ex) { BridgeLog.Warn(ex, "history retention"); }
-            }
-        }
+        var wanted = requested;
+        if (!ReferenceEquals(current.Options, wanted) && !SameOptions(current.Options, wanted))
+            ReplaceStore(wanted);
 
-        if (Interlocked.Exchange(ref deleteRequested, 0) != 0)
+        if (Volatile.Read(ref deleteRequested) != 0)
         {
             deleting = true;
+            Interlocked.Exchange(ref deleteRequested, 0);
             try { current.DeleteAll(); }
             catch (Exception ex) { BridgeLog.Warn(ex, "history delete all"); }
             finally { deleting = false; }
@@ -163,9 +183,11 @@ internal sealed class HistoryWriter : IDisposable
     public void ApplyOptions(HistoryOptions wanted)
     {
         if (disposed || wanted == null) return;
-        var target = Volatile.Read(ref pendingOptions) ?? current.Options;
-        if (SameOptions(target, wanted)) return;
-        Interlocked.Exchange(ref pendingOptions, wanted);
+        lock (swapLock)
+        {
+            if (SameOptions(requested, wanted)) return;
+            requested = wanted;
+        }
         Wake();
     }
 

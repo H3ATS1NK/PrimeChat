@@ -161,7 +161,6 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     private bool started;
     private bool disposed;
-    private bool historyOptionsDirty;
     private long frame;
 
     // identity cache (refreshed each tick; local only, never logged or sent)
@@ -304,6 +303,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     {
         try
         {
+            history.ApplyOptions(Settings.ToHistoryOptions(historyDirectory));
             DrainCreatedTabs();
             System.Threading.Interlocked.Increment(ref settingsRevision);
             var s = Settings;
@@ -312,7 +312,6 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             Store.AutoTellTabs = s.AutoTellTabs;
             Store.MaxTellTabs = Math.Max(0, s.MaxTellTabs);
             fonts.Request(s);
-            historyOptionsDirty = true; // applied on the next framework tick
             RequestSave();
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "settings changed"); }
@@ -746,21 +745,13 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         }
         prof.Mark(6);
 
-        if (historyOptionsDirty)
-        {
-            historyOptionsDirty = false;
-            try { history.ApplyOptions(s.ToHistoryOptions(historyDirectory)); }
-            catch (Exception ex) { BridgeLog.Warn(ex, "update: history options"); }
-        }
-        prof.Mark(7);
-
 #if PRIMECHAT_DEV
         try { companion.Tick(this); } catch (Exception ex) { BridgeLog.Warn(ex, "update: companion"); }
 #endif
         try { desktop?.Tick(this); } catch (Exception ex) { BridgeLog.Warn(ex, "update: desktop window"); }
-        prof.Mark(8);
+        prof.Mark(7);
         diag.Tick(this);
-        prof.Mark(9);
+        prof.Mark(8);
         prof.End(frame);
         Stalls?.NoteOwn(ownT0);
         Stalls?.NoteOwnAlloc(ownA0);

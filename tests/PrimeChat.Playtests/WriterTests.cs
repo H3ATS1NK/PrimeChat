@@ -65,6 +65,60 @@ public sealed class WriterTests : IDisposable
     }
 
     [Fact]
+    public void PrivacyChangesProtectMessagesEvenBeforeTheWriterStarts()
+    {
+        using (var writer = new HistoryWriter(new JsonlHistoryStore(settings.ToHistoryOptions(temp.Path)),
+            o => new JsonlHistoryStore(o)))
+        {
+            writer.Append(Line(ChatChannel.Party, "before"));
+            settings.HistoryEnabled = false;
+            writer.ApplyOptions(settings.ToHistoryOptions(temp.Path));
+            writer.Append(Line(ChatChannel.Party, "disabled"));
+            settings.HistoryEnabled = true;
+            settings.HistoryExcludedChannels.UnionWith([ChatChannel.TellIncoming, ChatChannel.TellOutgoing, ChatChannel.GmTell]);
+            writer.ApplyOptions(settings.ToHistoryOptions(temp.Path));
+            foreach (var channel in new[] { ChatChannel.TellIncoming, ChatChannel.TellOutgoing, ChatChannel.GmTell })
+                writer.Append(Line(channel, "private"));
+            writer.Append(Line(ChatChannel.Party, "after"));
+            Assert.Equal(2, writer.Current.GetStats().Pending);
+        }
+        using var reader = new JsonlHistoryStore(settings.ToHistoryOptions(temp.Path));
+        Assert.Equal(new[] { "before", "after" }, reader.ReadRecent(20).Select(m => m.PlainText));
+    }
+
+    [Fact]
+    public async Task PrivacyChangeAndRapidReversalWhileStoreReplacementIsBlocked()
+    {
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var writer = new HistoryWriter(new JsonlHistoryStore(settings.ToHistoryOptions(temp.Path)), options =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            return new JsonlHistoryStore(options);
+        });
+        writer.Start(chat, 0);
+        await WaitFor(() => writer.RestoreDone);
+        settings.HistoryEnabled = false;
+        writer.ApplyOptions(settings.ToHistoryOptions(temp.Path));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            writer.Append(Line(ChatChannel.Party, "disabled"));
+            Assert.Equal(0, writer.Current.GetStats().Pending);
+            settings.HistoryEnabled = true;
+            writer.ApplyOptions(settings.ToHistoryOptions(temp.Path));
+        }
+        finally { release.Set(); }
+        writer.RequestDeleteAll();
+        await WaitFor(() => !writer.DeletePending);
+        Assert.True(writer.Current.Options.Enabled);
+        writer.Append(Line(ChatChannel.Party, "resumed"));
+        await WaitFor(() => writer.Current.GetStats().Files > 0 && writer.Current.GetStats().Pending == 0);
+        Assert.Equal("resumed", Assert.Single(writer.Current.ReadRecent(10)).PlainText);
+    }
+
+    [Fact]
     public async Task ChangingPrivacyOptionsDoesNotResurrectDisabledMessages()
     {
         using (var writer = Start())
