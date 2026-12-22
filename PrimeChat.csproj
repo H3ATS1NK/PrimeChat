@@ -25,6 +25,10 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
+  <!-- A source archive has no Git root for the SDK to map in embedded debug data. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Release' and !Exists('$(MSBuildProjectDirectory)/.git')">
+    <SourceRoot Include="$(MSBuildProjectDirectory)/" />
+  </ItemGroup>
   <ItemGroup Condition="'$(PrimeChatDev)' != 'true'">
     <Compile Remove="Game\CompanionServer.cs;Game\WpfSpike.cs;Desktop\**" />
   </ItemGroup>

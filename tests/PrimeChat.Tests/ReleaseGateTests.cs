@@ -182,6 +182,8 @@ public class ReleaseGateTests
         Assert.Equal(1, Count(proj, "<ContinuousIntegrationBuild>"));
         Assert.DoesNotContain("<DeterministicSourcePaths>false", proj);
         Assert.DoesNotContain("<PathMap>", proj);
+        // A Plogon archive can lack Git metadata. Supply a root so the SDK still maps the source tree.
+        Assert.Contains("<SourceRoot Include=\"$(MSBuildProjectDirectory)/\"", proj);
     }
 
     [Fact]

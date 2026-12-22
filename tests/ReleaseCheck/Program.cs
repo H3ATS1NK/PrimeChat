@@ -26,8 +26,8 @@ using System.Text.RegularExpressions;
 
 internal static class Program
 {
-    // a drive letter ("C:\", "d:/"), a UNC path ("\\server"), or a Users folder anywhere in a name
-    private static readonly Regex LocalPath = new(@"^[A-Za-z]:[\\/]|^\\\\|[\\/]Users[\\/]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // Accept SDK virtual roots /_/ and /_1/ but reject absolute Unix paths as well as local Windows paths.
+    private static readonly Regex LocalPath = new(@"^[A-Za-z]:[\\/]|^\\\\|[\\/]Users[\\/]|^/(?!_[0-9]*/)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // dev-only parts: never referenced by a release build
     private static readonly string[] ForbiddenAssemblies =
@@ -116,7 +116,7 @@ internal static class Program
                 local++;
                 firstLocal ??= name;
             }
-            Console.WriteLine($"embedded debug file: {docs} source documents, {local} with a drive letter, UNC or Users folder; {sources} embedded source texts");
+            Console.WriteLine($"embedded debug file: {docs} source documents, {local} with a local path; {sources} embedded source texts");
             // print the shape only: never the user name itself
             if (firstLocal != null) problems.Add($"{local} of {docs} source paths are local paths (first starts with \"{Mask(firstLocal)}\")");
 
