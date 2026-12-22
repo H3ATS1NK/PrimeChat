@@ -7,6 +7,11 @@ using System.Linq;
 using PrimeChat.Core;
 using Xunit;
 
+// Run the allocation measurement outside parallel test collections.
+[CollectionDefinition("Idle draw", DisableParallelization = true)]
+public sealed class IdleDrawCollection { }
+
+[Collection("Idle draw")]
 public class RaidTabsRound3Tests
 {
     private static readonly GroupFacts OutsideFc = new(true, DutyKind.None, false, false, true);
@@ -242,13 +247,18 @@ public class RaidTabsRound3Tests
         var tabs = new List<TabDefinition> { TabPresets.Create(TabPresets.General), Raid(), TabPresets.Create(TabPresets.Alliance) };
         var d = new AutoChannelDriver();
         Be(d, OutsideFc, ref now, s, tabs);
-        for (var i = 0; i < 100; i++) { d.Observe(true, 7, OutsideFc, now, s); d.Deliver(false, s, tabs, tabs[0]); d.Deliver(true, s, tabs, tabs[0]); }
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 10_000; i++, now += 16)
+        void DrawIdleFrames()
         {
-            d.Observe(true, 7, OutsideFc, now, s);
-            d.Deliver(i % 2 == 0, s, tabs, tabs[0]);
+            for (var i = 0; i < 10_000; i++, now += 16)
+            {
+                d.Observe(true, 7, OutsideFc, now, s);
+                d.Deliver(i % 2 == 0, s, tabs, tabs[0]);
+            }
         }
+
+        DrawIdleFrames(); // Warm the same alternating busy/free path measured below.
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        DrawIdleFrames();
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 

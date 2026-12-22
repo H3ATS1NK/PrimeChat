@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="'$(PrimeChatBinary)' != ''">net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+    <Compile Include="SessionTests.cs" />
+  </ItemGroup>
+  <!-- Source mode uses simulated game services. No Dalamud or game binaries are loaded. -->
+  <ItemGroup Condition="'$(PrimeChatBinary)' == ''">
+    <Compile Include="../../Core/*.cs;../../Contracts/Contracts.cs;../../Game/PlayerActions.cs;../../Game/ChatSender.cs;../../Game/HistoryWriter.cs" />
+    <Compile Include="GameDoubles.cs;BridgeTests.cs;WriterTests.cs" />
+  </ItemGroup>
+  <!-- Binary mode exercises game-independent managed code from a private copy of the nominated DLL. -->
+  <ItemGroup Condition="'$(PrimeChatBinary)' != ''">
+    <Compile Include="InstalledTests.cs" />
+    <Reference Include="PrimeChat" HintPath="$(PrimeChatBinary)" Private="true" />
+  </ItemGroup>
+</Project>
