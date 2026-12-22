@@ -205,16 +205,14 @@ public class ReleaseGateTests
     }
 
     [Fact]
-    public void PublicText_NamesTheThreeClickActions()
+    public void PublicText_ExplainsNativePlayerMenu()
     {
-        // The listing (PrimeChat.json = repo.json.build1) names them in plain words; the README by their menu names.
         var listing = Src("PrimeChat.json");
         Assert.Contains("invite that player", listing);
-        Assert.Contains("Friend List", listing);
-        Assert.Contains("blacklist them", listing);
+        Assert.Contains("game's player menu", listing);
         var readme = Src("README.md");
         Assert.Contains("Invite to party", readme);
-        Assert.Contains("Add to Friend List", readme);
-        Assert.Contains("Add to Blacklist", readme);
+        Assert.Contains("Game player menu...", readme);
+        Assert.DoesNotContain("targets that player for a moment", readme);
     }
 }

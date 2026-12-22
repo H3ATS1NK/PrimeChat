@@ -49,11 +49,47 @@ public sealed class SenderWorldTests : IDisposable
     }
 
     [Fact]
-    public void Source_NearbyMatchAndInvite_AskSenderWorldsWhichWorldToUse()
+    public void ActionsRequireTheSameNameAndWorldAndRejectStaleWorldlessLines()
     {
-        var host = Source("Game", "ChatHost.cs");
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(host, @"SenderWorlds\.ToMatch\(worldId, seenAt, localWorldId, worldSince\)").Count);
-        Assert.DoesNotContain("worldId != 0 ? worldId : localWorldId", host);
+        Assert.True(PlayerActionTarget.TryResolve("Test Sender", Lich, T0, Phoenix, T0.AddHours(1), "Test Sender", Phoenix, out var other));
+        Assert.True(other.Matches("Test Sender", Lich));
+        Assert.False(other.Matches("Test Sender", Phoenix));
+        Assert.False(other.Matches("Another Sender", Lich));
+        Assert.False(PlayerActionTarget.TryResolve("Test Sender", 0, T0, Phoenix, T0.AddSeconds(1), "Local Player", Phoenix, out _));
+        Assert.True(PlayerActionTarget.TryResolve("Test Sender", 0, T0, Phoenix, T0, "Local Player", Phoenix, out var fresh));
+        Assert.True(fresh.Matches("Test Sender", Phoenix));
+        Assert.False(fresh.Matches("Test Sender", Lich));
+    }
+
+    [Theory]
+    [InlineData("Local Player", 56)]
+    [InlineData("Test Sender", 65536)]
+    [InlineData("Test Sender@Lich", 56)]
+    [InlineData("/kick Someone", 36)]
+    [InlineData("", 36)]
+    public void NoActionsForSelfInvalidWorldOrMalformedIdentity(string name, int world)
+    {
+        Assert.False(PlayerActionTarget.TryResolve(name, (uint)world, T0, Phoenix, T0, "Local Player", Phoenix, out _));
+    }
+
+    [Fact]
+    public void NativePartyMenuRequiresOneCurrentHudSlotForTheMember()
+    {
+        uint[] hud = [40, 23, 18, 19, 40, 0, 0xE0000000];
+        Assert.Equal(2, PlayerActionTarget.UniquePartySlot(hud, 18));
+        Assert.Equal(-1, PlayerActionTarget.UniquePartySlot(hud, 40));
+        Assert.Equal(-1, PlayerActionTarget.UniquePartySlot(hud, 20));
+        Assert.Equal(-1, PlayerActionTarget.UniquePartySlot(hud, 0));
+        Assert.Equal(-1, PlayerActionTarget.UniquePartySlot(hud, 0xE0000000));
+        Assert.Equal(-1, PlayerActionTarget.UniquePartySlot(hud.AsSpan(0, 2), 18));
+    }
+
+    [Fact]
+    public void PlayerActionsRequireAnActiveSessionOutsidePvpAndZoneTransitions()
+    {
+        for (var mask = 0; mask < 16; mask++)
+            Assert.Equal(mask == 3, PlayerActionTarget.Available((mask & 1) != 0, (mask & 2) != 0,
+                (mask & 4) != 0, (mask & 8) != 0));
     }
 
     [Fact]

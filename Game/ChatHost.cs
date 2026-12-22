@@ -340,6 +340,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
 
     private void RefreshIdentity()
     {
+        PlayerActionsAvailable = false;
         try
         {
             loggedIn = Svc.ClientState.IsLoggedIn;
@@ -349,6 +350,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
                 localWorldName = "";
                 localWorldId = 0;
                 localHomeWorldId = 0;
+                worldSince = DateTimeOffset.MaxValue;
                 return;
             }
             localName = Svc.PlayerState.CharacterName ?? "";
@@ -360,6 +362,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
                 worldSince = DateTimeOffset.UtcNow; // a line without a world id before this was on another world
                 localWorldName = wid == 0 ? "" : capture.WorldName(wid);
             }
+            PlayerActionsAvailable = wid != 0 && PlayerActions.AvailableNow();
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "player identity"); }
     }
@@ -376,11 +379,11 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     }
 
     /// <summary>Queues a line; <paramref name="done"/> hears on the framework thread whether the game took it.</summary>
-    public SendResult Send(OutgoingLine line, Action<bool, string>? done, Func<bool>? stillOk = null)
+    public SendResult Send(OutgoingLine line, Action<bool, string>? done)
     {
         try
         {
-            var r = sender.Send(line, frame, done, stillOk);
+            var r = sender.Send(line, frame, done);
             if (r.Ok)
             {
                 focus.NoteOwnSend(); // a typed "/t Name" changes the game's tell target: not a Send Tell
@@ -467,298 +470,45 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     public bool SearchRecipesUsing(uint itemId) => VanillaActions.SearchRecipesUsing(itemId);
     public bool OpenQuestJournal(uint questId) => VanillaActions.OpenQuestJournal(questId);
     public bool OpenAchievement(uint achievementId) => VanillaActions.OpenAchievement(achievementId);
-    public bool ExaminePlayer(string name, uint worldId, DateTimeOffset seenAt) =>
-        VanillaActions.ExaminePlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
-    public bool OpenAdventurerPlate(string name, uint worldId, DateTimeOffset seenAt) =>
-        VanillaActions.OpenAdventurerPlate(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
-    public bool TargetPlayer(string name, uint worldId, DateTimeOffset seenAt) =>
-        VanillaActions.TargetPlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
-    public bool ViewSearchInfo(string name, uint worldId, DateTimeOffset seenAt) =>
-        VanillaActions.ViewSearchInfo(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _));
-    public bool MutePlayer(string name, uint worldId, DateTimeOffset seenAt) =>
-        VanillaActions.MutePlayer(() => FindNearbyPlayer(name, worldId, seenAt, true, out _, out _), CleanStripWorld(name));
-    public bool CanKickFromParty(string name, uint worldId, DateTimeOffset seenAt) =>
-        PlayerAskKey(name, worldId, seenAt) is var key && TouchAsk(key, name, worldId, seenAt) && nearbyKickKey == key;
-    public bool KickFromParty(string name, uint worldId, DateTimeOffset seenAt)
+    public bool PlayerActionsAvailable { get; private set; }
+
+    public void RunPlayerAction(PlayerAction action, string name, uint worldId, DateTimeOffset seenAt)
     {
-        if (!loggedIn) return false;
-        var cleanName = CleanStripWorld(name);
-        if (cleanName.Length == 0) return false;
+        if (disposed || !PlayerActionsAvailable) return;
+        var session = worldSince;
         Svc.Framework.RunOnFrameworkThread(() =>
         {
             if (disposed) return;
             try
             {
-                if (!CanKickMemberNow(cleanName, worldId, seenAt))
+                if (session != worldSince || !PlayerActions.AvailableNow()
+                    || localWorldId != Svc.PlayerState.CurrentWorld.RowId
+                    || localHomeWorldId != Svc.PlayerState.HomeWorld.RowId
+                    || localName != Svc.PlayerState.CharacterName)
                 {
-                    Ui?.ReportNotSent("Only the party leader can kick a current party member.");
+                    Ui?.ReportNotSent("Player actions are unavailable here.");
                     return;
                 }
-                var line = OutgoingBuilder.Build("/kick " + cleanName, SendChannel.Say, null, null);
-                var r = Send(line, (sent, why) =>
+                if (!PlayerActionTarget.TryResolve(name, worldId, seenAt, localWorldId, session,
+                        localName, localHomeWorldId, out var target) || capture.WorldName(target.World).Length == 0)
                 {
-                    if (!sent) Ui?.ReportNotSent(why);
-                });
-                if (!r.Ok && r.Message.Length > 0) Ui?.ReportNotSent(r.Message);
+                    Ui?.ReportNotSent("Check the player's name and home world in the game's player menu.");
+                    return;
+                }
+                var error = PlayerActions.Run(action, target, Svc.Party);
+                if (error != null) Ui?.ReportNotSent(error);
             }
-            catch (Exception ex) { BridgeLog.Warn(ex, "kick from party"); }
+            catch (Exception ex)
+            {
+                BridgeLog.Warn(ex, "player action");
+                Ui?.ReportNotSent("Could not perform this player action.");
+            }
         });
-        return true;
     }
+
     public PluginLinkResult RunPluginLink(LinkInfo link, string text) => links.RunPluginLink(link, text);
     public string OpenPartyFinderListing(ulong listingId) => links.OpenPartyFinderListing(listingId);
 
-    // ---- Add to Friend List / Blacklist (the user's choice: sent on the player's own click in the name menu) ----
-    // No direct game call exists; the game's own commands take only <t> / party slots. So: exactly one nearby player
-    // with this name and home world is targeted, the command runs through the normal send path, and the previous target
-    // is put back once the game took the line (or at once when it was refused). Counts only in diag, no names.
-    public int ListAdds { get; private set; }
-    public int ListRefused { get; private set; }
-    public int TargetsRestored { get; private set; }
-    // why the menu items were available or greyed out (counts of fresh lookups, no names)
-    public int ListClicks { get; private set; }
-    public int NearbyFound { get; private set; }
-    public int NearbyStaleLine { get; private set; }
-    public int NearbyNotFound { get; private set; }
-    public int NearbySeveral { get; private set; }
-    public int NearbySelfOrNoWorld { get; private set; }
-
-    // The menu asks while it is open; the object table is only read on the framework thread (OnUpdate -> UpdateNearby),
-    // at most every 250 ms, and the menu shows the last answer (one frame late at most).
-    private sealed record NearbyAsk(string Key, string Name, uint WorldId, DateTimeOffset SeenAt);
-    private volatile NearbyAsk? nearbyAsk;
-    private volatile string nearbyFriendKey = "";
-    private volatile string nearbyBlacklistKey = "";
-    private volatile string nearbyKickKey = "";
-    private long nearbyAskedAt; // the menu asked last (ms); an ask older than 1 s is dropped (menu closed)
-    private string nearbyDoneKey = "";
-    private long nearbyDoneAt;
-    // the last lookup (counts only): players scanned, name matches, name + world matches
-    public int LastScanPlayers { get; private set; }
-    public int LastScanNameMatches { get; private set; }
-    public int LastScanNameWorldMatches { get; private set; }
-    public int NearbyByNameOnly { get; private set; }
-
-    private static string PlayerAskKey(string name, uint worldId, DateTimeOffset seenAt) =>
-        name + "|" + worldId + "|" + seenAt.UtcTicks;
-
-    private bool TouchAsk(string key, string name, uint worldId, DateTimeOffset seenAt)
-    {
-        if (nearbyAsk?.Key != key) nearbyAsk = new NearbyAsk(key, name, worldId, seenAt);
-        System.Threading.Interlocked.Exchange(ref nearbyAskedAt, Environment.TickCount64);
-        return true;
-    }
-
-    public bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt, bool blacklist = false)
-    {
-        var key = PlayerAskKey(name, worldId, seenAt);
-        TouchAsk(key, name, worldId, seenAt);
-        return (blacklist ? nearbyBlacklistKey : nearbyFriendKey) == key;
-    }
-
-    /// <summary>Framework thread, each tick: answers the menu's question.</summary>
-    private void UpdateNearby()
-    {
-        var ask = nearbyAsk;
-        if (ask == null) return;
-        var now = Environment.TickCount64;
-        if (now - System.Threading.Interlocked.Read(ref nearbyAskedAt) > 1000) { nearbyAsk = null; nearbyFriendKey = ""; nearbyBlacklistKey = ""; nearbyKickKey = ""; nearbyDoneKey = ""; return; }
-        if (ask.Key == nearbyDoneKey && now - nearbyDoneAt < 250) return;
-        var nearby = FindNearbyPlayer(ask.Name, ask.WorldId, ask.SeenAt, true, out var why, out var byNameOnly) != null;
-        if (ask.Key != nearbyDoneKey) // once per menu opened on a player: why it is available or greyed out
-        {
-            if (byNameOnly) NearbyByNameOnly++;
-            if (nearby) NearbyFound++;
-            else if (why == 1) NearbyStaleLine++;
-            else if (why == 2) NearbySelfOrNoWorld++;
-            else if (why == 3) NearbySeveral++;
-            else NearbyNotFound++;
-        }
-        nearbyDoneKey = ask.Key;
-        nearbyDoneAt = now;
-        nearbyFriendKey = nearby ? ask.Key : "";
-        nearbyBlacklistKey = nearby && !byNameOnly ? ask.Key : "";
-        nearbyKickKey = CanKickMemberNow(ask.Name, ask.WorldId, ask.SeenAt) ? ask.Key : "";
-    }
-
-    private uint ResolveMatchWorld(uint wid, DateTimeOffset at) =>
-        SenderWorlds.ToMatch(wid, at, localWorldId, worldSince);
-
-    private static string CleanStripWorld(string? name)
-    {
-        var s = (name ?? "").Trim();
-        var at = s.IndexOf('@');
-        return at > 0 ? s[..at].TrimEnd() : s;
-    }
-
-    private bool CanKickMemberNow(string name, uint worldId, DateTimeOffset seenAt)
-    {
-        try
-        {
-            name = CleanStripWorld(name);
-            if (!loggedIn || name.Length == 0 || Svc.Party.Length <= 1) return false;
-            var gm = FFXIVClientStructs.FFXIV.Client.Game.Group.GroupManager.Instance();
-            if (gm == null) return false;
-            ref var group = ref gm->MainGroup;
-            if (group.MemberCount <= 1 || group.PartyLeaderIndex >= group.MemberCount) return false;
-            var leader = group.PartyMembers[(int)group.PartyLeaderIndex];
-            var lp = Svc.Objects.LocalPlayer;
-            if (lp == null) return false;
-            if (leader.EntityId != lp.EntityId && !string.Equals(leader.NameString.Trim(), localName, StringComparison.OrdinalIgnoreCase))
-                return false;
-            if (string.Equals(name, localName, StringComparison.OrdinalIgnoreCase))
-                return false;
-            var world = ResolveMatchWorld(worldId, seenAt);
-            for (var i = 0; i < group.MemberCount && i < group.PartyMembers.Length; i++)
-            {
-                if (i == (int)group.PartyLeaderIndex) continue;
-                var member = group.PartyMembers[i];
-                if (!string.Equals(member.NameString.Trim(), name, StringComparison.OrdinalIgnoreCase)) continue;
-                if (world != 0 && member.HomeWorld != 0 && member.HomeWorld != world) continue;
-                return true;
-            }
-            return false;
-        }
-        catch (Exception ex)
-        {
-            BridgeLog.Warn(ex, "check party kick");
-            return false;
-        }
-    }
-
-    /// <summary>Framework thread only. Exactly one nearby player with this full name and home world. A line without a
-    /// world (the sender's home world was your current world when it came in) may fall back to exactly one nearby player
-    /// with that full name, whatever their world.</summary>
-    private Dalamud.Game.ClientState.Objects.Types.IGameObject? FindNearbyPlayer(string name, uint worldId, DateTimeOffset seenAt, bool allowNameOnly, out int why, out bool byNameOnly)
-    {
-        byNameOnly = false;
-        why = 0; // 0 not nearby, 1 old line without a world, 2 yourself / no world, 3 several with that name
-        try
-        {
-            name = (name ?? "").Trim();
-            if (!loggedIn || name.Length == 0) { why = 2; return null; }
-            if (worldId == 0 && seenAt < worldSince) { why = 1; return null; } // no world id on a line from before this world: unsure who
-            var world = SenderWorlds.ToMatch(worldId, seenAt, localWorldId, worldSince);
-            if (world == 0) { why = 2; return null; }
-            uint home = 0;
-            try { home = Svc.PlayerState.HomeWorld.RowId; } catch { /* not loaded */ }
-            if ((world == home || world == localWorldId) && string.Equals(name, localName, StringComparison.OrdinalIgnoreCase)) { why = 2; return null; }
-            Dalamud.Game.ClientState.Objects.Types.IGameObject? byWorld = null, byName = null;
-            int players = 0, nameHits = 0, worldHits = 0;
-            foreach (var o in Svc.Objects)
-            {
-                if (o is not Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter pc) continue;
-                players++;
-                if (!string.Equals(pc.Name.TextValue.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
-                nameHits++;
-                byName = pc;
-                if (pc.HomeWorld.RowId != world) continue;
-                worldHits++;
-                byWorld = pc;
-            }
-            LastScanPlayers = players;
-            LastScanNameMatches = nameHits;
-            LastScanNameWorldMatches = worldHits;
-            if (worldHits == 1) return byWorld;
-            if (worldHits > 1 || nameHits > 1) { why = 3; return null; } // more than one: never guess
-            if (allowNameOnly && worldId == 0 && nameHits == 1) { byNameOnly = true; return byName; } // the line had no world: unique full name nearby
-            return null;
-        }
-        catch (Exception ex)
-        {
-            BridgeLog.Warn(ex, "find a nearby player");
-            return null;
-        }
-    }
-
-    /// <summary>The menu click (draw thread): the work runs on the framework thread; a refusal shows in the status line.</summary>
-    public string AddPlayerToList(string name, uint worldId, DateTimeOffset seenAt, bool blacklist)
-    {
-        ListClicks++;
-        Svc.Framework.RunOnFrameworkThread(() =>
-        {
-            if (disposed) return;
-            try
-            {
-                var why = AddPlayerToListNow(name, worldId, seenAt, blacklist);
-                if (why.Length > 0) Ui?.ReportNotSent(why);
-            }
-            catch (Exception ex) { BridgeLog.Warn(ex, "friend/blacklist add"); }
-        });
-        return "";
-    }
-
-    private string AddPlayerToListNow(string name, uint worldId, DateTimeOffset seenAt, bool blacklist)
-    {
-        // Blacklist never uses the name-only fallback: it must be the right person
-        var who = FindNearbyPlayer(name, worldId, seenAt, !blacklist, out _, out _);
-        if (who == null && blacklist && worldId == 0) { ListRefused++; return "This line has no world, so Prime Chat can't be sure who it is: use the game's own menu on them to blacklist."; }
-        if (who == null) { ListRefused++; return "They must be nearby or in your party (or use Player Search on their world)."; }
-        var line = OutgoingBuilder.Build(blacklist ? "/blacklist add <t>" : "/friendlist add <t>", SendChannel.Say, null, null);
-        ulong prevId = 0;
-        try { prevId = Svc.Targets.Target?.GameObjectId ?? 0; } catch { /* none */ }
-        var whoId = who.GameObjectId;
-        try { Svc.Targets.Target = who; }
-        catch (Exception ex) { BridgeLog.Warn(ex, "target for list add"); ListRefused++; return "Could not target them."; }
-        // the target must really be them (not untargetable, no target lock), now and the moment before the game runs <t>
-        uint whoWorld = 0;
-        try { whoWorld = (who as Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter)?.HomeWorld.RowId ?? 0; } catch { /* gone */ }
-        var whoText = name.Trim() + (whoWorld != 0 && capture.WorldName(whoWorld).Length > 0 ? "@" + capture.WorldName(whoWorld) : "");
-        bool StillThem()
-        {
-            try { return (Svc.Targets.Target?.GameObjectId ?? 0) == whoId; }
-            catch { return false; }
-        }
-        if (!StillThem()) { RestoreTarget(prevId, whoId); ListRefused++; return "Could not target them, so nothing was sent."; }
-        var r = Send(line, (sent, why) =>
-        {
-            RestoreTarget(prevId, whoId);
-            if (!sent) ListRefused++; // "asked" is counted when the game's queue took it (below)
-            if (!sent) Ui?.ReportNotSent(why);
-            else Ui?.ReportInfo((blacklist ? "Blacklist asked for " : "Friend request asked for ") + whoText + " (the game shows the result).");
-        }, StillThem);
-        if (r.Ok) { ListAdds++; return ""; }
-        RestoreTarget(prevId, whoId);
-        ListRefused++;
-        return r.Message;
-    }
-
-    /// <summary>Puts the previous target back, only if the target is still the one we set (the player may have moved on).</summary>
-    private void RestoreTarget(ulong prevId, ulong setId)
-    {
-        try
-        {
-            if ((Svc.Targets.Target?.GameObjectId ?? 0) != setId) return;
-            Svc.Targets.Target = prevId != 0 ? Svc.Objects.SearchById(prevId) : null;
-            TargetsRestored++;
-        }
-        catch (Exception ex) { BridgeLog.Warn(ex, "restore target"); }
-    }
-
-    public bool InviteToParty(string name, uint worldId, DateTimeOffset seenAt)
-    {
-        name = (name ?? "").Trim();
-        // no world id = "the world you were on when the line came in": only trusted for lines since you got here
-        var world = SenderWorlds.ToMatch(worldId, seenAt, localWorldId, worldSince);
-        if (!loggedIn || name.Length == 0 || world == 0 || world > ushort.MaxValue) return false;
-        if (capture.WorldName(world).Length == 0) return false; // a world the game does not know: never passed on
-        uint home = 0;
-        try { home = Svc.PlayerState.HomeWorld.RowId; } catch { /* not loaded */ }
-        if ((world == home || world == localWorldId) && string.Equals(name, localName, StringComparison.OrdinalIgnoreCase)) return false;
-        // the game's own invite (InfoProxyPartyInvite, by name and home world), on the game thread
-        Svc.Framework.RunOnFrameworkThread(() =>
-        {
-            if (disposed) return;
-            try
-            {
-                var p = FFXIVClientStructs.FFXIV.Client.UI.Info.InfoProxyPartyInvite.Instance();
-                if (p == null || !Svc.ClientState.IsLoggedIn) return;
-                p->InviteToParty(0, name, (ushort)world);
-            }
-            catch (Exception ex) { BridgeLog.Warn(ex, "party invite"); }
-        });
-        return true;
-    }
     private volatile CompletionIndex completions = CompletionIndex.Empty;
     private bool completionsRequested;
 
@@ -976,7 +726,6 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Only into a PrimeChat window that is drawn (or about to draw again after a cutscene): never into a window
             // Dalamud hides (group pose, cutscene), where the keypress would be lost.
             var target = ui != null && (ui.IsOpen || GraceActive) ? ui : null;
-            try { UpdateNearby(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: nearby player"); }
             try { focus.UpdateGameTell(hider.Hiding, s, target, localWorldId, capture.WorldName, Store.LastIncomingTell.Id); } catch (Exception ex) { BridgeLog.Warn(ex, "update: game Send Tell"); }
             try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName, makeLinkFn ??= MakeItemLink); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
             try { focus.UpdateFocusKey(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: focus key"); }

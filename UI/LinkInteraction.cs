@@ -345,64 +345,21 @@ internal sealed class LinkInteraction
         if (ImGui.MenuItem("Send a tell")) { ui.Input.StartTell(target); ImGui.CloseCurrentPopup(); }
         PrimeTheme.Tooltip("Switches the input to a tell to this player.");
         if (ImGui.MenuItem("Open tell tab")) ui.OpenTellTab(target);
-        if (ImGui.MenuItem("Invite to party"))
+        if (ui.Host.PlayerActionsAvailable)
         {
-            var invited = ui.Host.InviteToParty(link.PlayerName, link.WorldId, m.Time);
-            ui.SetStatus(invited
-                ? "Party invite asked for " + link.PlayerName + " (the game shows the result)."
-                : "Could not invite this player.", invited ? StatusKind.Info : StatusKind.Warning);
-        }
-        PrimeTheme.Tooltip("The game's own party invite, the same as in its player menu.");
-        var nearby = ui.Host.PlayerNearby(link.PlayerName, link.WorldId, m.Time);
-        var nearbyBlacklist = ui.Host.PlayerNearby(link.PlayerName, link.WorldId, m.Time, blacklist: true);
-        const string notNearby = "They must be nearby or in your party (or use Player Search on their world).";
-        const string noWorldBlacklist = "This line has no world, so Prime Chat can't be sure who it is: use the game's own menu on them to blacklist.";
-        if (ImGui.MenuItem("Examine", "", false, nearby))
-        {
-            if (!ui.Host.ExaminePlayer(link.PlayerName, link.WorldId, m.Time))
-                ui.SetStatus("Player is not nearby to examine.", StatusKind.Warning);
-        }
-        PrimeTheme.Tooltip(nearby ? "Inspect this player's gear." : notNearby);
-        if (ImGui.MenuItem("View Adventurer Plate", "", false, nearby))
-        {
-            if (!ui.Host.OpenAdventurerPlate(link.PlayerName, link.WorldId, m.Time))
-                ui.SetStatus("Player is not nearby.", StatusKind.Warning);
-        }
-        PrimeTheme.Tooltip(nearby ? "Open this player's Adventurer Plate." : notNearby);
-        if (ImGui.MenuItem("View search info", "", false, nearby))
-        {
-            if (!ui.Host.ViewSearchInfo(link.PlayerName, link.WorldId, m.Time))
-                ui.SetStatus("Player is not nearby.", StatusKind.Warning);
-        }
-        PrimeTheme.Tooltip(nearby ? "View this player's Search Info." : notNearby);
-        if (ImGui.MenuItem("Target", "", false, nearby))
-        {
-            if (!ui.Host.TargetPlayer(link.PlayerName, link.WorldId, m.Time))
-                ui.SetStatus("Player is not nearby.", StatusKind.Warning);
-        }
-        PrimeTheme.Tooltip(nearby ? "Target this player." : notNearby);
-        if (ImGui.MenuItem("Add to Friend List", "", false, nearby))
-        {
-            var why = ui.Host.AddPlayerToList(link.PlayerName, link.WorldId, m.Time, blacklist: false);
-            ui.SetStatus(why.Length == 0 ? "Asking the game to add " + link.PlayerName + " to your Friend List..." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
-        }
-        PrimeTheme.Tooltip(nearby ? "Sends the game's friend request (/friendlist add) to this player." : notNearby);
-        if (ImGui.MenuItem("Add to Blacklist", "", false, nearbyBlacklist))
-        {
-            var why = ui.Host.AddPlayerToList(link.PlayerName, link.WorldId, m.Time, blacklist: true);
-            ui.SetStatus(why.Length == 0 ? "Asking the game to blacklist " + link.PlayerName + "..." : why, why.Length == 0 ? StatusKind.Info : StatusKind.Warning);
-        }
-        PrimeTheme.Tooltip(nearbyBlacklist ? "Adds this player to the game's blacklist (/blacklist add)." : nearby ? noWorldBlacklist : notNearby);
-        if (ImGui.MenuItem("Mute player", "", false, nearby))
-        {
-            var muted = ui.Host.MutePlayer(link.PlayerName, link.WorldId, m.Time);
-            ui.SetStatus(muted ? "Muted " + link.PlayerName + "." : "Player is not nearby or account id unavailable.", muted ? StatusKind.Info : StatusKind.Warning);
-        }
-        PrimeTheme.Tooltip(nearby ? "Adds this player to the game's Mute List." : notNearby);
-        if (ui.Host.CanKickFromParty(link.PlayerName, link.WorldId, m.Time) && ImGui.MenuItem("Kick from party"))
-        {
-            ui.Host.KickFromParty(link.PlayerName, link.WorldId, m.Time);
-            ImGui.CloseCurrentPopup();
+            if (ImGui.MenuItem("Invite to party"))
+                ui.Host.RunPlayerAction(PlayerAction.Invite, link.PlayerName, link.WorldId, m.Time);
+            if (ImGui.MenuItem("Game player menu..."))
+                ui.Host.RunPlayerAction(PlayerAction.Menu, link.PlayerName, link.WorldId, m.Time);
+            PrimeTheme.Tooltip("Open the game's menu for a nearby player or party member. Choose friend, blacklist, mute or party actions there when available.");
+            if (ImGui.MenuItem("Examine"))
+                ui.Host.RunPlayerAction(PlayerAction.Examine, link.PlayerName, link.WorldId, m.Time);
+            if (ImGui.MenuItem("View Adventurer Plate"))
+                ui.Host.RunPlayerAction(PlayerAction.Plate, link.PlayerName, link.WorldId, m.Time);
+            if (ImGui.MenuItem("View search info"))
+                ui.Host.RunPlayerAction(PlayerAction.SearchInfo, link.PlayerName, link.WorldId, m.Time);
+            if (ImGui.MenuItem("Target"))
+                ui.Host.RunPlayerAction(PlayerAction.Target, link.PlayerName, link.WorldId, m.Time);
         }
         if (ImGui.MenuItem("Copy name")) { ImGui.SetClipboardText(link.PlayerName); ui.SetStatus("Copied.", StatusKind.Info); }
         if (link.WorldName.Length > 0 && ImGui.MenuItem("Copy name@world")) { ImGui.SetClipboardText(target); ui.SetStatus("Copied.", StatusKind.Info); }

@@ -145,6 +145,7 @@ internal sealed unsafe class InputFocus
         byte r = 0;
         try
         {
+            // Forward the native arguments unchanged. Only the name and world go to the composer.
             r = tellHook!.OriginalDisposeSafe(self, playerName, worldName, worldId, accountId, contentId, reason, setChatType);
             if (tellHookDisposed) return r;
             ContextTellCalls++;

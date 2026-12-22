@@ -30,11 +30,11 @@ internal sealed unsafe class ChatSender
     private const long WindowMs = 3000;
 
     // each line with who to tell when the game took it or it was dropped (framework thread; callbacks never throw into Drain)
-    private readonly Queue<(byte[] Bytes, Action<bool, string>? Done, Func<bool>? StillOk)> queue = new();
+    private readonly Queue<(byte[] Bytes, Action<bool, string>? Done)> queue = new();
     private readonly Queue<long> recent = new();
     private long lastQueuedFrame = -1;
 
-    public SendResult Send(OutgoingLine? line, long frame, Action<bool, string>? done = null, Func<bool>? stillOk = null)
+    public SendResult Send(OutgoingLine? line, long frame, Action<bool, string>? done = null)
     {
         if (line == null)
             return new SendResult(SendStatus.Rejected, SendRejectReason.Empty, "Nothing to send.");
@@ -72,7 +72,7 @@ internal sealed unsafe class ChatSender
         if (!unchanged)
             return new SendResult(SendStatus.Refused, SendRejectReason.InvalidCharacters, "The game would change this text (unsupported characters): not sent.");
 
-        queue.Enqueue((bytes, done, stillOk));
+        queue.Enqueue((bytes, done));
         recent.Enqueue(now);
         lastQueuedFrame = frame;
         return new SendResult(SendStatus.Queued, SendRejectReason.None, "");
@@ -82,7 +82,7 @@ internal sealed unsafe class ChatSender
     public void Drain()
     {
         if (queue.Count == 0) return;
-        var (bytes, done, stillOk) = queue.Dequeue();
+        var (bytes, done) = queue.Dequeue();
         Utf8String* s = null;
         var handed = false; // ProcessChatBoxEntry was called: never report "not sent" after that
         try
@@ -90,7 +90,6 @@ internal sealed unsafe class ChatSender
             if (!Svc.ClientState.IsLoggedIn) { Tell(done, false, LoggedOutText); return; } // logged out in between: drop, never re-send later
             var ui = UIModule.Instance();
             if (ui == null) { BridgeLog.Info("send: UIModule not available, line dropped"); Tell(done, false, NotReadyText); return; }
-            if (stillOk != null && !stillOk()) { Tell(done, false, "Not sent: things changed before the game got it (your target moved)."); return; } // checked the moment before the game takes it
             s = Utf8String.FromSequence(bytes);
             handed = true;
             ui->ProcessChatBoxEntry(s, IntPtr.Zero, false);

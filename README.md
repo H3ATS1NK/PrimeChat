@@ -10,14 +10,8 @@ also works, but you never need one.
 
 Unofficial; not affiliated with Square Enix. See the Disclaimer at the end of the Privacy section.
 
-**Playtest build 1 (0.3.0.6).** Please send bugs, ideas and anything that felt confusing to the
-[issues of H3ATS1NK/DalamudPlugins](https://github.com/H3ATS1NK/DalamudPlugins/issues). Say that it
-is about Prime Chat, what you did and what you saw. Please do not paste chat lines with other players' names.
-
-**How to install:** add the address `https://raw.githubusercontent.com/H3ATS1NK/DalamudPlugins/main/repo.json` under
-`/xlsettings` > Experimental > Custom Plugin Repositories, then install Prime Chat from `/xlplugins`. For step-by-step
-instructions with troubleshooting, see the
-[installation guide](https://github.com/H3ATS1NK/DalamudPlugins#installation-guide).
+See [Install](#install) for the current public version. To [report a problem](https://github.com/H3ATS1NK/PrimeChat/issues),
+describe what you did and what happened. Remove player names and private messages from logs and screenshots.
 
 ## What it does
 
@@ -67,9 +61,10 @@ instructions with troubleshooting, see the
   - Map flags: open the game map at the flag, or insert `<flag>` into chat.
   - Quests & statuses: hover status links for icon and description tooltips; click quest links to open in the Journal.
   - Players: right-click to send a tell, open their tell tab, **Examine**, **View Adventurer Plate**, **View search info**, **Target**, copy the name, or show only / hide this player in the tab.
-    The same menu has **Invite to party**, **Add to Friend List**, **Add to Blacklist**, **Mute player** and, for a
-    party leader, **Kick from party**: each runs the game's own action, and only when you click it. Add to Friend List and Add to Blacklist work when the player is nearby: Prime
-    Chat targets them for a moment, runs the game's command, then puts your previous target back.
+    Choose **Invite to party** to ask the game to invite that player. **Game player menu...** opens the game's own
+    menu for a nearby player or a party member the game can identify. Choose **Add to Friend List**, **Add to Blacklist**,
+    mute or party management there when the game offers them. Only **Target** changes your target directly.
+    Player actions are hidden in PvP and while changing areas. You can still copy names, search and filter chat.
   - Web addresses: open in your browser after a confirm that shows the real address.
   - Party Finder listings: open the listing in the game's Party Finder, as in the game's chat. Listings saved in the
     history before this version stay text.
@@ -125,7 +120,11 @@ instructions with troubleshooting, see the
 
 ## Install
 
-Prime Chat is installed from a custom plugin repository (it is not on Dalamud's main list).
+### Public release via the custom repository
+
+Prime Chat is currently distributed through the custom repository. This branch contains changes for review.
+The installed release may have different player menus and history settings. If switching between a development
+build and the installed plugin, disable the old copy before enabling the other. Both use the same settings and history.
 
 1. In game, type `/xlsettings` and open the **Experimental** tab.
 2. Under **Custom Plugin Repositories**, paste this address into the empty box, click the **+** button, make sure
@@ -249,8 +248,9 @@ line only says so: Close, then Start, leaves controller mode.
 **What is saved, and where.** Everything is in the plugin's config folder on this PC,
 `%APPDATA%\XIVLauncher\pluginConfigs\PrimeChat\`:
 
-- `history\`: your chat history, one file per day (the channels you chose in **Settings > History**; size-capped and
-  deleted after the number of days you set).
+- `history\` holds local chat history shared by characters using this plugin configuration. By default it keeps
+  up to 60 days and 256 MB. Change the limits or turn saving off in **Settings > History**.
+- `scenes\` holds the RP transcripts you choose to export. Delete these separately in File Explorer.
 - `PrimeChat.json` (one folder up, next to the other plugins' settings): your settings and tabs. Some of these hold
   other players' names: a tell tab keeps the name and world of the person it is for, each tab remembers the last
   person you sent a tell to from there, and "Show only / Hide this player" saves that name as a tab rule.
@@ -277,11 +277,9 @@ and delete the `PrimeChat` folder above and `PrimeChat.json`.
 
 **How it sends.** Prime Chat sends a chat line when you type it and confirm it with Enter, or with Send or Start
 on the on-screen keyboard: one press, one line, through the game's own chat entry point (the same one the game's
-chat box uses). The desktop window follows the same rule. Five items in the player menu, **Invite to party**, **Add
-to Friend List**, **Add to Blacklist**, **Mute player** and **Kick from party**, run the game's own action, and only
-when you click them; for Add to Friend List and Add to Blacklist Prime Chat targets that player for a moment and then
-puts your previous target back. Prime Chat never sends a
-chat line on its own.
+chat box uses). The desktop window follows the same rule. **Invite to party** asks the game to invite the named player.
+**Game player menu...** leaves friend requests, blocking, muting and party management to the game's menu.
+Prime Chat never sends a chat line on its own.
 
 ## Disclaimer
 
@@ -304,7 +302,7 @@ trademark of Square Enix. Use it at your own risk: third-party tools may be agai
 - **Combat lines**
   - Combat lines that no tab shows are kept only in a smaller separate buffer (half of "Messages kept in memory"). That
     is enough for search and for a Combat tab added later.
-  - Combat lines (damage, healing, buffs and debuffs) are not written to history by default. You can change this in History > Channels not saved.
+  - Combat and battle system messages stay out of new history and RP exports. Existing history follows your usual retention settings.
 - **Gil and item loot** are told apart by the game's own loot text, in all four client languages. **Loot detection** in System
   messages uses English wording ("You obtain"). You can edit the keywords for other client
   languages.

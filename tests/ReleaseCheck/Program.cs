@@ -66,6 +66,19 @@ internal static class Program
             if (ForbiddenAssemblies.Contains(name, StringComparer.OrdinalIgnoreCase)) problems.Add("references dev-only assembly " + name);
         }
 
+        // Look for field/property accesses in the actual package. A native tell callback
+        // forwards its arguments unchanged and needs no account ID member reference.
+        foreach (var handle in md.MemberReferences)
+        {
+            var name = md.GetString(md.GetMemberReference(handle).Name);
+            if (name.Equals("AccountId", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("get_AccountId", StringComparison.OrdinalIgnoreCase))
+                problems.Add("references an account ID field or property");
+        }
+        foreach (var handle in md.TypeReferences)
+            if (md.GetString(md.GetTypeReference(handle).Name) == "AgentMutelist")
+                problems.Add("references the direct mute list agent");
+
         var debugDir = pe.ReadDebugDirectory();
         foreach (var cv in debugDir.Where(e => e.Type == DebugDirectoryEntryType.CodeView))
         {

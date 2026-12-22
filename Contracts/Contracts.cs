@@ -155,27 +155,15 @@ public interface IChatHost
     bool SearchRecipesUsing(uint itemId) => false;
     bool OpenQuestJournal(uint questId) => false;
     bool OpenAchievement(uint achievementId) => false;
-    bool ExaminePlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
-    bool OpenAdventurerPlate(string name, uint worldId, DateTimeOffset seenAt) => false;
-    bool TargetPlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
-    bool ViewSearchInfo(string name, uint worldId, DateTimeOffset seenAt) => false;
-    bool MutePlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
-    bool CanKickFromParty(string name, uint worldId, DateTimeOffset seenAt) => false;
-    bool KickFromParty(string name, uint worldId, DateTimeOffset seenAt) => false;
+    /// <summary>Availability is a UI hint. The framework thread rechecks it for each click.</summary>
+    bool PlayerActionsAvailable => false;
+    void RunPlayerAction(PlayerAction action, string name, uint worldId, DateTimeOffset seenAt) { }
     /// <summary>Hands another plugin's link (LinkKind.Plugin) to the plugin that made it, through Dalamud's link handlers, as the
     /// game's chat does on a click. Only on the player's click. NotTaken when no handler took it, Failed when it threw.</summary>
     PluginLinkResult RunPluginLink(LinkInfo link, string text) => PluginLinkResult.NotTaken;
     /// <summary>Opens a Party Finder listing in the game's Party Finder (AgentLookingForGroup.OpenListing, as the game's chat
     /// does on a click). Only from PartyFinderLinks.Click, on the player's click. "" when the game was asked, else why not.</summary>
     string OpenPartyFinderListing(ulong listingId) => "Not available.";
-    /// <summary>The game's own party invite for this player (what its player menu does), run after the player clicked
-    /// "Invite to party". False when it could not be asked (logged out, yourself, no name).</summary>
-    bool InviteToParty(string name, uint worldId, DateTimeOffset seenAt) => false;
-    /// <summary>True when exactly one nearby player matches (name and home world; Add Friend may also match a unique name when the line had no world).</summary>
-    bool PlayerNearby(string name, uint worldId, DateTimeOffset seenAt, bool blacklist = false) => false;
-    /// <summary>The player's click on "Add to Friend List" / "Add to Blacklist": targets them briefly, runs the game's own
-    /// /friendlist add &lt;t&gt; or /blacklist add &lt;t&gt;, then puts your previous target back. "" when asked, else why not.</summary>
-    string AddPlayerToList(string name, uint worldId, DateTimeOffset seenAt, bool blacklist) => "Not available.";
     /// <summary>Opens an http(s) URL in the default browser. The UI MUST have shown its confirm popup first; B re-checks UrlDetector.IsSafeToOpen.</summary>
     void OpenUrl(string url);
     /// <summary>Builds the token + data for "Link in chat" ("[Iron Ingot]" plus the HQ glyph when hq).</summary>

@@ -135,10 +135,52 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void PreviousSaveEverythingSettingCannotPersistBattleLinesOrExportThem()
+    {
+        var settings = new ChatSettings();
+        settings.HistoryExcludedChannels.Clear();
+        using var store = new JsonlHistoryStore(settings.ToHistoryOptions(dir), () => now);
+        var battle = Channels.All.Where(c => Channels.GroupOf(c) == ChannelGroup.Combat)
+            .Select(c => At(0, c, "Test Sender", "battle event")).ToList();
+        Assert.Contains(battle, m => m.Channel == ChatChannel.SystemError);
+        Assert.Contains(battle, m => m.Channel == ChatChannel.Damage);
+        foreach (var message in battle) store.Append(message);
+        Assert.Equal(0, store.GetStats().Pending);
+        var party = At(1, ChatChannel.Party, "Test Sender", "hello");
+        store.Append(party);
+        store.Append(At(2, ChatChannel.ErrorMessage, "", "error"));
+        Assert.Equal(2, store.Flush());
+        Assert.Equal(new[] { "hello", "error" }, store.ReadRecent(10).Select(m => m.PlainText));
+        Assert.DoesNotContain("battle event", File.ReadAllText(Path.Combine(dir, Assert.Single(Files()))));
+
+        battle.Add(party);
+        foreach (var markdown in new[] { true, false })
+        {
+            var (text, count) = RpSceneExporter.Format(battle, new(markdown, false, true, true));
+            Assert.Equal(1, count);
+            Assert.Contains("hello", text);
+            Assert.DoesNotContain("battle event", text);
+        }
+    }
+
+    [Fact]
+    public void PreviousBattleHistoryIsLeftIntact()
+    {
+        const string file = "chat-20261206-000.jsonl";
+        WriteRaw(file, At(0, ChatChannel.Damage, "", "old battle"));
+        var original = File.ReadAllBytes(Path.Combine(dir, file));
+        using var store = Store();
+        store.Append(At(1, ChatChannel.Damage, "", "new battle"));
+        Assert.Equal(0, store.Flush());
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(dir, file)));
+        Assert.Equal("old battle", Assert.Single(store.ReadRecent(10)).PlainText);
+    }
+
+    [Fact]
     public void ExcludedChannelsNotWritten_DisabledWritesNothing()
     {
-        using var s = Store(excluded: ChatChannel.Damage);
-        s.Append(At(0, ChatChannel.Damage, "", "You hit"));
+        using var s = Store(excluded: ChatChannel.TellIncoming);
+        s.Append(At(0, ChatChannel.TellIncoming, "Test Sender", "private"));
         s.Append(At(1, ChatChannel.Say, "A B", "kept"));
         Assert.Equal(1, s.Flush());
         Assert.Equal(new[] { "kept" }, s.ReadRecent(10).Select(m => m.PlainText));

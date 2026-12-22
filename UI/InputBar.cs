@@ -10,12 +10,8 @@ using PrimeShared;
 namespace PrimeChat.UI;
 
 /// <summary>
-/// The input box. HARD RULE: <see cref="TrySend"/> calls IChatHost.Send (the other callers: the desktop window, for a line
-/// typed there and confirmed with Enter; the player menu's Add to Friend List / Blacklist click, through ChatHost's
-/// internal Send overload; and CompanionServer,
-/// which a release build never starts, see ReleaseGates), and it
-/// runs only when the player pressed Enter in this box, or Send / Start on controller mode's on-screen keyboard (SendFromPadKeyboard). The text is validated by OutgoingBuilder (which refuses, never
-/// alters) and handed over as is; nothing is ever sent automatically, repeated or composed by PrimeChat.
+/// The input box calls <see cref="TrySend"/> on Enter or controller confirmation.
+/// The desktop window also requires an explicit send. Player menu actions do not use the chat sender.
 /// </summary>
 internal sealed class InputBar
 {

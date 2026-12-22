@@ -113,6 +113,9 @@ public sealed class JsonlHistoryStore : IHistoryStore
     public void Append(ChatMessage message)
     {
         if (message == null || disposed || !Options.Enabled || !ioAllowed) return;
+        // Old configurations can have an empty exclusion list. Enforce this before queueing
+        // so battle messages (including battle system events) stay in the live feed only.
+        if (Channels.GroupOf(message.Channel) == ChannelGroup.Combat) return;
         if (Options.ExcludedChannels != null && Options.ExcludedChannels.Contains(message.Channel)) return;
         lock (queueLock)
         {

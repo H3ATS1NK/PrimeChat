@@ -210,7 +210,7 @@ public class EmoteLineTests
         // the nameless line's menu does not repeat "Search this sender" / "Send X a tell" under the player's menu (Refuter 2, N8)
         Assert.Contains("if (m.SenderName.Length > 0 && !nameless)", menu);
         Assert.Contains("            case LinkKind.Player:\n                PlayerItems(link, m);", menu.Replace("\r\n", "\n"));
-        foreach (var item in new[] { "\"Send a tell\"", "\"Invite to party\"", "\"Add to Friend List\"", "\"Add to Blacklist\"", "\"Hide this player in this tab\"", "\"Search their messages\"" })
+        foreach (var item in new[] { "\"Send a tell\"", "\"Invite to party\"", "\"Game player menu...\"", "\"Target\"", "\"Hide this player in this tab\"", "\"Search their messages\"" })
             Assert.Contains(item, TestSource.Body(menu, "private void PlayerItems(LinkInfo link, ChatMessage m)"));
         var host = TestSource.Read("Game", "DesktopWindowHost.cs");
         Assert.Contains("feed.Rtf = DesktopRtf.BuildFeed(lines, displayRows, firstRow, style, feedLineRows);", host);

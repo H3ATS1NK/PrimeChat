@@ -259,6 +259,8 @@ public class DesktopWindowTests
         var hook = code.Substring(at, end - at);
         // the game's own call runs first and unchanged; then only the target is noted and handed to the input
         Assert.Matches(new Regex(@"r = tellHook!\.OriginalDisposeSafe\(self, playerName, worldName, worldId, accountId, contentId, reason, setChatType\);"), hook);
+        // Only the delegate, the detour signature and the unchanged original call may mention this argument.
+        Assert.Equal(3, Regex.Matches(code, @"\baccountId\b", RegexOptions.IgnoreCase).Count);
         Assert.Contains("if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;", hook);
         Assert.Contains("r = channelHook!.OriginalDisposeSafe(self, channel, linkshellIndex, target, setChatType);", hook);
         Assert.Contains("ui.StartTellFromGame(target);", hook);
@@ -270,39 +272,33 @@ public class DesktopWindowTests
     }
 
     [Fact]
-    public void Source_PartyInvite_OnlyFromItsMenuClick()
+    public void Source_PlayerActions_RequireClicksAndUseTheGamesMenu()
     {
-        var files = Directory.GetFiles(Root(), "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !f.Contains(Path.DirectorySeparatorChar + "tests" + Path.DirectorySeparatorChar));
-        var callers = 0;
-        foreach (var f in files)
-        {
-            var code = Regex.Replace(File.ReadAllText(f), @"//.*?$", "", RegexOptions.Multiline);
-            foreach (Match m in Regex.Matches(code, @"\.InviteToParty\("))
-            {
-                if (f.EndsWith("ChatHost.cs")) continue; // the game call itself
-                callers++;
-                var before = code.Substring(Math.Max(0, m.Index - 200), Math.Min(200, m.Index));
-                Assert.Contains("if (ImGui.MenuItem(\"Invite to party\"))", before);
-            }
-        }
-        Assert.Equal(1, callers);
-    }
+        var menu = TestSource.Body(TestSource.Read("UI", "LinkInteraction.cs"), "private void PlayerItems(");
+        Assert.Contains("if (ui.Host.PlayerActionsAvailable)", menu);
+        foreach (var action in Enum.GetValues<PlayerAction>())
+            Assert.Matches(@"if \(ImGui\.MenuItem\(""[^""]+""\)\)\s+ui\.Host\.RunPlayerAction\(PlayerAction\." + action + ",", menu);
 
-    [Fact]
-    public void Source_FriendAndBlacklist_OnlyFromTheirMenuClick_WithTargetOnly()
-    {
-        var ui = Regex.Replace(File.ReadAllText(Path.Combine(Root(), "UI", "LinkInteraction.cs")), @"//.*?$", "", RegexOptions.Multiline);
-        var calls = Regex.Matches(ui, @"\.AddPlayerToList\(");
-        Assert.Equal(2, calls.Count);
-        foreach (Match m in calls)
+        var host = TestSource.Read("Game", "ChatHost.cs");
+        var click = TestSource.Body(host, "public void RunPlayerAction(");
+        Assert.Contains("Svc.Framework.RunOnFrameworkThread", click);
+        Assert.Contains("!PlayerActions.AvailableNow()", click);
+        Assert.Contains("PlayerActionTarget.TryResolve", click);
+        Assert.DoesNotContain("UpdateNearby(", host);
+        var actions = TestSource.Read("Game", "PlayerActions.cs");
+        Assert.Contains("Svc.ClientState.IsPvP", actions);
+        Assert.Contains("OpenContextMenuFromTarget(", actions);
+        Assert.Contains("OpenContextMenuFromPartyAddon(", actions);
+        Assert.Contains("invite->InviteToParty(", actions);
+        Assert.Matches(@"case PlayerAction\.Target:\s+Svc\.Targets\.Target = who;", actions);
+        Assert.Single(Regex.Matches(actions, @"Svc\.Targets\.Target\s*="));
+        foreach (var file in Directory.GetFiles(Path.Combine(Root(), "Game"), "*.cs"))
         {
-            var before = ui.Substring(Math.Max(0, m.Index - 160), Math.Min(160, m.Index));
-            Assert.Matches(new Regex(@"if \(ImGui\.MenuItem\(""Add to (Friend List|Blacklist)"", """", false, nearby(Blacklist)?\)\)\s*\{\s*var why = ui\.Host$"), before);
+            var code = File.ReadAllText(file);
+            foreach (var forbidden in new[] { "AgentMutelist", "->AccountId", ".AccountId", "/kick ", "/blacklist add", "/friendlist add" })
+                Assert.DoesNotContain(forbidden, code, StringComparison.OrdinalIgnoreCase);
+            if (!file.EndsWith("PlayerActions.cs")) Assert.DoesNotContain("Svc.Targets.Target =", code);
         }
-        var host = File.ReadAllText(Path.Combine(Root(), "Game", "ChatHost.cs"));
-        // only the game's own commands with <t>; never a typed name
-        Assert.Contains("blacklist ? \"/blacklist add <t>\" : \"/friendlist add <t>\"", host);
     }
 
     [Fact]

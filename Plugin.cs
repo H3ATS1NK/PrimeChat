@@ -13,10 +13,8 @@ namespace PrimeChat;
 
 /// <summary>
 /// PrimeChat: a local-only replacement for the game's chat window.
-/// Hard rules (docs/dev/DESIGN.md §2): sends a chat line only when the player typed it and confirmed it with Enter (the
-/// player menu's Invite / Add to Friend List / Add to Blacklist act only on the player's click); no automation, no
-/// auto-replies, no macros; never posts about plugins; chat never leaves the PC; nothing throws into the
-/// game's update, the draw or the chat handler; every game UI change is restored on unload.
+/// Sends chat only on a player's confirmation. The native player menu handles social actions.
+/// Restore game UI on unload and keep chat history local.
 /// </summary>
 public sealed class Plugin : IDalamudPlugin
 {

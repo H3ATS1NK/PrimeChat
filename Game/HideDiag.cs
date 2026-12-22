@@ -186,13 +186,6 @@ internal sealed class HideDiag
           .Append(", channel keys seen ").Append(focus.ChannelKeysSeen.ToString(CultureInfo.InvariantCulture)).Append(" taken ").Append(focus.ChannelKeysTaken.ToString(CultureInfo.InvariantCulture))
           .Append(", tell target changed: shell ").Append(focus.PollShellHits.ToString(CultureInfo.InvariantCulture))
           .Append(" agent ").AppendLine(focus.PollAgentHits.ToString(CultureInfo.InvariantCulture));
-        sb.Append("friend/blacklist adds (counts): asked ").Append(h.ListAdds.ToString(CultureInfo.InvariantCulture)).Append(", refused ").Append(h.ListRefused.ToString(CultureInfo.InvariantCulture))
-          .Append(", previous target put back ").Append(h.TargetsRestored.ToString(CultureInfo.InvariantCulture))
-          .Append(" | menu clicks ").Append(h.ListClicks.ToString(CultureInfo.InvariantCulture)).Append(", menu opened on a player: nearby ").Append(h.NearbyFound.ToString(CultureInfo.InvariantCulture))
-          .Append(", greyed (old line without a world) ").Append(h.NearbyStaleLine.ToString(CultureInfo.InvariantCulture)).Append(", greyed (not nearby) ").Append(h.NearbyNotFound.ToString(CultureInfo.InvariantCulture))
-          .Append(", greyed (several) ").Append(h.NearbySeveral.ToString(CultureInfo.InvariantCulture)).Append(", greyed (you / no world) ").Append(h.NearbySelfOrNoWorld.ToString(CultureInfo.InvariantCulture))
-          .Append(" | last lookup: players scanned ").Append(h.LastScanPlayers.ToString(CultureInfo.InvariantCulture)).Append(", name matches ").Append(h.LastScanNameMatches.ToString(CultureInfo.InvariantCulture))
-          .Append(", name+world matches ").Append(h.LastScanNameWorldMatches.ToString(CultureInfo.InvariantCulture)).Append(", found by name only (line without a world) ").AppendLine(h.NearbyByNameOnly.ToString(CultureInfo.InvariantCulture));
         sb.Append("sender world at arrival (counts): player link with a world ").Append(h.Capture.SendersWithWorld.ToString(CultureInfo.InvariantCulture))
           .Append(", player link without a world ").Append(h.Capture.SendersLinkNoWorld.ToString(CultureInfo.InvariantCulture))
           .Append(", name without a player link ").Append(h.Capture.SendersNoLink.ToString(CultureInfo.InvariantCulture))

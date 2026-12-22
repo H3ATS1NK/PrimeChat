@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0.0 (unreleased)
+
+- Right-click a player name and choose **Game player menu...** for the social and party actions the game offers. Prime Chat no longer changes targets to run friend or blacklist commands, calls the mute list directly, or constructs a kick command.
+- **Invite to party**, **Examine**, **View Adventurer Plate**, **View search info** and **Target** remain available outside PvP and area transitions. Nearby actions check the name and home world when clicked.
+- Combat and battle system messages remain in the live feed. New history files skip them even with older settings. Existing files retain their usual expiry dates.
+
 ## 0.3.0.6
 
 - **Alt+F switches to Free Company chat, as in the game.** It used to open the tab filter, so the game's Free Company shortcut did nothing useful in Prime Chat. The channel shortcuts now use the game's own keys (Alt+S, P, A, Y, H, F, L, C, R: C is the cross-world linkshell); Alt+G still goes to Free Company. The tab filter moved to Ctrl+Shift+F (its button is unchanged).

@@ -1421,25 +1421,27 @@ internal sealed class SettingsWindow : Window
         if (ImGui.InputInt("Lines put back in the chat at start", ref restore, 100, 500)) s.RestoreOnStart = Math.Clamp(restore, 0, 20000);
         if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
 
-        var excl = s.HistoryExcludedChannels.Count;
-        if (PrimeTheme.SecondaryButton("Channels not saved (" + excl.ToString(CultureInfo.InvariantCulture) + ")...")) ImGui.OpenPopup("##pc_hexcl");
+        Hint("Combat and battle system messages stay in the current session. Older history files are unchanged.");
+        var excl = 0;
+        foreach (var channel in s.HistoryExcludedChannels)
+            if (Channels.GroupOf(channel) != ChannelGroup.Combat) excl++;
+        if (PrimeTheme.SecondaryButton("Other channels not saved (" + excl.ToString(CultureInfo.InvariantCulture) + ")...")) ImGui.OpenPopup("##pc_hexcl");
         if (ImGui.BeginPopup("##pc_hexcl"))
         {
             try
             {
-                if (PrimeTheme.SmallButton("Only combat"))
+                if (PrimeTheme.SmallButton("Save all non-combat channels"))
                 {
                     s.HistoryExcludedChannels.Clear();
-                    foreach (var c in Channels.All) if (Channels.IsCombat(c)) s.HistoryExcludedChannels.Add(c);
+                    foreach (var c in Channels.All)
+                        if (Channels.GroupOf(c) == ChannelGroup.Combat) s.HistoryExcludedChannels.Add(c);
                     Changed();
                 }
-                ImGui.SameLine();
-                if (PrimeTheme.SmallButton("Save everything")) { s.HistoryExcludedChannels.Clear(); Changed(); }
                 if (ImGui.BeginChild("##pc_hexlist", new Vector2(ImGui.GetFontSize() * 16f, ImGui.GetFontSize() * 18f)))
                 {
                     foreach (var c in Channels.All)
                     {
-                        if (c is ChatChannel.None or ChatChannel.Debug) continue;
+                        if (c is ChatChannel.None or ChatChannel.Debug || Channels.GroupOf(c) == ChannelGroup.Combat) continue;
                         var on = s.HistoryExcludedChannels.Contains(c);
                         ImGui.PushID((nint)(ushort)c);
                         if (ImGui.Checkbox(Channels.DisplayName(c), ref on))

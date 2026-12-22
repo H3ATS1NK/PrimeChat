@@ -1,16 +1,12 @@
 using System;
-using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
-using FFXIVClientStructs.FFXIV.Client.UI.Info;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
-using CharacterStruct = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
-using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace PrimeChat.Game;
 
 /// <summary>
 /// Local-only game UI actions matching vanilla chat link/menu interactions (Try On, Compare, Item Search, Recipe Search,
-/// Open Journal, Examine, Adventurer Plate, Target). Never sends chat; runs on the framework thread; catches and logs.
+/// Open Journal, Achievements). Never sends chat; runs on the framework thread; catches and logs.
 /// </summary>
 internal static unsafe class VanillaActions
 {
@@ -56,67 +52,12 @@ internal static unsafe class VanillaActions
         return true;
     });
 
-    public static bool ExaminePlayer(Func<IGameObject?> findPlayer) => RunOnGameThread("examine player", () =>
-    {
-        var who = findPlayer();
-        if (who == null) return false;
-        var agent = AgentInspect.Instance();
-        if (agent == null) return false;
-        agent->ExamineCharacter(who.EntityId, false);
-        return true;
-    });
-
-    public static bool OpenAdventurerPlate(Func<IGameObject?> findPlayer) => RunOnGameThread("open adventurer plate", () =>
-    {
-        var who = findPlayer();
-        if (who == null || who.Address == IntPtr.Zero) return false;
-        var agent = AgentCharaCard.Instance();
-        if (agent == null) return false;
-        agent->OpenCharaCard((GameObjectStruct*)who.Address);
-        return true;
-    });
-
-    public static bool TargetPlayer(Func<IGameObject?> findPlayer) => RunOnGameThread("target player", () =>
-    {
-        var who = findPlayer();
-        if (who == null) return false;
-        Svc.Targets.Target = who;
-        return true;
-    });
-
     public static bool OpenAchievement(uint achievementId) => RunOnGameThread("open achievement", () =>
     {
         if (achievementId == 0) return false;
         var agent = AgentAchievement.Instance();
         if (agent == null) return false;
         agent->OpenById(achievementId);
-        return true;
-    });
-
-    public static bool ViewSearchInfo(Func<IGameObject?> findPlayer) => RunOnGameThread("view search info", () =>
-    {
-        var who = findPlayer();
-        if (who == null || who.Address == IntPtr.Zero) return false;
-        var ch = (CharacterStruct*)who.Address;
-        if (ch->ContentId == 0) return false;
-        var proxy = InfoProxyDetail.Instance();
-        if (proxy == null) return false;
-        proxy->RequestDetailData(ch->ContentId, true);
-        return true;
-    });
-
-    public static bool MutePlayer(Func<IGameObject?> findPlayer, string name) => RunOnGameThread("mute player", () =>
-    {
-        var who = findPlayer();
-        if (who == null || who.Address == IntPtr.Zero) return false;
-        var ch = (CharacterStruct*)who.Address;
-        if (ch->AccountId == 0 || ch->ContentId == 0) return false;
-        var agent = AgentMutelist.Instance();
-        if (agent == null) return false;
-        var clean = (name ?? "").Trim();
-        if (clean.Length == 0) return false;
-        var world = (short)ch->HomeWorld;
-        agent->Add(ch->AccountId, ch->ContentId, clean, world);
         return true;
     });
 
