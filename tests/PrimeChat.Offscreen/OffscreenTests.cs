@@ -13,7 +13,7 @@ namespace PrimeChat.Offscreen;
 
 // Each case has a private ImGui context. No platform backend, OS window, game process,
 // plugin entry point, input device or clipboard is used. Draw data stays in memory.
-public unsafe class OffscreenTests : IDisposable
+public unsafe partial class OffscreenTests : IDisposable
 {
     private readonly ImGuiContextPtr context = ImGui.CreateContext();
     private readonly TestHost host = new();
@@ -38,7 +38,7 @@ public unsafe class OffscreenTests : IDisposable
 
     public void Dispose()
     {
-        try { ui.Dispose(); }
+        try { ui.Dispose(); host.History.Dispose(); }
         finally { ChatUi.ErrorLog = null; ImGui.DestroyContext(context); }
     }
 

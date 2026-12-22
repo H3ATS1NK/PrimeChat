@@ -35,7 +35,7 @@ Simulation and Installed share the session cases. These cover tells, local priva
 
 ## How offscreen testing works
 
-The offscreen process creates its own ImGui context without a platform backend or a visible window. The pointer and key events go only to this context. Controller frames come from the fake host. The tests inspect draw data, layout runs, menu labels and actions sent to the fake host. The menu label check uses a temporary text file containing synthetic UI text. Test messages never enter FFXIV. The program does not instantiate the plugin entry point.
+The offscreen process creates its own ImGui context without a platform backend or a visible window. The pointer and key events go only to this context. Controller frames come from the fake host. The tests inspect draw data, layout runs, menu labels and actions sent to the fake host. Menu and settings label checks use temporary files containing synthetic UI text. Other cases run the real settings loader on disposable profiles and create the Windows Forms desktop chat on a separate STA thread. The form stays hidden. Direct control events only reach a test queue. These checks require the Windows Desktop runtime and the trusted Dalamud folder's Newtonsoft.Json assembly. Test messages never enter FFXIV. The program does not instantiate the plugin entry point.
 
 Four styles render the main chat window. Legacy draws the actual feed directly because the Legacy tab strip waits for the game's font service. The sandbox uses ImGui's default font and no game textures. The tests cannot verify the final pixels on your display.
 

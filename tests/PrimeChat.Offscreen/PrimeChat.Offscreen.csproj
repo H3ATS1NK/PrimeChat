@@ -10,6 +10,8 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(ImGuiDirectory)/Newtonsoft.Json.dll" Private="true" />
     <Reference Include="PrimeChat" HintPath="$(PrimeChatBinary)" Private="true" />
     <Reference Include="Dalamud" HintPath="$(ImGuiDirectory)/Dalamud.dll" Private="true" />
     <Reference Include="Dalamud.Bindings.ImGui" HintPath="$(ImGuiDirectory)/Dalamud.Bindings.ImGui.dll" Private="true" />

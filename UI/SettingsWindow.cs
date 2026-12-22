@@ -1114,7 +1114,7 @@ internal sealed class SettingsWindow : Window
     private void Spam()
     {
         var s = S;
-        Hint("Show: like any line. Fold: a run of these becomes one line \"12 loot messages\" (click to open). Hide: not shown (still saved in history).");
+        Hint("Show each line, fold similar lines into a group you can expand, or hide them from the feed. History settings control what gets saved.");
         Hint("Tabs with \"Fold / hide spam\" off (like Sys) always show everything.");
         if (ImGui.BeginTable("##pc_spam", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
         {
@@ -1387,14 +1387,14 @@ internal sealed class SettingsWindow : Window
     private void History()
     {
         var s = S;
-        Hint("History is saved on this PC, in the plugin's config folder.");
+        Hint("Characters using this configuration share local history, including tells by default. Turning off saving leaves existing files in place.");
         Check("Save chat history", s.HistoryEnabled, v => s.HistoryEnabled = v);
         if (s.HistoryEnabled)
         {
             ImGui.SameLine();
             var paused = ui.Host.HistoryPaused;
-            if (ImGui.Checkbox("Pause (until the game restarts)", ref paused)) ui.Host.HistoryPaused = paused;
-            PrimeTheme.Tooltip("Nothing new is saved while paused. Not remembered: saving starts again after a restart.");
+            if (ImGui.Checkbox("Pause for this session", ref paused)) ui.Host.HistoryPaused = paused;
+            PrimeTheme.Tooltip("Pausing stops new history entries until you resume or reload Prime Chat.");
             var tellsOff = TellChannels.TrueForAll(c => s.HistoryExcludedChannels.Contains(c));
             if (ImGui.Checkbox("Don't save tells", ref tellsOff))
             {
@@ -1402,7 +1402,7 @@ internal sealed class SettingsWindow : Window
                     if (tellsOff) s.HistoryExcludedChannels.Add(c); else s.HistoryExcludedChannels.Remove(c);
                 Changed();
             }
-            PrimeTheme.Tooltip("Tells (in, out and GM) are shown but never written to the history files.");
+            PrimeTheme.Tooltip("Exclude new incoming, outgoing and GM tells from history. Existing files and tell tab names are unchanged.");
         }
         var days = s.HistoryRetentionDays;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
@@ -1493,8 +1493,9 @@ internal sealed class SettingsWindow : Window
         {
             try
             {
-                ImGui.TextUnformatted("Delete every saved chat line on this PC?");
-                ImGui.TextColored(Theme.Warning, "This cannot be undone. The chat on screen stays until you close the game.");
+                ImGui.TextUnformatted("Delete shared history for all characters using this configuration?");
+                ImGui.TextColored(Theme.Warning, "This cannot be undone.");
+                ImGui.TextUnformatted("Current chat, tell tabs and exported scenes will remain.");
                 if (PrimeTheme.SecondaryButton("Delete"))
                 {
                     try
@@ -1529,8 +1530,8 @@ internal sealed class SettingsWindow : Window
         if (ui.Theme.PrimaryButton("Launch Style Setup Wizard")) ui.OpenSetupWizard();
         ImGui.Spacing();
         ImGui.PushTextWrapPos(0);
-        ImGui.BulletText("Your chat history is saved on this PC, in the plugin's config folder, and you can delete it from the settings.");
-        ImGui.BulletText("Nothing is uploaded: no telemetry and no web calls, except a link you click and confirm.");
+        ImGui.BulletText("Settings > History controls local saving, tell exclusions and deletion. Characters using this configuration share history.");
+        ImGui.BulletText("Prime Chat has no telemetry. Web links need confirmation. Clicking another plugin's link passes its link text to that plugin.");
         ImGui.BulletText("Other players' names and messages are never written to the plugin log.");
         ImGui.BulletText("The game's chat window is restored when Prime Chat closes or unloads.");
         ImGui.PopTextWrapPos();

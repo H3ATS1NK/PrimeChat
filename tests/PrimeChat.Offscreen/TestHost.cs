@@ -22,9 +22,13 @@ internal sealed class TestHost : IChatHost
     public void SettingsChanged(bool tabsChanged) { }
     public bool NativeChatHidden => true;
     public bool HistoryPaused { get; set; }
-    public IHistoryStore History => throw new NotSupportedException();
+    public IHistoryStore History { get; } = new JsonlHistoryStore(new HistoryOptions
+    {
+        Enabled = false,
+        Directory = Path.Combine(Path.GetTempPath(), "PrimeChat-offscreen-" + Guid.NewGuid().ToString("N")),
+    });
     public bool HistoryDeletePending => false;
-    public void DeleteAllHistory() => throw new NotSupportedException();
+    public void DeleteAllHistory() => Calls.Add("delete test history");
     public void OpenHistoryFolder() => throw new NotSupportedException();
     public void PreviewSound(int seId) => throw new NotSupportedException();
     public bool FontsReady => false;
