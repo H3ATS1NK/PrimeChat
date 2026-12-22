@@ -48,6 +48,7 @@ internal sealed class ItemLinkOffers : IDisposable
             args.AddMenuItem(new MenuItem
             {
                 Name = new SeStringBuilder().AddText("Link in chat (Prime Chat)").Build(),
+                UseDefaultPrefix = true,
                 OnClicked = _ => Offer(id, hq),
             });
         }
