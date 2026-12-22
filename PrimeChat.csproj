@@ -41,4 +41,12 @@
        kept in step with the Prime plugins' master copy by tools/sync-theme.ps1 in the workspace. Do not edit it here. -->
   <!-- Shared\WarmupWalker.cs (compiles the update and draw call graphs off the game thread, see Game/Warmup.cs) is this
        repository's own copy of the workspace master in the same way: a public build must not reach outside this folder. -->
+  <!-- Plogon's offline net10.0 feed provides Microsoft.WindowsDesktop.App.Ref 10.0.0.
+       SDK 10.0.405 otherwise requests 10.0.16 on Linux. Only the compile-time reference
+       pack changes. Dalamud supplies the Windows Desktop runtime. -->
+  <ItemGroup Condition="'$(IsPlogonBuild)' == 'true'">
+    <KnownFrameworkReference Update="Microsoft.WindowsDesktop.App;Microsoft.WindowsDesktop.App.WindowsForms;Microsoft.WindowsDesktop.App.WPF">
+      <TargetingPackVersion Condition="'%(KnownFrameworkReference.TargetFramework)' == 'net10.0'">10.0.0</TargetingPackVersion>
+    </KnownFrameworkReference>
+  </ItemGroup>
 </Project>

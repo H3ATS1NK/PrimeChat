@@ -39,6 +39,25 @@ The offscreen process creates its own ImGui context without a platform backend o
 
 Four styles render the main chat window. Legacy draws the actual feed directly because the Legacy tab strip waits for the game's font service. The sandbox uses ImGui's default font and no game textures. The tests cannot verify the final pixels on your display.
 
+## Reproduce the official builder's Windows Forms restore
+
+Plogon currently runs the .NET 10.0.405 SDK in Linux and supplies the 10.0.0 desktop reference pack for net10.0.
+The SDK normally looks for 10.0.16. The project selects the available compile-time reference pack when
+`IsPlogonBuild` is true. Both builds include the desktop window and use the runtime provided by Dalamud.
+
+For a matching check, use a fresh Linux checkout, an empty NuGet cache and a local-only feed with the
+[builder's packages](https://github.com/goatcorp/Plogon/blob/f50527a022746f75d7df9922b94a9620f2b63a23/Plogon/BuildProcessor.cs#L61-L100).
+Include the root lock file's dependencies, Dalamud.NET.Sdk 15.0.0 and the .NET Core, ASP.NET Core and Windows Desktop
+10.0.0 reference packs. Exclude newer desktop packs so that an online restore cannot conceal a missing dependency.
+
+```bash
+dotnet build -c Release -o "$output" -p:DalamudLibPath="$dalamud/" -p:IsPlogonBuild=True
+```
+
+Set `output` to an empty folder outside the checkout and `dalamud` to the API 15 development directory.
+Verify the lock file is unchanged and check the package in `$output/PrimeChat/latest.zip` with ReleaseCheck.
+Recheck those versions when the upstream builder changes.
+
 ## Remaining in-game observations
 
 The fake services record calls and use markers for link payloads. They cannot validate native game layouts, server delivery or physical input routing. The log timestamp alone cannot identify the exact assembly running in memory, and an empty battle sample cannot prove a fight occurred.
