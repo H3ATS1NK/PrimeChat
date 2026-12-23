@@ -57,6 +57,69 @@ public class OutgoingTests
     }
 
     [Fact]
+    public void DiceUsesTheSelectedGroupIncludingEveryLinkshellSlot()
+    {
+        var modes = new Dictionary<SendChannel, string>
+        {
+            [SendChannel.Party] = "p", [SendChannel.Alliance] = "al",
+            [SendChannel.FreeCompany] = "fc", [SendChannel.PvPTeam] = "pvpteam",
+        };
+        for (byte i = 0; i < 8; i++)
+        {
+            modes[SendChannel.Ls1 + i] = $"l{i + 1}";
+            modes[SendChannel.Cwls1 + i] = $"cwl{i + 1}";
+        }
+        foreach (var (channel, mode) in modes)
+        {
+            foreach (var suffix in new[] { "", " 2", " 20", " 999" })
+            {
+                var typed = "/dice" + suffix;
+                var expected = $"/dice {mode}{suffix}";
+                var line = OutgoingBuilder.Prepare(typed, channel, null, null, null, null);
+                Assert.True(line.Ok);
+                Assert.Equal(expected, Text(line));
+                Assert.Equal(expected, line.PreviewText);
+                Assert.Equal(Encoding.UTF8.GetByteCount(expected),
+                    OutgoingBuilder.PreparedBytes(typed, channel, null, null, null, null));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("/dice l1 20", "/dice l1 20")]
+    [InlineData("/dice party", "/dice party")]
+    [InlineData("/dice cwl8 99", "/dice cwl8 99")]
+    [InlineData("/dice  16  ", "/dice fc 16")]
+    [InlineData("/DICE 20", "/dice fc 20")]
+    [InlineData("/random 20", "/random 20")]
+    [InlineData("/dicebag 20", "/dicebag 20")]
+    [InlineData("/p /dice 20", "/p /dice 20")]
+    [InlineData(" /dice", "/fc /dice")]
+    [InlineData("hello", "/fc hello")]
+    public void DiceDoesNotOverrideExplicitTargetsOrOtherCommands(string typed, string expected)
+    {
+        var line = OutgoingBuilder.Build(typed, SendChannel.FreeCompany, null, null);
+        Assert.True(line.Ok);
+        Assert.Equal(expected, Text(line));
+    }
+
+    [Fact]
+    public void UnsupportedDiceChannelsNeverFallBackToVanillaChat()
+    {
+        foreach (var channel in new[] { SendChannel.Say, SendChannel.Yell, SendChannel.Shout,
+                     SendChannel.Tell, SendChannel.NoviceNetwork, SendChannel.Emote, SendChannel.Echo })
+        {
+            var line = OutgoingBuilder.Build("/dice 20", channel, "First Last@World", null);
+            Assert.False(line.Ok);
+            Assert.Empty(line.Parts);
+            Assert.Contains("/dice", line.RejectMessage);
+            Assert.Equal("/dice fc 20", Text(OutgoingBuilder.Build("/dice fc 20", channel, null, null)));
+        }
+        Assert.Equal(SendRejectReason.InvalidCharacters,
+            OutgoingBuilder.Build("/dice\n20", SendChannel.FreeCompany, null, null).Reject);
+    }
+
+    [Fact]
     public void SlashCommandsVerbatim()
     {
         foreach (var cmd in new[] { "/tell Alice Doe@Phoenix hi", "/p pull in 5", "/l1 hey", "/cwl2 yo", "/li", "/pchat settings", "/random" })

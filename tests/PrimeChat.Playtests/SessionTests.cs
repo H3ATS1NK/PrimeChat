@@ -7,6 +7,19 @@ namespace PrimeChat.Playtests;
 // Do not instantiate Plugin or touch any live configuration, history, send queue or service.
 public class SessionTests
 {
+    [Fact]
+    public void DesktopDiceUsesSelectedChannelAndKeepsExplicitOverrides()
+    {
+        var request = new CompanionClientMessage(CompanionClientKind.Send, Channel: SendChannel.FreeCompany, Text: "/dice");
+        var roll = CompanionInput.Prepare(request, true, 0, 0, null, null);
+        Assert.Equal("/dice fc", roll.Line?.PreviewText);
+        var other = CompanionInput.Prepare(request with { Text = "/dice l1 50" }, true, 0, 0, null, null);
+        Assert.Equal("/dice l1 50", other.Line?.PreviewText);
+        var blocked = CompanionInput.Prepare(request with { Channel = SendChannel.Tell }, true, 0, 0, null, null);
+        Assert.False(blocked.Ok);
+        Assert.Contains("/dice", blocked.Message);
+    }
+
     internal static ChatMessage Line(ChatChannel channel, string text, string world = "Phoenix", uint id = 56) => new()
     {
         Time = DateTimeOffset.UtcNow, Channel = channel, SenderName = "Test Sender",

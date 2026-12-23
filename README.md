@@ -73,11 +73,14 @@ from screenshots and logs. Prime Chat is unofficial and has no affiliation with 
     the history show them as plain text.
   - Any message can be copied.
 - **Sending**
-  - The input box sends exactly what you typed, through the game's own chat processing: `/commands`, `/tell`, `/p`,
+  - The input box uses the game's own chat processing for `/commands`, `/tell`, `/p`,
     `/fc`, `/l1`, `/cwl1` and so on. Sending a channel command alone switches the channel; `/clearlog` clears the active tab. Press **Tab** for auto-translate phrases (green/red brackets; search them or pick a category, including jobs, places and actions) or `/command` completion, and `Ctrl+R` to cycle through recent tell partners.
   - It has a channel picker (showing custom Linkshell and CWLS names), a tell target, input history (Up / Down), and remembers the last channel used in each tab.
     The picker shows the channel as its short tag (S, FC, LS1, T); a click opens every channel in a tray. Settings >
     Text & Window > Layout can show the full name instead.
+  - `/dice` and `/dice 20` use the selected Party, Alliance, Free Company, PvP Team, LS or CWLS channel.
+    A destination you type, such as `/dice l1 20`, takes priority. Other channels require an explicit destination.
+    Use `/random 20` for a nearby roll.
   - `/me waves` in say is sent as the game's `/em waves`. In a tell, party, FC or linkshell it is sent there as
     `*waves*`, so it stays in that conversation.
 - **The game's chat window is hidden while Prime Chat is open** (on by default; you can turn it off in the settings).

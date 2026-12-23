@@ -165,6 +165,17 @@ public unsafe class BridgeTests : IDisposable
     private static OutgoingLine Input(string text = "hello") => OutgoingBuilder.Build(text, SendChannel.Party, null, null);
 
     [Fact]
+    public void DiceSendsOneExplicitCommandWithoutSwitchingNativeChat()
+    {
+        var sender = new ChatSender();
+        var line = OutgoingBuilder.Prepare("/dice 20", SendChannel.FreeCompany, null, null, null, null);
+        Assert.True(sender.Send(line, 12).Ok);
+        sender.Drain();
+        sender.Drain();
+        Assert.Equal("/dice fc 20", Assert.Single(Fake.Calls));
+    }
+
+    [Fact]
     public void SenderRejectsSecondPressAndDoesNotRetry()
     {
         var sender = new ChatSender();

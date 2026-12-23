@@ -1043,6 +1043,7 @@ internal sealed class InputBar
     private static string RejectText(SendRejectReason r) => r switch
     {
         SendRejectReason.Empty => "Nothing to send.",
+        SendRejectReason.UnsupportedDiceChannel => OutgoingBuilder.Describe(r),
         SendRejectReason.TooLong => "Too long: the game allows 500 bytes per line (an item link counts about 80). Nothing was cut or sent.",
         SendRejectReason.InvalidCharacters => "Line breaks and control characters can't be sent. Nothing was sent.",
         SendRejectReason.NoTellTarget => "Who should the tell go to? Enter First Last (or First Last@World) next to the channel.",

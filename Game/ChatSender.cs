@@ -169,6 +169,7 @@ internal sealed unsafe class ChatSender
     private static string RejectText(SendRejectReason r) => r switch
     {
         SendRejectReason.Empty => "Nothing to send.",
+        SendRejectReason.UnsupportedDiceChannel => OutgoingBuilder.Describe(r),
         SendRejectReason.TooLong => "Too long: the game allows 500 bytes. Not sent.",
         SendRejectReason.InvalidCharacters => "Contains a line break or control character: not sent.",
         SendRejectReason.NoTellTarget => "Who to? Enter a tell target (First Last@World).",

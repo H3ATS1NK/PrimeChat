@@ -62,6 +62,18 @@ public static class SendChannels
         };
     }
 
+    // /dice has its own mode names. In particular Alliance is "al", not the chat prefix "/a".
+    // https://na.finalfantasyxiv.com/lodestone/playguide/db/text_command/74e28154eb2/
+    internal static string? DiceMode(SendChannel c) => c switch
+    {
+        SendChannel.Party => "p",
+        SendChannel.Alliance => "al",
+        SendChannel.FreeCompany => "fc",
+        SendChannel.PvPTeam => "pvpteam",
+        >= SendChannel.Ls1 and <= SendChannel.Cwls8 => Prefix(c)[1..],
+        _ => null,
+    };
+
     /// <summary>The incoming channel this send channel shows up as (for colouring the picker).</summary>
     public static ChatChannel ToChatChannel(SendChannel c)
     {
@@ -122,6 +134,7 @@ public enum SendRejectReason : byte
     InvalidCharacters,
     /// <summary>SendChannel.Tell with no "Name@World" target and the text is not a slash command.</summary>
     NoTellTarget,
+    UnsupportedDiceChannel,
 }
 
 /// <summary>An item the player chose to link ("Link in chat"); Token is the exact text placed in the input box, e.g. "[Iron Ingot]".</summary>
@@ -149,7 +162,8 @@ public sealed record OutgoingLine(SendRejectReason Reject, IReadOnlyList<Outgoin
 ///  - typed is trimmed at both ends (whitespace only). Empty after trimming -> Empty.
 ///  - Any control char (&lt; 0x20, 0x7F..0x9F), a Unicode line/paragraph separator, or a broken surrogate pair anywhere
 ///    in typed (or in the tell target) -> InvalidCharacters (never "fixed up": we never send something different).
-///  - typed starting at index 0 with "/" is sent verbatim (a command; channel and tell target ignored). Leading whitespace before "/" sends as plain text. Item tokens still convert.
+///  - Slash commands pass through except for /dice without a mode, which uses the selected group.
+///    Leading whitespace before "/" sends as plain text. Item tokens still convert.
 ///  - otherwise the line is: Prefix(channel) + " " + typed; for Tell: "/t " + tellTarget + " " + typed (NoTellTarget if null/blank).
 ///  - Each PendingItemLink whose Token occurs in the text: its FIRST occurrence becomes an item part; later
 ///    occurrences and tokens without a pending link stay plain text. (Two pending links with the same token claim
@@ -257,6 +271,20 @@ public static class OutgoingBuilder
         {
             line = t;
             bodyStart = 0;
+            // A bare roll uses vanilla's last channel, which can differ from this tab.
+            // Add a mode only to /dice and /dice <limit>. Leave explicit destinations alone.
+            if (t.StartsWith("/dice", StringComparison.OrdinalIgnoreCase) &&
+                (t.Length == 5 || char.IsWhiteSpace(t[5])))
+            {
+                var limit = t.AsSpan(5).TrimStart();
+                if (limit.IsEmpty || !limit.ContainsAnyExceptInRange('0', '9'))
+                {
+                    var mode = SendChannels.DiceMode(channel);
+                    if (mode == null) return Reject(SendRejectReason.UnsupportedDiceChannel, t);
+                    line = limit.IsEmpty ? $"/dice {mode}" : $"/dice {mode} {limit}";
+                    bodyStart = line.Length;
+                }
+            }
         }
         else if (channel == SendChannel.Tell)
         {
@@ -364,6 +392,7 @@ public static class OutgoingBuilder
     public static string Describe(SendRejectReason r) => r switch
     {
         SendRejectReason.None => "",
+        SendRejectReason.UnsupportedDiceChannel => "This channel doesn't support /dice. Choose a group channel or type a destination such as /dice p 20. Nothing was sent.",
         SendRejectReason.Empty => "Nothing to send.",
         SendRejectReason.TooLong => "Too long for the game's chat (500 bytes). Nothing was sent.",
         SendRejectReason.InvalidCharacters => "The text contains a line break or control character. Nothing was sent.",
