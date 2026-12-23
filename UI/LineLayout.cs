@@ -153,7 +153,6 @@ internal sealed class LineLayout
     private float indent;
     private float width;
     private MarkStyle mark;
-    private bool action;
     private int timeColKey = -1;
     private float timeColSize, timeColW;
     private ImFontPtr timeColFont;
@@ -170,7 +169,6 @@ internal sealed class LineLayout
         x = 0;
         indent = 0;
         mark = MarkStyle.None;
-        action = false;
 
         var mention = style.Mentions != null && style.Mentions.Matches(m);
         var timeWidth = 0f;
@@ -273,9 +271,7 @@ internal sealed class LineLayout
                 if (t.Length > 0) AddPiece("[" + t + "] ", FontRole.Small, RunColour.Channel, 0, null, false, true);
             }
         }
-        // an action line ("*She would walk away*") is the emote itself: bold, no name (Core.ActionLines; its menu holds the player's)
-        action = ActionLines.HidesName(m, style.TextMarks);
-        var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags);
+        var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags, isRp);
         who = who.WithNameFormat(style.NameMode, style.GameLogNameType);
         if (who.Shown)
         {

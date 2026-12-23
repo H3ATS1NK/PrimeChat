@@ -7,7 +7,7 @@ namespace PrimeChat.Core;
 /// an alliance line ("(B) ", see <see cref="AllianceLetters"/>), Job a party member's job tag ("WHM ", see
 /// <see cref="PartyTags"/>), Party its colour and icon. The chat window and the desktop window draw it from here. A grouped
 /// line (<see cref="RowBuilder"/>, ShowHeader false) leaves it out but keeps its width, so its text starts right under the
-/// first line's text. Empty for a system line and for an action line (the line is the emote).
+/// first line's text. Empty for a system line and for a styled action line in RP mode.
 /// </summary>
 public readonly struct SenderPrefix
 {
@@ -40,13 +40,13 @@ public readonly struct SenderPrefix
     /// <summary>The whole prefix as one string (for measuring). An icon is not in it: the chat window measures that itself.</summary>
     public override string ToString() => Shown ? Lead + Alliance + Job + Name + Sep : "";
 
-    public static SenderPrefix Of(ChatMessage m, bool textMarks) => Of(m, textMarks, PartyTagMode.Off, null);
+    public static SenderPrefix Of(ChatMessage m, bool textMarks, bool rpMode = false) => Of(m, textMarks, PartyTagMode.Off, null, rpMode: rpMode);
 
     /// <summary>The sender part with its party tag (<see cref="PartyTags.For"/>) and, with allianceLetters on, its alliance
     /// on an alliance line (<see cref="AllianceLetters.For"/>).</summary>
-    public static SenderPrefix Of(ChatMessage m, bool textMarks, PartyTagMode partyTags, JobTable? jobs, bool allianceLetters = false)
+    public static SenderPrefix Of(ChatMessage m, bool textMarks, PartyTagMode partyTags, JobTable? jobs, bool allianceLetters = false, bool rpMode = false)
     {
-        if (m == null || m.SenderName.Length == 0 || ActionLines.HidesName(m, textMarks)) return default;
+        if (m == null || m.SenderName.Length == 0 || ActionLines.HidesName(m, textMarks, rpMode)) return default;
         var name = m.SenderDisplay;
         var tag = PartyTags.For(m, partyTags, jobs);
         var alliance = AllianceLetters.For(m, allianceLetters);

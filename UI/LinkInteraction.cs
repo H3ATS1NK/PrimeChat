@@ -379,7 +379,7 @@ internal sealed class LinkInteraction
     private void MessageMenu(ChatMessage m)
     {
         // an action line has no name to right-click: its menu carries the player's menu first
-        var nameless = m.SenderName.Length > 0 && ActionLines.HidesName(m, ui.Style.TextMarks);
+        var nameless = m.SenderName.Length > 0 && ActionLines.HidesName(m, ui.Style.TextMarks, ui.Style.Aesthetic == ChatAesthetic.Storybook);
         if (nameless)
         {
             PlayerItems(LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld), m);

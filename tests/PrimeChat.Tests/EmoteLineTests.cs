@@ -125,15 +125,38 @@ public class EmoteLineTests
         Assert.True(RowBuilder.SameGroup(a, b, w)); // ordinary lines still group
     }
 
+    [Theory]
+    [InlineData("*waves*", "waves", true)]
+    [InlineData("**bold**", "bold", false)]
+    [InlineData("**", "**", false)]
+    [InlineData("*waves* hello", "waves hello", false)]
+    public void Desktop_switching_rp_mode_updates_existing_sender_and_hover(string original, string visible, bool action)
+    {
+        var (msgs, rows) = Feed(TestUtil.Msg(ChatChannel.FreeCompany, "Ann Fenwick", original));
+        foreach (var rp in new[] { false, true, false })
+        {
+            var lineRows = new List<int>();
+            var style = new DesktopFeedStyle { RpMode = rp };
+            var text = BoxText(DesktopRtf.BuildFeed(msgs, rows, 0, style, lineRows));
+            var hidden = rp && action;
+            Assert.Contains(visible, text);
+            Assert.Equal(!hidden, text.Contains("Ann Fenwick"));
+            var line = lineRows.IndexOf(rows.FindIndex(row => row.Kind == RowKind.Message));
+            Assert.True(line >= 0);
+            Assert.Equal(hidden ? "Ann Fenwick" : null, DesktopRtf.SenderTip(msgs, rows, lineRows, line, style.TextMarks, rp));
+            Assert.Equal(original, msgs[0].PlainText);
+        }
+    }
+
     [Fact]
-    public void DesktopFeedDrawsActionLinesInBoldWithoutTheName()
+    public void DesktopFeedDrawsRpActionLinesInBoldWithoutTheName()
     {
         var m = TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*");
         m.Id = 1;
         var msgs = new List<ChatMessage> { m };
         var rows = new List<DisplayRow>();
         RowBuilder.Build(msgs, new DisplayOptions(), 0, new HashSet<long>(), rows);
-        var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle());
+        var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle { RpMode = true });
         // the owner, 2026-12-11: "* would indicate an emote without character name first"; no name before it or after it
         Assert.Contains(@"\b She would walk away", rtf);
         Assert.DoesNotContain("Ann Fenwick", rtf);
@@ -144,7 +167,7 @@ public class EmoteLineTests
     {
         // UI/LineLayout.cs is not compiled into the tests: its source must hold no name piece for an action line
         var src = TestSource.Read("UI", "LineLayout.cs");
-        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags);", src); // Core.SenderPrefix leaves the name off an action line
+        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags, isRp);", src); // Core.SenderPrefix leaves the name off an action line
         Assert.Contains("if (who.Shown)", src);
         Assert.DoesNotContain("if (action)", src);
         Assert.DoesNotContain("? \">> \" + m.SenderDisplay : m.SenderDisplay", src);
@@ -165,21 +188,22 @@ public class EmoteLineTests
     public void One_rule_decides_when_a_window_leaves_the_name_off()
     {
         var act = TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*");
-        Assert.True(ActionLines.HidesName(act, textMarks: true));
-        Assert.False(ActionLines.HidesName(act, textMarks: false));   // marks off: every line as typed, name first
+        Assert.False(ActionLines.HidesName(act, textMarks: true, rpMode: false));
+        Assert.True(ActionLines.HidesName(act, textMarks: true, rpMode: true));
+        Assert.False(ActionLines.HidesName(act, textMarks: false, rpMode: true));   // marks off: every line as typed, name first
         var em = TestUtil.Msg(ChatChannel.CustomEmote, "Ann Fenwick", "*waves*");
-        Assert.False(ActionLines.HidesName(em, textMarks: true));     // /em reads "Name text"
-        Assert.False(ActionLines.HidesName(TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "hello"), textMarks: true));
+        Assert.False(ActionLines.HidesName(em, textMarks: true, rpMode: true));     // /em reads "Name text"
+        Assert.False(ActionLines.HidesName(TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "hello"), textMarks: true, rpMode: true));
     }
 
     [Fact]
     public void Desktop_feed_keeps_the_name_with_text_marks_off_and_on_custom_emotes()
     {
         var (msgs, rows) = Feed(TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*"));
-        var off = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle { TextMarks = false });
+        var off = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle { RpMode = true, TextMarks = false });
         Assert.True(off.IndexOf("Ann Fenwick: ", StringComparison.Ordinal) is var at and >= 0 && off.IndexOf("*She would walk away*", StringComparison.Ordinal) > at, off);
         var (emMsgs, emRows) = Feed(TestUtil.Msg(ChatChannel.CustomEmote, "Ann Fenwick", "waves."));
-        var em = DesktopRtf.BuildFeed(emMsgs, emRows, 0, new DesktopFeedStyle());
+        var em = DesktopRtf.BuildFeed(emMsgs, emRows, 0, new DesktopFeedStyle { RpMode = true });
         Assert.True(em.IndexOf("Ann Fenwick ", StringComparison.Ordinal) is var n and >= 0 && em.IndexOf("waves.", StringComparison.Ordinal) > n, em);
     }
 
@@ -190,22 +214,22 @@ public class EmoteLineTests
             TestUtil.Msg(ChatChannel.Say, "Bo Ray", "hello"),
             TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*She would walk away*"));
         var pars = new List<int>();
-        DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle(), pars);
+        DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle { RpMode = true }, pars);
         Assert.Equal(rows.Count, pars.Count); // one line end per row here: no message has a line break
         int ParOf(int msg) => pars.FindIndex(r => rows[r].Kind == RowKind.Message && rows[r].Index == msg);
-        Assert.Equal("Ann Fenwick", DesktopRtf.SenderTip(msgs, rows, pars, ParOf(1), textMarks: true));
-        Assert.Null(DesktopRtf.SenderTip(msgs, rows, pars, ParOf(0), textMarks: true));   // the name is on the line
-        Assert.Null(DesktopRtf.SenderTip(msgs, rows, pars, ParOf(1), textMarks: false));  // marks off: name on the line
-        Assert.Null(DesktopRtf.SenderTip(msgs, rows, pars, pars.Count, textMarks: true));  // past the end
+        Assert.Equal("Ann Fenwick", DesktopRtf.SenderTip(msgs, rows, pars, ParOf(1), textMarks: true, rpMode: true));
+        Assert.Null(DesktopRtf.SenderTip(msgs, rows, pars, ParOf(0), textMarks: true, rpMode: true));   // the name is on the line
+        Assert.Null(DesktopRtf.SenderTip(msgs, rows, pars, ParOf(1), textMarks: false, rpMode: true));  // marks off: name on the line
+        Assert.Null(DesktopRtf.SenderTip(msgs, rows, pars, pars.Count, textMarks: true, rpMode: true));  // past the end
     }
 
     [Fact]
     public void Both_windows_lead_from_an_action_line_to_its_player()
     {
         var layout = TestSource.Read("UI", "LineLayout.cs");
-        Assert.Contains("action = ActionLines.HidesName(m, style.TextMarks);", layout);
+        Assert.Contains("var isRp = style.Aesthetic == ChatAesthetic.Storybook;", layout);
         var menu = TestSource.Read("UI", "LinkInteraction.cs");
-        Assert.Contains("var nameless = m.SenderName.Length > 0 && ActionLines.HidesName(m, ui.Style.TextMarks);", menu);
+        Assert.Contains("var nameless = m.SenderName.Length > 0 && ActionLines.HidesName(m, ui.Style.TextMarks, ui.Style.Aesthetic == ChatAesthetic.Storybook);", menu);
         Assert.Contains("PlayerItems(LinkInfo.ForPlayer(m.SenderName, m.SenderWorldId, m.SenderTellWorld), m);", menu);
         // the nameless line's menu does not repeat "Search this sender" / "Send X a tell" under the player's menu (Refuter 2, N8)
         Assert.Contains("if (m.SenderName.Length > 0 && !nameless)", menu);
@@ -217,7 +241,7 @@ public class EmoteLineTests
         Assert.Contains("feedBreaks = DesktopRtf.LineBreaks(feed.Text);", host);
         Assert.Contains("var line = DesktopRtf.LineAt(feedBreaks, feed.GetCharIndexFromPosition(at));", host);
         Assert.Contains("feed.MouseMove += (_, e) => Guard(() => FeedHover(e.Location));", host);
-        Assert.Contains("tips.SetToolTip(feed, DesktopRtf.SenderTip(lines, displayRows, feedLineRows, line, feedMarks));", host);
+        Assert.Contains("tips.SetToolTip(feed, DesktopRtf.SenderTip(lines, displayRows, feedLineRows, line, feedMarks, feedRpMode));", host);
         Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks,", TestSource.Read("Core", "DesktopWindow.cs"));
     }
 
@@ -264,7 +288,7 @@ public class EmoteLineTests
             TestUtil.Msg(ChatChannel.Say, "Ann Fenwick", "*three\nline\naction*"),
             TestUtil.Msg(ChatChannel.Say, "Bo Ray", "last"));
         var lineRows = new List<int>();
-        var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle(), lineRows);
+        var rtf = DesktopRtf.BuildFeed(msgs, rows, 0, new DesktopFeedStyle { RpMode = true }, lineRows);
         var text = BoxText(rtf);
         var breaks = DesktopRtf.LineBreaks(text);
         Assert.Equal(3, text.Count(c => c == (char)11));     // the three line breaks inside messages
@@ -273,7 +297,7 @@ public class EmoteLineTests
         {
             var at = text.IndexOf(words, StringComparison.Ordinal);
             Assert.True(at >= 0, words);
-            return DesktopRtf.SenderTip(msgs, rows, lineRows, DesktopRtf.LineAt(breaks, at), textMarks: true);
+            return DesktopRtf.SenderTip(msgs, rows, lineRows, DesktopRtf.LineAt(breaks, at), textMarks: true, rpMode: true);
         }
         Assert.Null(TipAt("hello"));
         Assert.Equal("Ann Fenwick", TipAt("She would walk away"));

@@ -210,7 +210,7 @@ public class PartyTagsTests
     public void The_chat_window_draws_the_tag_and_keeps_its_width_on_grouped_lines()
     {
         var layout = TestSource.Read("UI", "LineLayout.cs");
-        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags);", layout);
+        Assert.Contains("var who = SenderPrefix.Of(m, style.TextMarks, style.PartyTags, style.Jobs, style.AllianceTags, isRp);", layout);
         Assert.Contains("if (party.Icon != 0) AddIcon(party.Icon, senderLink);", layout);
         Assert.Contains("| ((int)PartyTags << 5) | (Jobs is { Count: > 0 } ? 256 : 0) | (AllianceTags ? 512 : 0);", layout); // a mode change re-measures
         var feed = TestSource.Read("UI", "FeedView.cs");

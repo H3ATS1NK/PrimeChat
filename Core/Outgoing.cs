@@ -261,7 +261,7 @@ public static class OutgoingBuilder
     /// 2026-12-11 (the owner: "/me do: character name (insert text after /me)"). "/me text" becomes an action in the
     /// conversation it was typed in. In say, shout and yell it is sent as the game's custom emote "/em text" (only the
     /// command word changes). In a tell, party, alliance, FC, linkshell, other group channel or echo it is sent on that channel
-    /// as "*text*", which Prime Chat draws as an action line and other players read as the usual role-play form, so the
+    /// as "*text*", which Prime Chat draws as an action line in RP mode and other players read as the usual role-play form, so the
     /// words never leave that conversation. "/me" alone, or with the game's own subcommand ("/me motion"), is the game's
     /// Me emote and goes to the game untouched. "/me" must be the whole first word ("/meow" is left alone). Any case.
     /// </summary>

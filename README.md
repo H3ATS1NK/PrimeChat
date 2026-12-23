@@ -28,8 +28,9 @@ from screenshots and logs. Prime Chat is unofficial and has no affiliation with 
     quotation marks" in italics. Links are never touched, and the line you send is what you typed. Switch it off in
     Settings > Text & Window.
   - In say, party, alliance, FC, linkshell, PvP team, novice network and tells, a line wrapped in single stars,
-    such as `*She would walk away*`, shows in bold without the player's name. In the chat window its right-click menu
-    holds the player's menu; in the desktop window, point at it to see who wrote it.
+    such as `*She would walk away*`, keeps the sender's name in normal chat. In RP mode with text marks on,
+    the action appears in bold on its own. Right-click it for the player's menu or hover over it in the desktop
+    window to see who wrote it. Double stars like `**bold**` keep the sender in both modes.
   - Pick a colour for your own say and tell lines (Settings > Channel Colours) and one for each tell partner (right-click their
     tell tab).
   - Lines in a row from the same sender are grouped: the name shows once, and the next lines start right under the

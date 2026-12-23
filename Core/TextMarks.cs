@@ -354,12 +354,8 @@ public static class TextMarks
 }
 
 /// <summary>
-/// 2026-12-11 (the owner: "* would indicate an emote without character name first"; at 13:37, after seeing the name after
-/// it: "It puts character name behind asterix emotes all the time"). An action line is a player's say, party, alliance,
-/// FC, linkshell, novice or tell line that is wholly one star span ("*She would walk away*", also "*She would walk away *"):
-/// Prime Chat draws it in bold with no name, before it or after it, and never folds it under an earlier line. In the chat
-/// window the line's right-click menu carries the player's menu; in the desktop window pointing at it names the player. A line that only starts with a star ("*waves* see you") holds speech too and
-/// keeps its name. A custom emote (/em, also /me in say) is not an action line: it reads "Name text".
+/// A whole line in single stars ("*waves*") can stand alone as an emote in RP mode.
+/// Cache only the message classification so changing modes also updates existing lines.
 /// </summary>
 public static class ActionLines
 {
@@ -377,9 +373,8 @@ public static class ActionLines
         Channels.IsPlayerChat(c) && (ushort)c is not (>= 80 and <= 94)
         && c is not (ChatChannel.CustomEmote or ChatChannel.StandardEmote or ChatChannel.Shout or ChatChannel.Yell);
 
-    /// <summary>True when a window leaves the name off this line: an action line, with text marks on (off, every line shows
-    /// as typed, name first). Both windows ask this one rule.</summary>
-    public static bool HidesName(ChatMessage m, bool textMarks) => textMarks && m.IsActionLine;
+    /// <summary>Only RP mode with text styling enabled can omit an action's sender.</summary>
+    public static bool HidesName(ChatMessage m, bool textMarks, bool rpMode) => rpMode && textMarks && m.IsActionLine;
 
     /// <summary>True when the trimmed text is wholly one span in single stars: every visible letter bold, the first and last
     /// star hidden. "**bold**" and "***bold***" lines are bold text, not emotes: they keep the name.</summary>

@@ -106,6 +106,7 @@ public sealed class DesktopFeedStyle
     public bool ShowSeconds { get; init; }
     /// <summary>Discord's text marks drawn as styling (bold, italic, underline, strikethrough), like the chat window.</summary>
     public bool TextMarks { get; init; } = true;
+    public bool RpMode { get; init; }
     /// <summary>Colours the player picked for their own say and tell lines and for tell partners (null = none).</summary>
     public OwnColours? Own { get; init; }
     public IReadOnlyDictionary<ChatChannel, uint>? ColourOverrides { get; init; }
@@ -170,7 +171,7 @@ public static class DesktopRtf
     /// off (an action line, <see cref="ActionLines.HidesName"/>, or a grouped line under the same sender's first line), else
     /// null. Who wrote a line without a name is one point of the mouse away.</summary>
     public static string? SenderTip(IReadOnlyList<ChatMessage> messages, IReadOnlyList<DisplayRow> rows, IReadOnlyList<int> lineRows,
-        int line, bool textMarks)
+        int line, bool textMarks, bool rpMode = false)
     {
         if ((uint)line >= (uint)lineRows.Count) return null;
         var r = lineRows[line];
@@ -179,7 +180,7 @@ public static class DesktopRtf
         if (row.Kind != RowKind.Message || (uint)row.Index >= (uint)messages.Count) return null;
         var m = messages[row.Index];
         if (m == null || m.SenderName.Length == 0) return null;
-        if (!ActionLines.HidesName(m, textMarks) && row.ShowHeader) return null;
+        if (!ActionLines.HidesName(m, textMarks, rpMode) && row.ShowHeader) return null;
         return (m.Channel == ChatChannel.TellOutgoing ? ">> " : "") + m.SenderDisplay;
     }
 
@@ -265,7 +266,7 @@ public static class DesktopRtf
                     var m = messages[row.Index];
                     if (m == null) break;
                     var who = SenderPrefix.Of(m, style.TextMarks,
-                        style.PartyTags == PartyTagMode.ColourAndIcon ? PartyTagMode.ColourAndJob : style.PartyTags, style.Jobs, style.AllianceTags);
+                        style.PartyTags == PartyTagMode.ColourAndIcon ? PartyTagMode.ColourAndJob : style.PartyTags, style.Jobs, style.AllianceTags, style.RpMode);
                     var timeText = style.ShowTimestamps ? m.Time.ToLocalTime().ToString(timeFmt, CultureInfo.InvariantCulture) : "";
                     var tagText = style.ShowTags ? Channels.ShortTag(m.Channel) : "";
                     if (row.ShowHeader)

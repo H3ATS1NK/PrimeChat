@@ -84,8 +84,8 @@ internal sealed class LineBlock : TextBlock
         Inlines.Add(new Run(time) { Foreground = TimeBrush, FontSize = FontSize * 0.86 });
         if (line.ShowTag)
             Inlines.Add(new Run("[" + Channels.ShortTag(m.Channel) + "] ") { Foreground = line.Channel });
-        var action = m.IsActionLine; // "*She would walk away*": the emote itself, bold, no name (Core.ActionLines)
-        if (m.SenderName.Length > 0 && !action)
+        // This development window has no RP mode.
+        if (m.SenderName.Length > 0)
         {
             // like the game: "Name >> text" for a tell you got, ">> Name: text" for one you sent
             var who = m.Channel switch

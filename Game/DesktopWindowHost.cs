@@ -116,6 +116,7 @@ internal sealed class DesktopWindowHost : IDisposable
             s.DayDividers,
             colCopy,
             s.TextMarks,
+            s.Aesthetic == ChatAesthetic.Storybook,
             s.OwnColoursSnapshot(),
             s.PartyTags,
             host.Jobs,
@@ -291,6 +292,7 @@ internal sealed record DesktopSnapshot(
     bool DayDividers,
     IReadOnlyDictionary<ChatChannel, uint> ChannelColours,
     bool TextMarks,
+    bool RpMode,
     OwnColours Own,
     PartyTagMode PartyTags,
     JobTable Jobs,
@@ -318,6 +320,7 @@ internal sealed record DesktopSnapshot(
         ShowSeconds = ShowSeconds,
         ColourOverrides = ChannelColours,
         TextMarks = TextMarks,
+        RpMode = RpMode,
         Own = Own,
         PartyTags = PartyTags,
         Jobs = Jobs,
@@ -361,6 +364,7 @@ internal sealed class DesktopForm : Form
     private readonly List<int> feedLineRows = new();     // row of each line end of the feed (DesktopRtf.BuildFeed)
     private int[] feedBreaks = Array.Empty<int>();       // char index of each line end in feed.Text, for the hover
     private bool feedMarks = true;
+    private bool feedRpMode;
     private int tipLine = -1;
     // grouped lines start their text under the first line's text (Core.DesktopRtf.GroupIndentTwips): measured in the feed's
     // own font (the RTF's Segoe UI at FontPt), once per string; only when the feed is rebuilt, never per frame
@@ -924,6 +928,7 @@ internal sealed class DesktopForm : Form
             var style = snap != null ? snap.ToFeedStyle(FontPt, showTags, measure) : new DesktopFeedStyle { FontPt = FontPt, ShowTags = showTags, MeasureTwips = measure };
             feed.Rtf = DesktopRtf.BuildFeed(lines, displayRows, firstRow, style, feedLineRows);
             feedMarks = style.TextMarks;
+            feedRpMode = style.RpMode;
             feedBreaks = DesktopRtf.LineBreaks(feed.Text);
             tipLine = -1;
             if (atBottom)
@@ -967,7 +972,7 @@ internal sealed class DesktopForm : Form
         var line = DesktopRtf.LineAt(feedBreaks, feed.GetCharIndexFromPosition(at));
         if (line == tipLine) return;
         tipLine = line;
-        tips.SetToolTip(feed, DesktopRtf.SenderTip(lines, displayRows, feedLineRows, line, feedMarks));
+        tips.SetToolTip(feed, DesktopRtf.SenderTip(lines, displayRows, feedLineRows, line, feedMarks, feedRpMode));
     }
 
     private bool AtBottom()

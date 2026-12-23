@@ -108,11 +108,13 @@ public class SenderGroupingTests
     }
 
     [Fact]
-    public void NoPrefixForSystemOrActionLines()
+    public void OnlyStyledRpActionsAndSystemLinesOmitTheirPrefix()
     {
         Assert.False(SenderPrefix.Of(Msg(ChatChannel.SystemMessage, "", "x"), true).Shown);
         var action = Msg(ChatChannel.Say, "Tam Doe", "*waves*");
-        Assert.False(SenderPrefix.Of(action, true).Shown);
+        Assert.True(SenderPrefix.Of(action, true).Shown);
+        Assert.False(SenderPrefix.Of(action, true, rpMode: true).Shown);
+        Assert.True(SenderPrefix.Of(action, false, rpMode: true).Shown);
         Assert.True(SenderPrefix.Of(action, false).Shown);
         Assert.Equal("Tam Doe@Brightmoor", SenderPrefix.Of(Msg(ChatChannel.Say, "Tam Doe", "x", world: "Brightmoor"), true).Name);
     }

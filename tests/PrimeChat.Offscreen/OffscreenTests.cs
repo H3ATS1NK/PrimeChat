@@ -98,6 +98,39 @@ public unsafe partial class OffscreenTests : IDisposable
     }
 
     [Theory]
+    [InlineData("*waves*", "waves", true, true)]
+    [InlineData("*waves*", "*waves*", false, false)]
+    [InlineData("**bold**", "bold", true, false)]
+    [InlineData("**", "**", true, false)]
+    public void OnlyStyledRpActionsHideTheSenderWhenTogglingModes(string original, string visible, bool marks, bool hideInRp)
+    {
+        host.Settings.Aesthetic = ChatAesthetic.AetherGlass;
+        host.Settings.TextMarks = marks;
+        host.Store.Add(new ChatMessage
+        {
+            Channel = ChatChannel.Say, Time = DateTimeOffset.UtcNow, SenderName = "Test Sender",
+            Segments = [new Segment { Text = original }]
+        });
+
+        void Check(bool expectSender)
+        {
+            Frames(4);
+            var lines = ((IEnumerable)Read(Feed, "lines")!).Cast<object>();
+            var layout = lines.Select(line => Read(line, "Layout")).First(l => l != null)!;
+            var runs = ((IEnumerable)Read(layout, "Runs")!).Cast<object>();
+            var text = string.Concat(runs.Select(r => (string?)Read(r, "Text")));
+            Assert.Contains(visible, text);
+            Assert.Equal(expectSender, text.Contains("Test Sender"));
+        }
+
+        Check(true);
+        Assert.True(ui.ToggleRpMode());
+        Check(!hideInRp);
+        Assert.False(ui.ToggleRpMode());
+        Check(true);
+    }
+
+    [Theory]
     [InlineData(ChatAesthetic.Legacy)]
     [InlineData(ChatAesthetic.AetherGlass)]
     [InlineData(ChatAesthetic.Chronicle)]

@@ -67,7 +67,7 @@ public sealed class ChatMessage
     private string? plain;
     private int action; // 0 not yet known, 1 no, 2 yes (an int: safe to read from another thread)
 
-    /// <summary>Wholly one star span ("*waves*"): drawn in bold with no name (<see cref="ActionLines"/>). Cached.</summary>
+    /// <summary>Wholly one star span ("*waves*"): eligible for nameless display in RP mode (<see cref="ActionLines"/>). Cached.</summary>
     public bool IsActionLine
     {
         get
