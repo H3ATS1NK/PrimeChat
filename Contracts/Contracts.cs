@@ -155,6 +155,8 @@ public interface IChatHost
     bool SearchRecipesUsing(uint itemId) => false;
     bool OpenQuestJournal(uint questId) => false;
     bool OpenAchievement(uint achievementId) => false;
+    /// <summary>Opens the game's Emotes window on this emote (an emote link in chat). False if the game refused.</summary>
+    bool OpenEmote(uint emoteId) => false;
     bool ExaminePlayer(string name, uint worldId, DateTimeOffset seenAt) => false;
     bool OpenAdventurerPlate(string name, uint worldId, DateTimeOffset seenAt) => false;
     bool TargetPlayer(string name, uint worldId, DateTimeOffset seenAt) => false;

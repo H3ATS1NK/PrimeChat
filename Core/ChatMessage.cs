@@ -126,6 +126,8 @@ public enum LinkKind : byte
     /// plugin through Dalamud's link handlers. Kept for this session only: history saves its text, never the link.</summary>
     Plugin = 8,
     Achievement = 9,
+    /// <summary>The game's emote link (RowId = Emote sheet row). A click opens the Emotes window on that emote.</summary>
+    Emote = 10,
 }
 
 /// <summary>

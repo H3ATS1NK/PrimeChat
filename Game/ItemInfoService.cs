@@ -118,6 +118,9 @@ internal sealed class ItemInfoService
                 case LinkKind.Achievement:
                     name = GetAchievementTooltip(rowId)?.Name;
                     break;
+                case LinkKind.Emote:
+                    if (Svc.Data.GetExcelSheet<Emote>().TryGetRow(rowId, out var em)) name = Clean(em.Name.ExtractText());
+                    break;
             }
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "row name lookup"); }

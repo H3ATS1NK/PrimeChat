@@ -60,6 +60,10 @@ internal sealed class LinkInteraction
                     ImGui.TextUnformatted(host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m));
                     ImGui.TextColored(ui.Theme.TextMuted, "Quest — click: open in Journal. Right-click: more.");
                     break;
+                case LinkKind.Emote:
+                    ImGui.TextUnformatted(host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m));
+                    ImGui.TextColored(ui.Theme.TextMuted, "Emote — click: show in Emotes. Right-click: more.");
+                    break;
                 case LinkKind.Status:
                 {
                     var st = host.GetStatusTooltip(link.RowId);
@@ -158,6 +162,9 @@ internal sealed class LinkInteraction
                 break;
             case LinkKind.Achievement:
                 if (!ui.Host.OpenAchievement(link.RowId)) ui.SetStatus("Could not open Achievements for this link.", StatusKind.Warning);
+                break;
+            case LinkKind.Emote:
+                if (!ui.Host.OpenEmote(link.RowId)) ui.SetStatus("Could not open Emotes for this link.", StatusKind.Warning);
                 break;
             case LinkKind.Url:
                 ui.Url.Ask(link.Url);
@@ -314,7 +321,7 @@ internal sealed class LinkInteraction
             }
             default:
             {
-                var text = link.Kind is LinkKind.Quest or LinkKind.Status
+                var text = link.Kind is LinkKind.Quest or LinkKind.Status or LinkKind.Emote
                     ? host.GetRowName(link.Kind, link.RowId) ?? LinkText(link, m)
                     : LinkText(link, m);
                 ImGui.TextColored(Theme.Muted, Shorten(text, 60));
@@ -322,6 +329,11 @@ internal sealed class LinkInteraction
                 if (link.Kind == LinkKind.Quest && ImGui.MenuItem("Open in Journal"))
                 {
                     if (!host.OpenQuestJournal(link.RowId)) ui.SetStatus("Could not open this quest in the Journal.", StatusKind.Warning);
+                    ImGui.CloseCurrentPopup();
+                }
+                if (link.Kind == LinkKind.Emote && ImGui.MenuItem("Show in Emotes"))
+                {
+                    if (!ui.Host.OpenEmote(link.RowId)) ui.SetStatus("Could not open Emotes for this link.", StatusKind.Warning);
                     ImGui.CloseCurrentPopup();
                 }
                 if (ImGui.MenuItem("Copy text")) { ImGui.SetClipboardText(text); ui.SetStatus("Copied.", StatusKind.Info); }
