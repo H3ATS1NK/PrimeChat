@@ -251,7 +251,7 @@ internal sealed class InputBar
         if (tab.Id == tabId) return;
         tabId = tab.Id;
         tabPartner = tab.TellPartner;
-        if (!keep.TabChanged(follow)) return;
+        if (!keep.TabChanged(follow, tab)) return;
         once.Cancel(); // another tab: its own channel
         if (tab.TellPartner != null)
         {
@@ -309,6 +309,9 @@ internal sealed class InputBar
         + ImGui.GetFrameHeightWithSpacing()
         + (ui.Host.Settings.Aesthetic == ChatAesthetic.TomestoneHud || ShowRpGauge ? 4f * Theme.Scale : 0f);
 
+    private FocusedCommand Route(string typed) =>
+        FocusedCommand.Resolve(typed, channel, tellTarget, keep.CommandTab(ui.CurrentTab), lastLs, lastCwls);
+
     public void Draw()
     {
         if (history.Capacity != Math.Max(1, ui.Host.Settings.InputHistorySize))
@@ -327,9 +330,10 @@ internal sealed class InputBar
         var sc = Theme.Scale;
         var aes = pal.Aesthetic;
         var showRpGauge = ShowRpGauge;
+        var route = Route(text);
         var liveBytes = Encoding.UTF8.GetByteCount(text) + pending.Count * OutgoingBuilder.ItemLinkByteCost + pendingAt.Count * OutgoingBuilder.AutoTranslateByteCost > 300
             || (aes == ChatAesthetic.TomestoneHud || showRpGauge) && text.Length > 0
-            ? OutgoingBuilder.PreparedBytes(text, channel, tellTarget, pending, ui.Host.KnownWorld, ui.Host.LocalWorldName, pendingAt)
+            ? OutgoingBuilder.PreparedBytes(route.Text, route.Channel, route.Target, pending, ui.Host.KnownWorld, ui.Host.LocalWorldName, pendingAt)
             : 0;
 
         if (ShowRpBar) DrawRpQuickBar(liveBytes);
@@ -366,7 +370,7 @@ internal sealed class InputBar
         // byte counter on the right when getting close to the limit (or always while composing in Storybook RP mode):
         // the game counts UTF-8 bytes of the whole line (channel prefix included).
         var bytes = liveBytes;
-        string? counter = null;
+        string? counter = route.Error != null ? "Choose chat" : route.Hint;
         if (bytes > 380 || showRpGauge) counter = bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + OutgoingBuilder.MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var counterW = counter != null ? ImGui.CalcTextSize(counter).X + ImGui.GetStyle().ItemSpacing.X : 0;
         // controller mode: a Keyboard button after the box opens the on-screen keyboard (so does A / Y on the box)
@@ -962,7 +966,13 @@ internal sealed class InputBar
 
         // A channel command alone ("/p", "/sh", "/l1", "/l", "/cwl", "/t First Last@World") switches the channel and
         // sends nothing, as in the game (Core/ChannelCommand.cs). With a message it goes out below, once, as typed.
-        if (ui.Host.Settings.ChannelCommandSwitches && ChannelCommand.TryAlone(typed, out var switchTo, out var switchTarget, lastLs, lastCwls))
+        var route = Route(typed);
+        if (route.Error != null)
+        {
+            ui.SetStatus(route.Error, StatusKind.Warning);
+            return;
+        }
+        if (ui.Host.Settings.ChannelCommandSwitches && ChannelCommand.TryAlone(route.Text, out var switchTo, out var switchTarget, lastLs, lastCwls))
         {
             if (switchTarget is { } person)
             {
@@ -1006,7 +1016,7 @@ internal sealed class InputBar
         var host = ui.Host;
         // a line from history or a paste: its bracketed phrases go out as real auto-translate phrases again
         pendingAt.AddRange(CompletionIndex.Reclaim(typed, pendingAt, host.FindCompletion));
-        var line = OutgoingBuilder.Prepare(typed, channel, tellTarget, pending, host.KnownWorld, host.LocalWorldName, pendingAt);
+        var line = OutgoingBuilder.Prepare(route.Text, route.Channel, route.Target, pending, host.KnownWorld, host.LocalWorldName, pendingAt);
         if (!line.Ok)
         {
             ui.SetStatus(RejectText(line.Reject), StatusKind.Warning);

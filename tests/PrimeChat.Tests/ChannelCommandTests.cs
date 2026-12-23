@@ -119,14 +119,16 @@ public class ChannelCommandTests
     public void BothInputsAskBeforeAnythingIsSent()
     {
         var bar = TestSource.Body(Code("UI", "InputBar.cs"), "private void TrySend(");
-        var ask = bar.IndexOf("ChannelCommand.TryAlone(typed", StringComparison.Ordinal);
-        Assert.True(ask > 0);
+        var ask = bar.IndexOf("ChannelCommand.TryAlone(route.Text", StringComparison.Ordinal);
+        var route = bar.IndexOf("var route = Route(typed);", StringComparison.Ordinal);
+        Assert.True(route > 0 && route < ask);
         Assert.True(ask < bar.IndexOf("ui.Host.Send(line)", StringComparison.Ordinal));
         Assert.True(bar.IndexOf("slash.Guard(typed)", StringComparison.Ordinal) < ask); // the '/' key's own check stays first
         var desk = Code("Game", "DesktopWindowHost.cs");
         var enter = TestSource.Body(desk, "private void OnInputKeyDown(");
-        var deskAsk = enter.IndexOf("if (TakeChannelCommand(text)) return;", StringComparison.Ordinal);
-        Assert.True(deskAsk > 0);
+        var deskAsk = enter.IndexOf("if (TakeChannelCommand(route.Text)) return;", StringComparison.Ordinal);
+        var deskRoute = enter.IndexOf("var route = Route(text);", StringComparison.Ordinal);
+        Assert.True(deskRoute > 0 && deskRoute < deskAsk);
         Assert.True(deskAsk < enter.IndexOf("host.Sends.TryQueue(", StringComparison.Ordinal));
         Assert.Contains("ChannelCommand.TryAlone(text", TestSource.Body(desk, "private bool TakeChannelCommand("));
     }

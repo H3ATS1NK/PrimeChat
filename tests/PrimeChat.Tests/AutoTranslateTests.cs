@@ -241,7 +241,7 @@ public class AutoTranslateTests
     {
         var src = Src("UI", "InputBar.cs");
         var reclaim = src.IndexOf("CompletionIndex.Reclaim(typed, pendingAt, host.FindCompletion)", StringComparison.Ordinal);
-        var prepare = src.IndexOf("OutgoingBuilder.Prepare(typed, channel, tellTarget, pending, host.KnownWorld, host.LocalWorldName, pendingAt)", StringComparison.Ordinal);
+        var prepare = src.IndexOf("OutgoingBuilder.Prepare(route.Text, route.Channel, route.Target, pending, host.KnownWorld, host.LocalWorldName, pendingAt)", StringComparison.Ordinal);
         Assert.True(reclaim > 0 && prepare > reclaim);
     }
 

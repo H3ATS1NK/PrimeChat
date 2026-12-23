@@ -159,6 +159,7 @@ public sealed class DesktopTabPicker
     public IReadOnlyList<string> Labels => labels;
     /// <summary>The tab on screen.</summary>
     public string? ShownId { get; private set; }
+    public TabDefinition? CommandTab => keep.CommandTab(Shown);
     public int ShownIndex => ShownId == null ? -1 : tabs.FindIndex(t => t.Id == ShownId);
     public TabDefinition? Shown { get { var i = ShownIndex; return i >= 0 ? tabs[i] : null; } }
 
@@ -226,7 +227,7 @@ public sealed class DesktopTabPicker
         if (t == null || t.Id == aimedFor) return DesktopAim.None;
         var picked = landing.TakePick(t.Id) | aimedFor == null; // the window's first tab, or after a release: follow
         aimedFor = t.Id;
-        return keep.TabChanged(InputAim.FollowsTab(picked, draft)) ? DesktopAim.ToTab : DesktopAim.Keep;
+        return keep.TabChanged(InputAim.FollowsTab(picked, draft), t) ? DesktopAim.ToTab : DesktopAim.Keep;
     }
 
     /// <summary>The input box's text changed. True once, when a kept box became empty (its line was sent, which clears it,

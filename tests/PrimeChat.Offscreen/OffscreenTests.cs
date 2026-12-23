@@ -247,6 +247,35 @@ public unsafe partial class OffscreenTests : IDisposable
         Assert.False(menu);
     }
 
+    [Theory]
+    [InlineData("/dice", "/dice fc")]
+    [InlineData("/dice 20", "/dice fc 20")]
+    [InlineData("/me waves", "/fc *waves*")]
+    [InlineData("/dice l2 20", "/dice l2 20")]
+    [InlineData("/p hello", "/p hello")]
+    [InlineData("ordinary", "/l1 ordinary")]
+    public void FocusedCompanyTabWithLinkshellPicker(string typed, string expected)
+    {
+        Frames(3);
+        var fc = host.Settings.Tabs.First(t => t.PresetKey == TabPresets.FreeCompany);
+        var tabs = Read(main, "Tabs")!;
+        tabs.GetType().GetMethod("Select")!.Invoke(tabs, [fc.Id]);
+        Frames(4);
+        Assert.Equal(fc.Id, Current.Id);
+        Input.GetType().GetMethod("SetChannel")!.Invoke(Input, [SendChannel.Ls1, null, true]);
+        Frames(3);
+        var io = ImGui.GetIO();
+        foreach (var c in typed) io.AddInputCharacter(c);
+        Frames(3);
+        Assert.Empty(host.Calls);
+        io.AddKeyEvent(ImGuiKey.Enter, true);
+        Frames(3);
+        io.AddKeyEvent(ImGuiKey.Enter, false);
+        Frames(2);
+        Assert.Equal(expected, Assert.Single(host.Calls));
+        Assert.Equal(SendChannel.Ls1, (SendChannel)Read(Input, "Channel")!);
+    }
+
     [Fact]
     public void KeyboardTellRoutesOnceToSelectedWorld()
     {

@@ -149,7 +149,7 @@ public class DesktopTellTabsWiringTests
         Assert.Contains(": TellTabs.TabTip(pinned)", desktop);
         Assert.Contains("HasDraft(string? inputText) => !TellTabs.KeyMayClose(inputText);", desktop);
         // one aim rule: the picker runs the chat window's Core, not a copy of it
-        Assert.Contains("return keep.TabChanged(InputAim.FollowsTab(picked, draft)) ? DesktopAim.ToTab : DesktopAim.Keep;", desktop);
+        Assert.Contains("return keep.TabChanged(InputAim.FollowsTab(picked, draft), t) ? DesktopAim.ToTab : DesktopAim.Keep;", desktop);
         Assert.Contains("var picked = landing.TakePick(t.Id) | aimedFor == null;", desktop);
         Assert.Contains("landing.Pick(tabs[index].Id);", desktop);
         Assert.Contains("ShownId = landing.Frame(ShownId, tabs);", desktop);

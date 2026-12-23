@@ -484,6 +484,7 @@ internal sealed class DesktopForm : Form
             if (picker.Select(tabBox.SelectedIndex)) { seenVersion = long.MinValue; feedShownAt = 0; }
             ApplyTabChannel();
             UpdateTabControls();
+            UpdateCounter();
         });
         tabMenu.Closed += (_, _) => picker.CloseKeyUp(); // W may come up while the menu has the keys
         tabMenu.Opening += (_, e) => Guard(() =>
@@ -728,12 +729,15 @@ internal sealed class DesktopForm : Form
     /// <summary>The length counter on the status line once a line gets long, counted the way the game counts (bytes of the
     /// whole line: accents and Japanese count more than one). The friends-list world of a tell is not known here; Enter
     /// gives the exact verdict either way.</summary>
+    private FocusedCommand Route(string text) =>
+        FocusedCommand.Resolve(text, SelectedChannel, target.Text, picker.CommandTab, lastLs, lastCwls);
+
     private void UpdateCounter()
     {
         var text = input.Text;
-        var ch = SelectedChannel;
+        var route = Route(text);
         var bytes = Encoding.UTF8.GetByteCount(text) > 300
-            ? OutgoingBuilder.PreparedBytes(text, ch, ch == SendChannel.Tell ? target.Text : null, null, null, host.LocalWorld)
+            ? OutgoingBuilder.PreparedBytes(route.Text, route.Channel, route.Target, null, null, host.LocalWorld)
             : 0;
         if (bytes > 380)
         {
@@ -742,6 +746,12 @@ internal sealed class DesktopForm : Form
                 ? $"Too long: {bytes} of {OutgoingBuilder.MaxBytes} allowed. Shorten it to send."
                 : $"Long line: {bytes} of {OutgoingBuilder.MaxBytes} allowed.";
             status.ForeColor = over ? Warn : Muted;
+            showingCount = true;
+        }
+        else if (route.Error != null || route.Hint != null)
+        {
+            status.Text = route.Error ?? "Send to " + route.Hint;
+            status.ForeColor = route.Error != null ? Warn : Muted;
             showingCount = true;
         }
         else if (showingCount) SetStatus(IdleText);
@@ -801,11 +811,13 @@ internal sealed class DesktopForm : Form
         {
             var text = input.Text;
             if (text.Trim().Length == 0) return;
-            if (TakeChannelCommand(text)) return; // "/p" alone switches the channel, sends nothing
-            var ch = SelectedChannel;
-            var who = ch == SendChannel.Tell ? target.Text.Trim() : null;
-            if (ch == SendChannel.Tell && string.IsNullOrEmpty(who)) { SetStatus("Type the name to send a tell to (Name@World)."); return; }
-            if (!host.Sends.TryQueue(ch, who, text, Environment.TickCount64, out var id))
+            var route = Route(text);
+            if (route.Error != null) { SetStatus(route.Error); return; }
+            if (TakeChannelCommand(route.Text)) return; // "/p" alone switches the channel, sends nothing
+            var who = route.Channel == SendChannel.Tell ? route.Target?.Trim() : null;
+            if (route.Channel == SendChannel.Tell && string.IsNullOrEmpty(who) && !text.StartsWith('/'))
+            { SetStatus("Type the name to send a tell to (Name@World)."); return; }
+            if (!host.Sends.TryQueue(route.Channel, who, route.Text, Environment.TickCount64, out var id))
             {
                 SetStatus("Still sending the last line. Press Enter again in a moment.");
                 return;

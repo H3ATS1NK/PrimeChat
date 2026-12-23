@@ -78,9 +78,11 @@ from screenshots and logs. Prime Chat is unofficial and has no affiliation with 
   - It has a channel picker (showing custom Linkshell and CWLS names), a tell target, input history (Up / Down), and remembers the last channel used in each tab.
     The picker shows the channel as its short tag (S, FC, LS1, T); a click opens every channel in a tray. Settings >
     Text & Window > Layout can show the full name instead.
-  - `/dice` and `/dice 20` use the selected Party, Alliance, Free Company, PvP Team, LS or CWLS channel.
-    A destination you type, such as `/dice l1 20`, takes priority. Other channels require an explicit destination.
-    Use `/random 20` for a nearby roll.
+  - `/dice` and `/me waves` follow the focused conversation in both the chat window and desktop window.
+    On a mixed tab like General or Raid, use the channel picker to choose a conversation shown in that tab.
+    Rolls support Party, Alliance, Free Company, PvP Team, LS and CWLS. Use `/random 20` for a nearby roll.
+  - `/l` and `/cwl` use the focused linkshell of that kind or the window's remembered slot.
+    Explicit destinations like `/dice l1 20`, `/p hello` and `/cwl4 hello` take priority. Ordinary text still uses the picker.
   - `/me waves` in say is sent as the game's `/em waves`. In a tell, party, FC or linkshell it is sent there as
     `*waves*`, so it stays in that conversation.
 - **The game's chat window is hidden while Prime Chat is open** (on by default; you can turn it off in the settings).

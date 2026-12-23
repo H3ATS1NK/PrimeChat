@@ -108,10 +108,43 @@ public class LifecycleTests
     [InlineData(false, false)]
     public void HiddenDesktopFormQueuesOneTellAndPreservesOutstandingEdits(bool success, bool typeAhead)
     {
+        OnSta(() => CheckDesktop(success, typeAhead));
+    }
+
+    [Fact]
+    public void DesktopRollCapturesTheFocusedTabBeforeTheWindowSwitches() => OnSta(() =>
+    {
+        var assembly = typeof(ChatStore).Assembly;
+        var hostType = assembly.GetType("PrimeChat.Game.DesktopWindowHost", true)!;
+        var formType = assembly.GetType("PrimeChat.Game.DesktopForm", true)!;
+        var tabs = TabPresets.Defaults();
+        var store = new ChatStore(500, tabs);
+        using var host = (IDisposable)Activator.CreateInstance(hostType, store)!;
+        var queue = (DesktopSendQueue)hostType.GetProperty("Sends")!.GetValue(host)!;
+        var fc = tabs.First(t => t.PresetKey == TabPresets.FreeCompany);
+        using var form = (Form)Activator.CreateInstance(formType, host, store, fc.Id)!;
+        const BindingFlags local = BindingFlags.Instance | BindingFlags.NonPublic;
+        var input = (TextBox)formType.GetField("input", local)!.GetValue(form)!;
+        var channels = (ComboBox)formType.GetField("channelBox", local)!.GetValue(form)!;
+        var tabBox = (ComboBox)formType.GetField("tabBox", local)!.GetValue(form)!;
+        channels.SelectedIndex = SendChannels.All.ToList().IndexOf(SendChannel.Ls1);
+        input.Text = "/dice 20";
+        typeof(Control).GetMethod("OnKeyDown", local)!.Invoke(input, [new KeyEventArgs(Keys.Enter)]);
+        tabBox.SelectedIndex = 0;
+        var sends = new List<DesktopSend>();
+        Assert.True(queue.Drain(line => { sends.Add(line); return null; }));
+        var captured = Assert.Single(sends);
+        Assert.Equal(SendChannel.FreeCompany, captured.Channel);
+        Assert.Equal("/dice 20", captured.Text);
+        Assert.False(form.Visible);
+    });
+
+    private static void OnSta(Action run)
+    {
         ExceptionDispatchInfo? failure = null;
         var thread = new Thread(() =>
         {
-            try { CheckDesktop(success, typeAhead); }
+            try { run(); }
             catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);

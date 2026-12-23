@@ -230,6 +230,33 @@ public static class OutgoingBuilder
     /// </summary>
     private static readonly string[] MeSubcommands = { "motion", "bw", "animation" };
 
+    internal static bool IsMeAction(string? typed)
+    {
+        if (typed == null || typed.Length <= 3 || !typed.StartsWith("/me", StringComparison.OrdinalIgnoreCase)
+            || !char.IsWhiteSpace(typed[3])) return false;
+        var rest = typed.AsSpan(3).Trim();
+        if (rest.IsEmpty) return false;
+        foreach (var word in MeSubcommands)
+            if (rest.Equals(word, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    internal static int CommandEnd(string text)
+    {
+        var end = 0;
+        while (end < text.Length && !char.IsWhiteSpace(text[end])) end++;
+        return end;
+    }
+
+    internal static bool IsImplicitDice(ReadOnlySpan<char> command, ReadOnlySpan<char> arguments)
+    {
+        if (!command.Equals("/dice", StringComparison.OrdinalIgnoreCase)
+            && !command.Equals("/dé", StringComparison.OrdinalIgnoreCase)
+            && !command.Equals("/zufall", StringComparison.OrdinalIgnoreCase)) return false;
+        var args = arguments.Trim();
+        return args.IsEmpty || !args.ContainsAnyExceptInRange('0', '9');
+    }
+
     /// <summary>
     /// 2026-12-11 (the owner: "/me do: character name (insert text after /me)"). "/me text" becomes an action in the
     /// conversation it was typed in. In say, shout and yell it is sent as the game's custom emote "/em text" (only the
@@ -240,13 +267,8 @@ public static class OutgoingBuilder
     /// </summary>
     public static string MeToEmote(string typed, SendChannel channel = SendChannel.Say)
     {
-        if (string.IsNullOrEmpty(typed) || typed[0] != '/') return typed ?? "";
-        if (typed.Length < 3 || string.Compare(typed, 0, "/me", 0, 3, StringComparison.OrdinalIgnoreCase) != 0) return typed;
-        if (typed.Length > 3 && !char.IsWhiteSpace(typed[3])) return typed;
+        if (!IsMeAction(typed)) return typed ?? "";
         var rest = typed.Substring(3).Trim();
-        if (rest.Length == 0) return typed; // the game's Me emote
-        foreach (var word in MeSubcommands)
-            if (string.Equals(rest, word, StringComparison.OrdinalIgnoreCase)) return typed; // the Me emote, motion only
         if (channel is SendChannel.Say or SendChannel.Shout or SendChannel.Yell or SendChannel.Emote)
             return "/em" + typed.Substring(3);
         return "*" + rest + "*"; // stays in this conversation: Build adds the channel or "/t" and the partner
@@ -273,17 +295,14 @@ public static class OutgoingBuilder
             bodyStart = 0;
             // A bare roll uses vanilla's last channel, which can differ from this tab.
             // Add a mode only to /dice and /dice <limit>. Leave explicit destinations alone.
-            if (t.StartsWith("/dice", StringComparison.OrdinalIgnoreCase) &&
-                (t.Length == 5 || char.IsWhiteSpace(t[5])))
+            var end = CommandEnd(t);
+            if (IsImplicitDice(t.AsSpan(0, end), t.AsSpan(end)))
             {
-                var limit = t.AsSpan(5).TrimStart();
-                if (limit.IsEmpty || !limit.ContainsAnyExceptInRange('0', '9'))
-                {
-                    var mode = SendChannels.DiceMode(channel);
-                    if (mode == null) return Reject(SendRejectReason.UnsupportedDiceChannel, t);
-                    line = limit.IsEmpty ? $"/dice {mode}" : $"/dice {mode} {limit}";
-                    bodyStart = line.Length;
-                }
+                var mode = SendChannels.DiceMode(channel);
+                if (mode == null) return Reject(SendRejectReason.UnsupportedDiceChannel, t);
+                var limit = t.AsSpan(end).TrimStart();
+                line = limit.IsEmpty ? $"/dice {mode}" : $"/dice {mode} {limit}";
+                bodyStart = line.Length;
             }
         }
         else if (channel == SendChannel.Tell)

@@ -83,7 +83,7 @@ public class InputAimTests
         Assert.Contains("ui.Input.LoadTab(tab, follow);", window);
         Assert.Equal(1, Count(window, ".LoadTab("));
         var load = TestSource.Body(TestSource.Read("UI", "InputBar.cs"), "public void LoadTab(TabDefinition tab, bool follow = true)");
-        Before(load, "if (!keep.TabChanged(follow)) return;", "channel =");
+        Before(load, "if (!keep.TabChanged(follow, tab)) return;", "channel =");
         var close = TestSource.Body(TestSource.Read("UI", "ChatUi.cs"), "void CloseTellTab(");
         Assert.Contains("TellTabs.Hide(s.Tabs, s.HiddenTellTabs, tabId)", close);
     }
@@ -119,7 +119,7 @@ public class InputAimTests
         // every other automatic change: a tab change goes through LoadTab's follow flag; the automatic channel only
         // while the box is empty (BoxBusy counts the typed text)
         var load = TestSource.Body(input, "public void LoadTab(TabDefinition tab, bool follow = true)");
-        var gate = load.IndexOf("if (!keep.TabChanged(follow)) return;", StringComparison.Ordinal);
+        var gate = load.IndexOf("if (!keep.TabChanged(follow, tab)) return;", StringComparison.Ordinal);
         Assert.True(gate > 0, "LoadTab returns before it touches the channel or person when the line is kept");
         Assert.True(gate < load.IndexOf("channel =", StringComparison.Ordinal));
         Assert.True(gate < load.IndexOf("tellTarget =", StringComparison.Ordinal));

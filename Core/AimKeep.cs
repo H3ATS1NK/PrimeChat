@@ -21,10 +21,14 @@ public sealed class AimKeep
     /// <summary>True while a typed line keeps its own channel and person.</summary>
     public bool Kept { get; private set; }
 
+    private TabDefinition? originalTab;
+    public TabDefinition? CommandTab(TabDefinition? shown) => Kept ? originalTab : shown;
+
     /// <summary>The tab on screen changed. follow: InputAim.FollowsTab's answer. Returns follow: true when the box takes the
     /// new tab's channel and person now.</summary>
-    public bool TabChanged(bool follow)
+    public bool TabChanged(bool follow, TabDefinition? tab = null)
     {
+        if (follow) originalTab = tab;
         Kept = !follow;
         return follow;
     }
