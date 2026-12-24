@@ -7,7 +7,7 @@ using System.Text;
 namespace PrimeChat.Core;
 
 /// <summary>A line typed in the desktop window and confirmed with Enter, waiting for the framework thread.</summary>
-public sealed record DesktopSend(int Id, SendChannel Channel, string? Target, string Text, long QueuedAtMs);
+public sealed record DesktopSend(int Id, SendChannel Channel, string? Target, string Text, long QueuedAtMs, long Revision = 0, long? Reply = null);
 
 /// <summary>
 /// Sends from the desktop window's thread to the framework thread: one line at a time (a second Enter while one is
@@ -26,14 +26,14 @@ public sealed class DesktopSendQueue
     public bool Busy { get { lock (gate) return pending != null; } }
 
     /// <summary>Window thread: queue a confirmed line. False (nothing queued) while the previous one is still waiting.</summary>
-    public bool TryQueue(SendChannel channel, string? target, string text, long nowMs, out int id)
+    public bool TryQueue(SendChannel channel, string? target, string text, long nowMs, out int id, long revision = 0, long? reply = null)
     {
         lock (gate)
         {
             id = 0;
             if (pending != null) return false;
             id = ++nextId;
-            pending = new DesktopSend(id, channel, target, text ?? "", nowMs);
+            pending = new DesktopSend(id, channel, target, text ?? "", nowMs, revision, reply);
             return true;
         }
     }
@@ -429,13 +429,14 @@ public static class DesktopRtf
 /// Null when the tab shows nothing that can be sent to (a System / Loot tab): the current channel stays.</summary>
 public static class DesktopChannels
 {
-    public static (SendChannel Channel, string? Target)? ForTab(IReadOnlyCollection<ChatChannel>? channels, string? tellPartner)
+    public static (SendChannel Channel, string? Target)? ForTab(IReadOnlyCollection<ChatChannel>? channels, string? tellPartner, SendChannel? preferred = null)
     {
         if (!string.IsNullOrWhiteSpace(tellPartner)) return (SendChannel.Tell, tellPartner.Trim());
         if (channels == null || channels.Count == 0) return null;
         var have = new HashSet<SendChannel>();
         foreach (var c in channels)
             if (SendChannels.FromIncoming(c) is { } s) have.Add(s);
+        if (preferred is { } p && p != SendChannel.Tell && have.Contains(p)) return (p, null);
         foreach (var s in SendChannels.All)
             if (have.Contains(s)) return (s, null);
         return null;

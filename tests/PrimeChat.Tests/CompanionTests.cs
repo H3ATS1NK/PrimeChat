@@ -394,20 +394,25 @@ public class CompanionInputTests
     }
 
     [Fact]
-    public void TellChannel_TargetGetsItsWorld()
+    public void TellChannel_RequiresAnExplicitWorldBeforeQueueing()
     {
-        var v = CompanionInput.Prepare(Send("hello", SendChannel.Tell, "Remy Quill"), true, 0, 0, Known, "Lich");
-        Assert.True(v.Ok);
-        Assert.Equal("/t Remy Quill@Ragnarok hello", Text(v.Line!));
-        var own = CompanionInput.Prepare(Send("hi", SendChannel.Tell, "Ann Lee"), true, 0, 0, Known, "Lich");
+        foreach (var target in new[] { "Remy Quill", "Ann Lee", "Ann", "Ann Lee@" })
+        {
+            var v = CompanionInput.Prepare(Send("hello", SendChannel.Tell, target), true, 0, 0, Known, "Lich");
+            Assert.False(v.Ok);
+            Assert.Equal(SendRejectReason.NoTellTarget, v.Line!.Reject);
+        }
+        var own = CompanionInput.Prepare(Send("hi", SendChannel.Tell, "Ann Lee@Lich"), true, 0, 0, Known, "Lich");
         Assert.Equal("/t Ann Lee@Lich hi", Text(own.Line!));
     }
 
     [Fact]
-    public void TypedTellCommand_GetsItsWorld()
+    public void TypedTellCommand_CannotSilentlyUseCachedWorld()
     {
         var v = CompanionInput.Prepare(Send("/tell Remy Quill thanks"), true, 0, 0, Known, "Lich");
-        Assert.Equal("/tell Remy Quill@Ragnarok thanks", Text(v.Line!));
+        Assert.False(v.Ok);
+        var explicitLine = CompanionInput.Prepare(Send("/tell Remy Quill@Phoenix thanks"), true, 0, 0, Known, "Lich");
+        Assert.Equal("/tell Remy Quill@Phoenix thanks", Text(explicitLine.Line!));
     }
 
     [Fact]
@@ -431,10 +436,7 @@ public class CompanionInputTests
     [InlineData("  spaced  ", SendChannel.Ls3, null)]
     public void SameLineAsTheInGameInput(string typed, SendChannel ch, string? to)
     {
-        // what InputBar did before the shared Prepare: WithWorld, CompleteCommand, Build
-        var target = ch == SendChannel.Tell ? TellTarget.WithWorld((to ?? "").Trim(), Known, "Lich") : null;
-        var t = typed.TrimStart().StartsWith('/') ? TellTarget.CompleteCommand(typed, Known, "Lich") : typed;
-        var old = OutgoingBuilder.Build(t, ch, target, null);
+        var old = OutgoingBuilder.Build(typed, ch, to, null);
         var shared = OutgoingBuilder.Prepare(typed, ch, to, null, Known, "Lich");
         var companion = CompanionInput.Prepare(Send(typed, ch, to), true, 0, 0, Known, "Lich");
         Assert.Equal(Text(old), Text(shared));

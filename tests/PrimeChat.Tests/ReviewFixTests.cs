@@ -340,8 +340,8 @@ public sealed class ReviewFixTests : IDisposable
     {
         Assert.False(TellTarget.SamePerson("Alice Doe@Phoenix", "Alice Doe@Lich"));
         Assert.True(TellTarget.SamePerson("Alice Doe@Phoenix", "alice doe@phoenix"));
-        Assert.True(TellTarget.SamePerson("Alice Doe", "Alice Doe@Phoenix"));
-        Assert.True(TellTarget.SamePerson("Alice Doe@Phoenix", "Alice Doe"));
+        Assert.False(TellTarget.SamePerson("Alice Doe", "Alice Doe@Phoenix"));
+        Assert.False(TellTarget.SamePerson("Alice Doe@Phoenix", "Alice Doe"));
         Assert.False(TellTarget.SamePerson("", "Alice Doe"));
 
         var s = new ChatStore(1000, new[] { TabPresets.TellTab("Alice Doe@Phoenix") }, autoTellTabs: true, maxTellTabs: 4);

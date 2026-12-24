@@ -263,7 +263,8 @@ public class TabLandingTests
         var (row, _, _) = Row();
         var l = new TabLanding();
         l.Frame("gen", row);
-        for (var i = 0; i < 100; i++) l.Frame("gen", row);
+        // Warm both paths measured below, including their first JIT and static initialization.
+        for (var i = 0; i < 100; i++) { l.Frame("gen", row); l.TakePick("gen"); }
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 10_000; i++) { l.Frame("gen", row); l.TakePick("gen"); }
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);

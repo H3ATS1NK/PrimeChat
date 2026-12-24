@@ -119,8 +119,9 @@ public class GameBoxTests
 
     [Theory]
     [InlineData(0u)]
-    [InlineData(505_057u)]    // collectable: the placeholder stays for the game
-    [InlineData(2_000_123u)]  // key item: the same
+    [InlineData(500_000u)]
+    [InlineData(1_000_000u)]
+    [InlineData(1_500_001u)]
     public void LinkedItem_NoneWhenPrimeChatCannotBuildIt(uint raw) => Assert.Null(GameBox.LinkedItem(raw, 0));
 
     [Fact]
@@ -172,7 +173,11 @@ public class GameBoxTests
         var focus = Code("Game", "InputFocus.cs");
         var handOver = TestSource.Body(focus, "private void HandOver(");
         Assert.Contains("if (GameBox.Contains(text, GameLinkWords.Item))", handOver);
-        Assert.Equal(Regex.Matches(handOver, @"->LinkedItem\b").Count, Regex.Matches(focus, @"->LinkedItem\b").Count); // nowhere else
+        var check = TestSource.Body(focus, "public bool NeedsNativeInput(");
+        Assert.True(check.IndexOf("GameBox.Contains(raw, GameLinkWords.Item)", StringComparison.Ordinal) >= 0);
+        Assert.True(check.IndexOf("GameBox.Contains(raw, GameLinkWords.Item)", StringComparison.Ordinal)
+            < check.IndexOf("->LinkedItem", StringComparison.Ordinal));
+        Assert.Equal(Regex.Matches(handOver + check, @"->LinkedItem\b").Count, Regex.Matches(focus, @"->LinkedItem\b").Count);
         var bar = TestSource.Body(Code("UI", "InputBar.cs"), "public void TakeFromGameBox(");
         Assert.Contains("ItemLinkPolicy.Allowed(ItemLinkSource.GameChatLink)", bar);
     }

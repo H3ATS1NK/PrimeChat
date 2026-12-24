@@ -183,7 +183,12 @@ public sealed class DesktopTabPicker
         foreach (var t in snapshot) if (TellTabs.IsShown(t)) row.Add(t);
         var same = row.Count == tabs.Count;
         for (var i = 0; same && i < row.Count; i++) same = Same(row[i], tabs[i]);
-        if (!same)
+        if (same)
+        {
+            // Keep selection and labels intact when only the active send channel changed.
+            for (int i = 0; i < row.Count; ++i) tabs[i].LastSendChannel = row[i].LastSendChannel;
+        }
+        else
         {
             tabs.Clear();
             labels.Clear();

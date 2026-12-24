@@ -44,24 +44,27 @@ internal sealed class ItemLinkOffers : IDisposable
             if (args.Target is not MenuTargetInventory target || target.TargetItem is not { } item || item.IsEmpty) return;
             var id = item.BaseItemId;
             var hq = item.IsHq;
+            var collectible = item.IsCollectable;
             if (id == 0) return;
             args.AddMenuItem(new MenuItem
             {
                 Name = new SeStringBuilder().AddText("Link in chat (Prime Chat)").Build(),
                 UseDefaultPrefix = true,
-                OnClicked = _ => Offer(id, hq),
+                OnClicked = _ => Offer(id, hq, collectible),
             });
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "inventory context menu"); }
     }
 
-    private void Offer(uint itemId, bool hq)
+    private void Offer(uint itemId, bool hq, bool collectible)
     {
         try
         {
             var ui = host.Ui;
             if (ui == null) return;
-            ui.OfferItemLink(host.MakeItemLink(itemId, hq), ItemLinkSource.InventoryLinkInChat);
+            if (host.MakeItemLink(itemId, hq, collectible) is { } link)
+                ui.OfferItemLink(link, ItemLinkSource.InventoryLinkInChat);
+            else ui.ReportNotSent("This item variant could not be verified. Use the game's Link action.");
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "offer item link"); }
     }

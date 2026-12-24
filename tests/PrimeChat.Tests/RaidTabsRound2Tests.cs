@@ -264,10 +264,10 @@ public class RaidTabsRound2Tests
                 var busy = rng.Next(4) == 0;
                 var snapshot = tabs.Select(t => t.LastSendChannel).ToArray();
                 d.Deliver(busy, s, tabs, tabs[0]);
-                if (busy && !snapshot.SequenceEqual(tabs.Select(t => t.LastSendChannel)))
-                    failures.Add($"run {run} step {step}: changed while the box was busy ({string.Join(", ", log)})");
+                if ((busy || !d.Settled) && !snapshot.SequenceEqual(tabs.Select(t => t.LastSendChannel)))
+                    failures.Add($"run {run} step {step}: changed while busy or unsettled ({string.Join(", ", log)})");
                 var cur = d.Decider.Current;
-                if (!loggedIn || busy || d.Decider.HasPending) continue;
+                if (!loggedIn || !d.Settled || busy || d.Decider.HasPending) continue;
                 if (cur is not (Placement.Outside or Placement.OutsideNoFc or Placement.Party)) continue;
                 foreach (var t in tabs)
                     if (t.LastSendChannel == SendChannel.Alliance && AutoChannel.Shows(t, SendChannel.Party))

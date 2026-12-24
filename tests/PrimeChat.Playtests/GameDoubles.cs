@@ -13,6 +13,7 @@ using Xunit;
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 namespace Dalamud.Bindings.ImGui { public struct ImTextureID; }
+namespace Dalamud.Utility { public enum ItemKind { Normal, Hq, Collectible, EventItem } }
 namespace Dalamud.Game.ClientState.GamePad { public enum GamepadButtons { None } }
 namespace Dalamud.Game.ClientState.Conditions { public enum ConditionFlag { BetweenAreas, BetweenAreas51 } }
 namespace Dalamud.Game.ClientState.Objects.SubKinds
@@ -185,7 +186,7 @@ namespace Dalamud.Game.Text.SeStringHandling
 {
     internal record SeString(string Text)
     {
-        public static SeString CreateItemLink(uint id, bool hq) => new($"[item:{id}:{hq}]");
+        public static SeString CreateItemLink(uint id, Dalamud.Utility.ItemKind kind) => new($"[item:{id}:{kind}]");
         public byte[] Encode() => Encoding.UTF8.GetBytes(Text);
     }
 }

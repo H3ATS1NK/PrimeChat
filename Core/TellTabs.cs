@@ -116,7 +116,9 @@ public static class TellTabs
                 changed = true;
             }
             else if (have.TellPartner != null && t.TellPartner != null && have.TellPartner != t.TellPartner
-                     && TellTarget.SamePerson(have.TellPartner, t.TellPartner))
+                     && (TellTarget.SamePerson(have.TellPartner, t.TellPartner)
+                         || (TellTarget.IsQualified(t.TellPartner) && !have.TellPartner.Contains('@')
+                             && t.TellPartner.StartsWith(have.TellPartner + "@", StringComparison.OrdinalIgnoreCase))))
             {
                 have.TellPartner = t.TellPartner;
                 have.LastTellTarget = t.LastTellTarget;

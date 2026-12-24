@@ -154,7 +154,7 @@ public class OutgoingTests
         Assert.True(clearlog.Ok);
         Assert.Equal("/s /clearlog", Text(clearlog));
 
-        Assert.Equal(" /t Remy Quill hi", TellTarget.CompleteCommand(" /t Remy Quill hi", n => n == "Remy Quill" ? "Ragnarok" : null, "Lich"));
+        Assert.Equal("/s /t Remy Quill hi", Text(OutgoingBuilder.Prepare(" /t Remy Quill hi", SendChannel.Say, null, null, _ => "Ragnarok", "Lich")));
     }
 
     [Fact]
@@ -227,14 +227,14 @@ public class OutgoingTests
     [Fact]
     public void PreparedBytes_MatchesWhatIsSent_AndKeepsCountingPastTheLimit()
     {
-        // the live counter and the send agree, for plain text, accents, a tell (with its added @World) and item links
+        // the live counter and the send agree, for plain text, accents, a tell (with its explicit @World) and item links
         var link = new PendingItemLink("[X]", 1, false, "X");
         var cases = new (string Typed, SendChannel Ch, string? Target, PendingItemLink[]? Links)[]
         {
             ("hello", SendChannel.Say, null, null),
             ("Grüße ça", SendChannel.Party, null, null),
             (new string('あ', 100), SendChannel.FreeCompany, null, null),
-            ("hi there", SendChannel.Tell, "Ann Lee", null),
+            ("hi there", SendChannel.Tell, "Ann Lee@Lamia", null),
             ("buy [X] please", SendChannel.Say, null, new[] { link }),
         };
         foreach (var c in cases)
@@ -244,7 +244,7 @@ public class OutgoingTests
             Assert.Equal(OutgoingBuilder.ByteCount(line), OutgoingBuilder.PreparedBytes(c.Typed, c.Ch, c.Target, c.Links, null, "Lamia"));
         }
         Assert.Equal(Encoding.UTF8.GetByteCount("/t Ann Lee@Lamia hi there"),
-            OutgoingBuilder.PreparedBytes("hi there", SendChannel.Tell, "Ann Lee", null, null, "Lamia"));
+            OutgoingBuilder.PreparedBytes("hi there", SendChannel.Tell, "Ann Lee@Lamia", null, null, "Lamia"));
         // over the limit: still counted (the counter shows how far over), but the send refuses it
         Assert.Equal(3 + 600, OutgoingBuilder.PreparedBytes(new string('b', 600), SendChannel.Say, null, null, null, "Lamia"));
         Assert.Equal(0, OutgoingBuilder.PreparedBytes("   ", SendChannel.Say, null, null, null, "Lamia"));
@@ -271,13 +271,15 @@ public class OutgoingTests
     public void ItemTokens_TwoLinksSameToken_TwoOccurrences_AndOrder()
     {
         var a = new PendingItemLink("[Potion]", 1, false, "Potion");
-        var b = new PendingItemLink("[Potion]", 1, true, "Potion");
+        var b = new PendingItemLink("[Potion]", 1, false, "Potion");
         var c = new PendingItemLink("[Ether]", 2, false, "Ether");
         var l = OutgoingBuilder.Build("[Ether] [Potion] [Potion]", SendChannel.Say, null, new[] { a, b, c });
         Assert.Equal(new[] { "/s ", "[Ether]", " ", "[Potion]", " ", "[Potion]" }, l.Parts.Select(p => p.Text));
         Assert.Same(c, l.Parts[1].Item);
         Assert.Same(a, l.Parts[3].Item);
         Assert.Same(b, l.Parts[5].Item);
+        var conflict = OutgoingBuilder.Build("[Potion]", SendChannel.Say, null, [a, b with { ItemId = 3 }]);
+        Assert.Equal(SendRejectReason.AmbiguousLink, conflict.Reject);
     }
 
     [Fact]
@@ -386,47 +388,52 @@ public class InputHistoryTests
 // 2026-12-06 tell world: the game refuses "/t First Last text" without @World, even to someone on your own world.
 public class TellWorldTests
 {
-    private static string? Known(string name) => name == "Remy Quill" ? "Ragnarok" : name == "Zoe Far" ? "Phoenix" : null;
-
     [Theory]
-    [InlineData("Remy Quill", "Remy Quill@Ragnarok")]        // seen in chat: their home world
-    [InlineData("Zoe Far", "Zoe Far@Phoenix")]            // seen on another world
-    [InlineData("Ann Lee", "Ann Lee@Lich")]               // never seen: your current world
-    [InlineData(" Ann Lee ", "Ann Lee@Lich")]
-    [InlineData("Ann Lee@Odin", "Ann Lee@Odin")]          // a world already given is kept
-    [InlineData("<t>", "<t>")]                            // placeholders and non-names unchanged
-    [InlineData("Ann", "Ann")]
-    public void TargetGetsAWorld(string target, string expected) =>
-        Assert.Equal(expected, TellTarget.WithWorld(target, Known, "Lich"));
+    [InlineData("Remy Quill", "Ragnarok")]
+    [InlineData("Zoe Far", "Phoenix")]
+    [InlineData("Ann Lee", null)]
+    [InlineData(" Ann Lee ", "Lich")]
+    [InlineData("<t>", null)]
+    [InlineData("Ann", "Lich")]
+    [InlineData("Alice Doe@", "Lich")]
+    public void SuggestionsDoNotAddressPrivateMessages(string target, string? seen)
+    {
+        var line = OutgoingBuilder.Prepare("private", SendChannel.Tell, target, null, _ => seen, "Lich");
+        Assert.Equal(SendRejectReason.NoTellTarget, line.Reject);
+    }
 
     [Fact]
-    public void NoWorldKnownLeavesTheTargetAlone()
+    public void AWorldlessTargetNeverConsultsAStaleNameCache()
     {
-        Assert.Equal("Ann Lee", TellTarget.WithWorld("Ann Lee", null, ""));
-        Assert.Equal("Ann Lee", TellTarget.WithWorld("Ann Lee", _ => throw new InvalidOperationException(), null));
-        Assert.Equal("Ann Lee", TellTarget.WithWorld("Ann Lee", _ => "Not A World", ""));
+        var line = OutgoingBuilder.Prepare("private", SendChannel.Tell, "Ann Lee", null, _ => throw new InvalidOperationException(), "");
+        Assert.False(line.Ok);
     }
 
     [Theory]
-    [InlineData("/t Remy Quill hello", "/t Remy Quill@Ragnarok hello")]
-    [InlineData("/tell Remy Quill thanks a lot", "/tell Remy Quill@Ragnarok thanks a lot")]
-    [InlineData("/T Ann Lee hi  there", "/T Ann Lee@Lich hi  there")]   // spacing of the message kept as typed
-    [InlineData("/t Remy Quill@Ragnarok hello", "/t Remy Quill@Ragnarok hello")]
-    [InlineData("/t <t> hi", "/t <t> hi")]
-    [InlineData("/r hi", "/r hi")]
-    [InlineData("/tp Ann Lee", "/tp Ann Lee")]                          // other commands untouched
-    [InlineData("/p Ann Lee hi", "/p Ann Lee hi")]
-    [InlineData("/t Ann", "/t Ann")]
-    public void TypedTellCommandGetsAWorld(string typed, string expected) =>
-        Assert.Equal(expected, TellTarget.CompleteCommand(typed, Known, "Lich"));
+    [InlineData("/t Remy Quill hello", false)]
+    [InlineData("/tell Remy Quill thanks a lot", false)]
+    [InlineData("/T Ann Lee hi  there", false)]
+    [InlineData("/t Remy Quill@Ragnarok hello", true)]
+    [InlineData("/t <t> hi", false)]
+    [InlineData("/r hi", true)]
+    [InlineData("/tp Ann Lee", true)]
+    [InlineData("/p Ann Lee hi", true)]
+    [InlineData("/t Ann", false)]
+    public void TypedCommandsNeverAcquireAnInferredWorld(string typed, bool allowed)
+    {
+        var line = OutgoingBuilder.Prepare(typed, SendChannel.Party, null, null, _ => "Phoenix", "Lich");
+        Assert.Equal(allowed, line.Ok);
+        if (allowed) Assert.Equal(typed, line.PreviewText);
+    }
 
     [Fact]
-    public void CompletedTellBuildsTheLineTheGameAccepts()
+    public void ExplicitWorldWinsOnBothPaths()
     {
-        var line = OutgoingBuilder.Build(TellTarget.CompleteCommand("/t Remy Quill hello", Known, "Lich"), SendChannel.Say, null, null);
+        const string typed = "/t Remy Quill@Ragnarok hello";
+        var line = OutgoingBuilder.Prepare(typed, SendChannel.Say, null, null, _ => "Phoenix", "Lich");
         Assert.True(line.Ok);
-        Assert.Equal("/t Remy Quill@Ragnarok hello", string.Concat(line.Parts.Select(p => p.Text)));
-        var viaChannel = OutgoingBuilder.Build("hello", SendChannel.Tell, TellTarget.WithWorld("Remy Quill", Known, "Lich"), null);
-        Assert.Equal("/t Remy Quill@Ragnarok hello", string.Concat(viaChannel.Parts.Select(p => p.Text)));
+        Assert.Equal(typed, line.PreviewText);
+        var viaChannel = OutgoingBuilder.Prepare("hello", SendChannel.Tell, "Remy Quill@Ragnarok", null, _ => "Phoenix", "Lich");
+        Assert.Equal(typed, viaChannel.PreviewText);
     }
 }

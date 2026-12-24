@@ -25,7 +25,7 @@ public sealed class FilterRule
 /// <summary>
 /// One tab. Persisted in the plugin config. The UI edits these; the ChatStore routes with compiled copies (TabMatcher).
 /// Matching (A implements): channel in Channels (for tell tabs: Channels must contain the tell channel AND the
-/// message partner equals TellPartner, case-insensitive, world compared when both known) -> then any enabled
+/// message partner equals TellPartner, case-insensitive, world required for a qualified tab) -> then any enabled
 /// Exclude rule that matches rejects -> then if any enabled Include rules exist, at least one must match.
 /// Invalid regex rules never match (and TabMatcher reports them). Rules with an empty pattern are ignored.
 /// </summary>
@@ -199,7 +199,8 @@ public sealed class TabMatcher
             {
                 if (!Channels.IsTell(m.Channel)) return false;
                 if (!string.Equals(m.SenderName, partnerName, StringComparison.OrdinalIgnoreCase)) return false;
-                if (partnerWorld.Length > 0 && m.SenderTellWorld.Length > 0
+                if (partnerWorld.Length == 0 && m.SenderWorld.Length > 0) return false;
+                if (partnerWorld.Length > 0
                     && !string.Equals(m.SenderTellWorld, partnerWorld, StringComparison.OrdinalIgnoreCase)) return false;
             }
             foreach (var r in excludes)

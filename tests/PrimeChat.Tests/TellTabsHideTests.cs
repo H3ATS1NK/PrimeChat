@@ -129,7 +129,8 @@ public class TellTabsHideTests
         ann.Name = "Ann (crafter)";
         var shown = new List<TabDefinition> { Tab("gen", ChatChannel.Say), ann };
         TellTabs.EndSession(shown, hidden);
-        var back = TellTabs.Show(shown, hidden, null, "Ann Lee")!; // ChatUi.OpenTellTab
+        Assert.Null(TellTabs.Show(shown, hidden, null, "Ann Lee"));
+        var back = TellTabs.Show(shown, hidden, null, "Ann Lee@Northwind")!; // ChatUi.OpenTellTab
         Assert.Equal(ann.Id, back.Id);
         Assert.Equal("Ann (crafter)", back.Name);
         Assert.Equal(1, shown.IndexOf(back));
@@ -284,14 +285,14 @@ public class TellTabsHideTests
     [Fact]
     public void The_saved_row_takes_a_tab_back_at_its_old_place_and_drops_its_hidden_twin()
     {
-        var ann = TabPresets.TellTab("Ann Lee");
+        var ann = TabPresets.TellTab("Ann Lee@Northwind");
         ann.Name = "Bestie";
         var shown = new List<TabDefinition> { Tab("gen", ChatChannel.Say), ann, Tab("party", ChatChannel.Party) };
         var hidden = new List<TabDefinition>();
         var s = new ChatStore(1000, shown, hiddenTellTabs: hidden);
         TellTabs.Hide(shown, hidden, ann.Id);
         s.SetTabs(shown, hidden);
-        s.Add(In("Ann Lee", "Northwind", "back")); // the store shows it again and learns the world
+        s.Add(In("Ann Lee", "Northwind", "back")); // the store shows the same qualified partner again
         var made = new List<TabDefinition>();
         Assert.True(s.TryTakeCreatedTabs(made));
 

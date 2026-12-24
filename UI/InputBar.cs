@@ -98,6 +98,9 @@ internal sealed class InputBar
     private string? pendingAppend;
     private string? pendingReplace;
     private string? stagedRemainder;
+    private long stagedRevision;
+    private long? splitRevision;
+    private MapPin? draftPin;
     private int channelStep;
     private readonly SlashIntent slash = new(); // the '/' key started a command (Core/SlashIntent.cs)
     private int gameKeyFrames;
@@ -174,6 +177,24 @@ internal sealed class InputBar
     /// <summary>Switch to a tell to target and focus the input. Nothing is sent.</summary>
     public void StartTell(string target) => SetChannel(SendChannel.Tell, target, true);
 
+    internal void ClearSession()
+    {
+        stagedRemainder = null;
+        splitRevision = null;
+        draftPin = null;
+        tellTarget = "";
+        tabId = null;
+        tabPartner = null;
+        text = "";
+        pendingAppend = pendingReplace = null;
+        pending.Clear();
+        pendingAt.Clear();
+        history = new InputHistory(history.Capacity);
+        once.Cancel();
+        keep.HandPick();
+        slash.Reset();
+    }
+
     public void SetChannel(SendChannel c, string? target, bool focus)
     {
         keep.HandPick(); // the player's pick: a kept line's keep ends, nothing re-aims
@@ -209,7 +230,7 @@ internal sealed class InputBar
     /// item placeholder becomes the linked item as one of this box's item links (Core/GameBox.cs; ItemLinkSource.GameChatLink),
     /// up to the usual ten; other placeholders ("&lt;flag&gt;" ...) stay as text and the game fills them in on send.
     /// </summary>
-    public void TakeFromGameBox(string boxText, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus, bool isLink = true)
+    public void TakeFromGameBox(string boxText, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus, bool isLink = true, MapPin? selectedPin = null)
     {
         var t = isLink ? (boxText ?? "").Trim() : (boxText ?? "").TrimStart('\r', '\n');
         if (t.Length == 0) return;
@@ -219,6 +240,7 @@ internal sealed class InputBar
         pending.AddRange(added);
         var current = text;
         // The same link again (each Ctrl+right-click on the map writes "<flag>"): the line already has it.
+        if (ui.Host.HasFlag(t)) draftPin = selectedPin;
         if (isLink && added.Count == 0 && GameBox.EndsWithSame(current, t)) return;
         var sep = current.Length == 0 || char.IsWhiteSpace(current[^1]) ? "" : " ";
         var trail = isLink || added.Count > 0 ? " " : "";
@@ -227,12 +249,14 @@ internal sealed class InputBar
         if (current.Trim().Length > 0 && (isLink || added.Count > 0)) ui.SetStatus("Added to the end of your line.", StatusKind.Info);
     }
 
+    internal bool RoomForItem => pending.Count < MaxLinks;
     private const int MaxLinks = 10;
 
     /// <summary>Appends plain text (such as "&lt;flag&gt;") at the end of the input and focuses it.</summary>
     public void InsertPlainText(string s)
     {
         if (string.IsNullOrEmpty(s)) return;
+        if (ui.Host.HasFlag(s)) draftPin = ui.Host.CurrentPin;
         var sep = text.Length == 0 || text.EndsWith(' ') ? "" : " ";
         Append(sep + s + " ");
         focusRequested = true;
@@ -282,7 +306,7 @@ internal sealed class InputBar
         }
         if (tab.TellPartner == null || tab.TellPartner == tabPartner) return;
         tabPartner = tab.TellPartner;
-        if (channel == SendChannel.Tell) tellTarget = tab.TellPartner.Trim();
+        if (channel == SendChannel.Tell && text.Length == 0 && pendingAppend == null && pendingReplace == null) tellTarget = tab.TellPartner.Trim();
     }
 
     public void CycleChannel(int dir)
@@ -317,14 +341,13 @@ internal sealed class InputBar
     {
         if (history.Capacity != Math.Max(1, ui.Host.Settings.InputHistorySize))
         {
-            var old = history.Snapshot();
-            history = new InputHistory(ui.Host.Settings.InputHistorySize);
-            foreach (var l in old) history.Add(l);
+            history.Resize(ui.Host.Settings.InputHistorySize);
         }
 
         try { StepAutoChannel(); } catch (Exception ex) { ui.ReportError(ex, "auto channel"); }
 
         if (pending.Count > 0) DrawChips();
+        if (draftPin != null && pendingAppend == null && pendingReplace == null && !ui.Host.HasFlag(text)) draftPin = null;
         if (stagedRemainder != null) DrawStagedRemainderChip();
 
         var pal = ui.Theme.Palette;
@@ -577,7 +600,8 @@ internal sealed class InputBar
         const string oocLbl = "(( OOC ))";
         var oocTs = ImGui.CalcTextSize(oocLbl);
         var oocW = oocTs.X + 12f * sc;
-        var hasSplit = liveBytes > OutgoingBuilder.MaxBytes;
+        var hasSplit = liveBytes > OutgoingBuilder.MaxBytes && stagedRemainder == null &&
+            !text.TrimStart().StartsWith('/') && draftPin == null && pendingReplace == null && pendingAppend == null;
         const string splitLbl = "Split post";
         var splitTs = hasSplit ? ImGui.CalcTextSize(splitLbl) : Vector2.Zero;
         var splitW = hasSplit ? splitTs.X + 14f * sc : 0f;
@@ -592,27 +616,26 @@ internal sealed class InputBar
             var sp1 = sp0 + new Vector2(splitW, rowH);
             if (ImGui.InvisibleButton("##rp_split", new Vector2(splitW, rowH)))
             {
-                var overhead = Math.Max(0, OutgoingBuilder.PreparedBytes("x", channel, tellTarget, null, ui.Host.KnownWorld, ui.Host.LocalWorldName, pendingAt) - 1)
-                    + pending.Count * OutgoingBuilder.ItemLinkByteCost + pendingAt.Count * OutgoingBuilder.AutoTranslateByteCost;
-                var maxBody = Math.Max(48, OutgoingBuilder.MaxBytes - overhead);
-                if (RpPostSplitter.TrySplit(text, maxBody, out var first, out var rest))
+                if (AddressedPost.Split(text, channel, tellTarget, pending, pendingAt) is { } parts)
                 {
-                    text = first;
-                    stagedRemainder = rest;
+                    text = parts.First;
+                    stagedRemainder = parts.Next;
+                    stagedRevision = ui.Host.DeliveryRevision;
+                    splitRevision = stagedRevision;
                     focusRequested = true;
                     moveCursorToEnd = true;
-                    ui.SetStatus("Split cleanly at a sentence boundary. Review Part 1 and press Enter; Part 2 is staged above.", StatusKind.Info);
+                    ui.SetStatus("Both parts keep the original destination. Review each part and press Enter separately.", StatusKind.Info);
                 }
                 else
                 {
-                    ui.SetStatus("Could not split neatly below 500 bytes.", StatusKind.Warning);
+                    ui.SetStatus("Keep links in the first part, include a tell world and fit the post into two messages.", StatusKind.Warning);
                 }
             }
             var spHov = ImGui.IsItemHovered();
             dl.AddRectFilled(sp0, sp1, Theme.Pack(spHov ? pal.AccentMed : pal.AccentSoft), round);
             dl.AddRect(sp0, sp1, Theme.Pack(pal.AccentBorder), round);
             dl.AddText(new Vector2(sp0.X + 7f * sc, rowY + (rowH - splitTs.Y) * 0.5f), Theme.Pack(pal.Accent), splitLbl);
-            ui.Theme.Tooltip("Safely splits your long RP post at a sentence boundary into Part 1 + staged Part 2. You press Enter to send each part.");
+            ui.Theme.Tooltip("Split into two addressed messages. Review and confirm each one.");
             rightX += splitW + 6f * sc;
         }
 
@@ -641,9 +664,12 @@ internal sealed class InputBar
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(pal.Accent, "Next part ready (" + stagedRemainder.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chars):");
         ImGui.SameLine();
-        if (ui.Theme.SmallButton("Load into box##rp_loadnext"))
+        if (ui.Theme.SmallButton("Load into box##rp_loadnext",
+            disabled: text.Length != 0 || pendingReplace != null || pendingAppend != null ||
+                pending.Count > 0 || pendingAt.Count > 0))
         {
             text = stagedRemainder;
+            splitRevision = stagedRevision;
             stagedRemainder = null;
             focusRequested = true;
             moveCursorToEnd = true;
@@ -874,6 +900,8 @@ internal sealed class InputBar
         }
     }
 
+    private SendChannel? warnedChannel;
+
     /// <summary>
     /// Auto channel, once per draw (the game thread; the facts were read in the framework update). A change waits while
     /// the box holds anything or has the keyboard (AutoChannelDriver.BoxBusy); it is applied to every tab that shows the
@@ -883,14 +911,22 @@ internal sealed class InputBar
     private void StepAutoChannel()
     {
         var host = ui.Host;
-        var boxBusy = AutoChannelDriver.BoxBusy(text.Length, pending.Count, pendingAppend != null || pendingReplace != null,
+        var boxBusy = AutoChannelDriver.BoxBusy(text.Length, pending.Count + pendingAt.Count, pendingAppend != null || pendingReplace != null || stagedRemainder != null,
             active, focusRequested || slash.Waiting || slash.PendingInsert || gameKeyFrames > 0);
         var step = auto.Deliver(boxBusy, host.Settings, host.Settings.Tabs, ui.CurrentTab);
         if (step.TabsChanged) ui.Changed(false, layout: false);
+        var facts = host.GroupFacts;
+        var effective = step.CurrentChannel ?? channel;
+        if (!facts.Ready || facts.CanUse(effective)) warnedChannel = null;
+        else if (warnedChannel != effective)
+        {
+            warnedChannel = effective;
+            ui.SetStatus(SendChannels.Label(effective) + " is unavailable. Check your channel before sending.", StatusKind.Warning);
+        }
         if (step.CurrentChannel is not { } c) return;
         once.Cancel();
         channel = c;
-        ui.SetStatus(step.Line ?? "", StatusKind.Info);
+        if (warnedChannel == null) ui.SetStatus(step.Line ?? "", StatusKind.Info);
     }
 
     private string? hintCustomName;
@@ -978,6 +1014,13 @@ internal sealed class InputBar
             return;
         }
 
+        if (splitRevision.HasValue && splitRevision != ui.Host.DeliveryRevision)
+        {
+            splitRevision = ui.Host.DeliveryRevision;
+            ui.SetStatus(DeliveryContext.Changed, StatusKind.Warning);
+            return;
+        }
+
         var isCommand = typed.StartsWith('/');
         // 2026-12-06 tell world: the game wants "First Last@World" on every typed tell, own world included. Prepare is
         // shared with the companion window, so both inputs turn a typed line into the same OutgoingLine.
@@ -991,11 +1034,13 @@ internal sealed class InputBar
             return;
         }
 
+        if (draftPin != null) line = line with { Pin = draftPin };
         var result = ui.Host.Send(line); // the input box's only call of IChatHost.Send
         if (result.Ok)
         {
-            history.Add(typed.TrimEnd());
-            history.ResetCursor();
+            draftPin = null;
+            splitRevision = null;
+            history.Add((!isCommand || OutgoingBuilder.IsMeAction(typed)) && route.Channel == SendChannel.Tell ? line.PreviewText : typed.TrimEnd(), pending, pendingAt);
             text = "";
             pendingAppend = null;
             pendingReplace = null;
@@ -1021,10 +1066,11 @@ internal sealed class InputBar
     private static string RejectText(SendRejectReason r) => r switch
     {
         SendRejectReason.Empty => "Nothing to send.",
+        SendRejectReason.AmbiguousLink or SendRejectReason.InvalidChannel => OutgoingBuilder.Describe(r),
         SendRejectReason.UnsupportedDiceChannel => OutgoingBuilder.Describe(r),
         SendRejectReason.TooLong => "Too long: the game allows 500 bytes per line (an item link counts about 80). Nothing was cut or sent.",
         SendRejectReason.InvalidCharacters => "Line breaks and control characters can't be sent. Nothing was sent.",
-        SendRejectReason.NoTellTarget => "Who should the tell go to? Enter First Last (or First Last@World) next to the channel.",
+        SendRejectReason.NoTellTarget => "Enter First Last@World or choose a recent partner. The draft is still here.",
         _ => "Not sent.",
     };
 
@@ -1082,9 +1128,14 @@ internal sealed class InputBar
                         break;
                     }
                     var next = data.EventKey == ImGuiKey.UpArrow
-                        ? history.Older(Encoding.UTF8.GetString(data.BufTextSpan))
+                        ? history.Older(Encoding.UTF8.GetString(data.BufTextSpan), pending, pendingAt)
                         : history.Newer();
-                    if (next != null) Replace(data, next);
+                    if (next != null)
+                    {
+                        Replace(data, next);
+                        draftPin = null;
+                        history.RestoreLinks(pending, pendingAt);
+                    }
                     break;
                 }
                 case ImGuiInputTextFlags.CallbackEdit:
@@ -1097,6 +1148,7 @@ internal sealed class InputBar
                     var cursorBytes = Math.Clamp(data.CursorPos, 0, data.BufTextLen);
                     var cursorChars = Encoding.UTF8.GetCharCount(data.BufTextSpan.Slice(0, cursorBytes));
                     var repaired = CompletionIndex.RepairEdit(text, cur, pendingAt, ref cursorChars);
+                pendingAt.RemoveAll(p => !repaired.Contains(p.Token, StringComparison.Ordinal));
                     if (!string.Equals(repaired, cur, StringComparison.Ordinal))
                     {
                         data.DeleteChars(0, data.BufTextLen);

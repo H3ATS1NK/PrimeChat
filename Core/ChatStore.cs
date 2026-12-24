@@ -157,7 +157,7 @@ public sealed class ChatStore
                 if (matched && t.Def.TellPartner != null)
                 {
                     routedToTellTab = true;
-                    // A tell tab saved as "First Last" (no world) learns the world from the first line that has one, so
+                    // A legacy bare tab may learn a confirmed local-world partner from a matching line, so
                     // a later tell from that tab goes to that person and never to a namesake on another world.
                     if (t.Def.TellPartner.IndexOf('@') < 0 && message.SenderWorld.Length == 0 && message.SenderTellWorld.Length > 0)
                     {
@@ -622,6 +622,24 @@ public sealed class ChatStore
             if (pick!.Id == last) continue;
             last = pick.Id;
             into.Add(pick);
+        }
+    }
+
+    // A channel selection does not rebuild message filters. Keep the desktop snapshot current too.
+    public void SyncSendChannels(IEnumerable<TabDefinition> settings)
+    {
+        lock (gate)
+        {
+            foreach (var source in settings)
+            {
+                if (source == null || source.TellPartner != null) continue;
+                foreach (var tab in tabs)
+                {
+                    if (tab.Def.Id != source.Id) continue;
+                    tab.Def.LastSendChannel = source.LastSendChannel;
+                    break;
+                }
+            }
         }
     }
 

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.System.String;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using PrimeChat.Contracts;
@@ -20,7 +21,7 @@ namespace PrimeChat.Game;
 /// (if the game's sanitiser would change a single byte, the line is refused, not sent); never retries; at most one
 /// line per frame and 5 per 3 seconds; one line is processed per framework tick.
 /// </summary>
-internal sealed unsafe class ChatSender
+internal sealed unsafe class ChatSender(DeliveryChecks checks)
 {
     /// <summary>Exactly the flags the design names (DESIGN §6.3 step 2); verify in game that accents survive (§8.3.2).</summary>
     private const AllowedEntities TextFlags = AllowedEntities.UppercaseLetters | AllowedEntities.LowercaseLetters
@@ -30,7 +31,8 @@ internal sealed unsafe class ChatSender
     private const long WindowMs = 3000;
 
     // each line with who to tell when the game took it or it was dropped (framework thread; callbacks never throw into Drain)
-    private readonly Queue<(byte[] Bytes, Action<bool, string>? Done)> queue = new();
+    private sealed record Confirmed(byte[] Bytes, OutgoingLine Line, long Revision, long? Reply, long At, Action<bool, string>? Done);
+    private readonly Queue<Confirmed> queue = new();
     private readonly Queue<long> recent = new();
     private long lastQueuedFrame = -1;
 
@@ -51,11 +53,16 @@ internal sealed unsafe class ChatSender
             return new SendResult(SendStatus.RateLimited, SendRejectReason.None, "Slow down: at most 5 lines in 3 seconds. Not sent; press Enter again in a moment.");
 
         byte[] bytes;
-        try { bytes = Encode(line); }
+        try
+        {
+            if (checks.Refusal(line) is { } refusal)
+                return new SendResult(SendStatus.Refused, SendRejectReason.None, refusal);
+            bytes = Encode(line);
+        }
         catch (Exception ex)
         {
             BridgeLog.Warn(ex, "send: encode");
-            return new SendResult(SendStatus.Refused, SendRejectReason.None, "Could not build the item link: not sent.");
+            return new SendResult(SendStatus.Refused, SendRejectReason.None, "Could not verify or encode the message. Nothing was sent.");
         }
         if (bytes.Length == 0)
             return new SendResult(SendStatus.Rejected, SendRejectReason.Empty, "Nothing to send.");
@@ -72,7 +79,8 @@ internal sealed unsafe class ChatSender
         if (!unchanged)
             return new SendResult(SendStatus.Refused, SendRejectReason.InvalidCharacters, "The game would change this text (unsupported characters): not sent.");
 
-        queue.Enqueue((bytes, done));
+        queue.Enqueue(new Confirmed(bytes, line, checks.Context.Revision,
+            DeliveryContext.IsReply(line.PreviewText) ? checks.Context.LastReply : null, now, done));
         recent.Enqueue(now);
         lastQueuedFrame = frame;
         return new SendResult(SendStatus.Queued, SendRejectReason.None, "");
@@ -82,12 +90,23 @@ internal sealed unsafe class ChatSender
     public void Drain()
     {
         if (queue.Count == 0) return;
-        var (bytes, done) = queue.Dequeue();
+        var (bytes, line, revision, reply, queuedAt, done) = queue.Dequeue();
         Utf8String* s = null;
         var handed = false; // ProcessChatBoxEntry was called: never report "not sent" after that
         try
         {
             if (!Svc.ClientState.IsLoggedIn) { Tell(done, false, LoggedOutText); return; } // logged out in between: drop, never re-send later
+            if (revision != checks.Context.Revision || (reply.HasValue && reply != checks.Context.LastReply) ||
+                Environment.TickCount64 - queuedAt > CompanionInput.MaxWaitMs)
+            {
+                Tell(done, false, DeliveryContext.Changed);
+                return;
+            }
+            if (checks.Refusal(line) is { } refusal)
+            {
+                Tell(done, false, refusal);
+                return;
+            }
             var ui = UIModule.Instance();
             if (ui == null) { BridgeLog.Info("send: UIModule not available, line dropped"); Tell(done, false, NotReadyText); return; }
             s = Utf8String.FromSequence(bytes);
@@ -131,7 +150,9 @@ internal sealed unsafe class ChatSender
         {
             if (part.Item is { } item)
             {
-                var b = SeString.CreateItemLink(item.ItemId, item.Hq).Encode();
+                var b = SeString.CreateItemLink(item.ItemId,
+                    item.ItemId >= 2_000_000 ? ItemKind.EventItem : item.Collectible ? ItemKind.Collectible :
+                    item.Hq ? ItemKind.Hq : ItemKind.Normal).Encode();
                 ms.Write(b, 0, b.Length);
             }
             else if (part.AutoTranslate is { } at)

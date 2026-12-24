@@ -255,7 +255,7 @@ public class AutoChannelTests
         new object[] { DutyKind.OneParty,  true,  false, true,  Placement.Party },
         new object[] { DutyKind.OneParty,  false, false, true,  Placement.Hold },     // Trust / Duty Support / Explorer / solo
         new object[] { DutyKind.Alliance,  true,  true,  true,  Placement.Alliance },
-        new object[] { DutyKind.Alliance,  true,  false, true,  Placement.Alliance }, // the sheet says alliance raid: a flag reading false does not win
+        new object[] { DutyKind.Alliance,  true,  false, true,  Placement.Party }, // actual membership wins
         new object[] { DutyKind.Alliance,  false, false, true,  Placement.Hold },
         new object[] { DutyKind.Alliance,  false, true,  true,  Placement.Alliance },
         new object[] { DutyKind.Field,     true,  false, true,  Placement.Party },
@@ -367,7 +367,7 @@ public class AutoChannelTests
             .Where(f => !new[] { "tests", "obj", "bin", "scratch" }.Any(d => f.Contains(Path.DirectorySeparatorChar + d + Path.DirectorySeparatorChar)))
             .Where(f => File.ReadAllText(f).Contains("groupWatch.Read(") || File.ReadAllText(f).Contains("Svc.Party"))
             .Select(Path.GetFileName).OrderBy(x => x).ToArray();
-        Assert.Equal(new[] { "ChatHost.cs", "GroupWatch.cs" }, all);
+        Assert.Equal(new[] { "ChatEnvironment.cs", "ChatHost.cs", "GroupWatch.cs" }, all);
     }
 
     // ------------------------------------------------------------------ the duty table (sheet values, two sources)

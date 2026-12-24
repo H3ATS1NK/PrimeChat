@@ -170,15 +170,12 @@ internal sealed unsafe class InputFocus
             ChannelCalls++;
             LastChannel = channel;
             // a channel change with a person attached is a tell: the person is the one passed in (never a stale field);
-            // the world comes from the game's tell target only when that is the same person
+            // A matching name on a previous shell target does not establish this target’s world.
             var who = target != null ? target->ToString().Trim() : "";
             if (who.Length > 0 && self != null)
             {
                 ChannelTellCalls++;
-                ushort wid = 0;
-                var at = who.IndexOf('@');
-                if (at < 0 && string.Equals(self->TellName.ToString().Trim(), who, StringComparison.OrdinalIgnoreCase)) wid = self->TellWorldId;
-                gameTell = (who, wid);
+                gameTell = (who, 0);
                 gameTellFromHook = false; // gets the same quiet periods as the poll (our own "/t" sends, incoming tells)
                 channelKey.Note(0, 0, false, Environment.TickCount64); // a tell: no channel key waits
             }
@@ -214,8 +211,7 @@ internal sealed unsafe class InputFocus
         if (now - loginSeenAt < LoginQuietMs) return;
         if (!fromContextMenu && (now - ownSendAt < OwnSendQuietMs || now - incomingAt < OwnSendQuietMs)) return;
         if (ui == null || !nativeHidden || !s.RedirectGameChatKey) return;
-        var world = t.WorldId != 0 && t.WorldId != localWorldId ? worldName(t.WorldId) : "";
-        var target = TellTarget.Format(t.Name, world);
+        var target = TellTarget.FromNative(t.Name, t.WorldId, worldName);
         if (!TellTarget.TryParse(target, out _, out _)) return;
         GameSendTellsTaken++;
         lastNativeTell = target; // the Enter redirect that follows sees no "new" tell and only focuses
@@ -261,7 +257,7 @@ internal sealed unsafe class InputFocus
     // ---------------- Enter redirect ----------------
 
     public void UpdateRedirect(bool nativeHidden, ChatSettings s, IChatUi? ui, uint localWorldId, Func<uint, string> worldName,
-        Func<uint, bool, PendingItemLink> makeLink)
+        Func<uint, bool, bool, PendingItemLink?> makeLink)
     {
         try { WatchStraySlash(nativeHidden, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "the game's chat box after a '/'"); }
         var tell = NativeTellTarget(localWorldId, worldName);
@@ -412,16 +408,52 @@ internal sealed unsafe class InputFocus
     }
 
     // ---------------- what the game writes into its own chat box ----------------
-    // 2026-12-12 (a player: "can't link stuff with pchat, enters the link in vanilla"). The game's Link (an item, the map
-    // flag, a quest, a status, a Party Finder listing) writes a placeholder ("<item>" ...) into the game's own chat box,
-    // which the game fills in when the line is sent. Prime Chat's input sends through the same game call
-    // (UIModule.ProcessChatBoxEntry), so the placeholder works there too; an item placeholder becomes one of Prime Chat's
-    // own item links at once (the game keeps only one linked item; Prime Chat's line can hold several). Two cases:
-    //  - Prime Chat owns the input (the game's chat hidden, its chat key opening Prime Chat): everything in the hidden box
-    //    moves, focused or not (UpdateRedirect, TakeIdleBox). Nothing stays there unseen, nothing is sent from there.
-    //  - Otherwise, with Prime Chat open and GameLinksToPrimeChat on: a box that was empty and now holds only link
-    //    placeholders (what the Link writes, never a typed line) moves (UpdateGameLinks). A box the player is typing in
-    //    is left alone.
+    // Check before hiding, clearing or redirecting the native editor. Temporary tell context and
+    // mutable agent-only links cannot be reconstructed from their text. Preserve the whole draft.
+    private bool nativeDraft;
+
+    public bool NeedsNativeInput(DeliveryContext context, IChatUi? ui, Func<uint, bool, bool, PendingItemLink?> makeLink)
+    {
+        if (!context.Group.Ready || context.NativeTells) return true;
+        var agent = AgentChatLog.Instance();
+        var tell = gameTell != null || (agent != null && (int)agent->CurrentChannel == 0);
+        var addon = Svc.GameGui.GetAddonByName(ChatLogName);
+        var chat = addon.IsNull ? null : (AddonChatLog*)addon.Address;
+        if (chat == null || chat->TextInput == null) return true;
+        if (chat->TextInput->AtkComponentInputBase.RawString.AsSpan().IsEmpty)
+        {
+            nativeDraft = false;
+            return context.KeepNative(tell, "");
+        }
+        // Once deferred, a partly edited draft stays with the game through the rest of the edit.
+        if (nativeDraft) return true;
+
+        var raw = BoxText(chat).TrimStart();
+        // A dynamic target such as /tell <t> needs the native parser and its current target.
+        if (TellTarget.IsCommand(raw[..OutgoingBuilder.CommandEnd(raw)]) && raw.Contains('<')) return true;
+        if (raw.Length == 0 || context.KeepNative(tell, raw) || GameBox.Contains(raw, GameLinkWords.AgentOnly))
+            return true;
+        if (GameBox.Contains(raw, GameLinkWords.Flag) && ChatEnvironment.ReadPin() == null) return true;
+        if (!GameBox.Contains(raw, GameLinkWords.Item)) return false;
+
+        // Native chat keeps a single item selection. Two placeholders cannot be attributed independently.
+        var count = 0;
+        foreach (var token in GameLinkWords.Item)
+            for (var i = 0; (i = raw.IndexOf(token, i, StringComparison.OrdinalIgnoreCase)) >= 0; i += token.Length)
+                if (++count > 1) return true;
+        if (agent == null || ui?.RoomForItem != true) return true;
+        var linked = GameBox.LinkedItem(agent->LinkedItem.ItemId, (byte)agent->LinkedItem.Flags);
+        return linked is not { } item || makeLink(item.ItemId, item.Hq, item.Collectible) == null;
+    }
+
+    public void DeferToGame()
+    {
+        gameTell = null;
+        nativeDraft = true;
+        pollKnown = nativeTellKnown = boxWasEmpty = false;
+        lastNativeTell = "";
+        channelKey.Note(0, 0, false, Environment.TickCount64);
+    }
 
     private static ReadOnlySpan<byte> ChatLogName => "ChatLog"u8;
     private bool boxWasEmpty = true;
@@ -437,7 +469,7 @@ internal sealed unsafe class InputFocus
     /// Each tick, before the game's chat is shown or hidden for this tick (so a Link into a hidden box never flashes it up):
     /// the game's Link while Prime Chat does not own the input. Reads only the box's length unless it just filled.
     /// </summary>
-    public void UpdateGameLinks(bool nativeHidden, ChatSettings s, IChatUi? ui, Func<uint, bool, PendingItemLink> makeLink)
+    public void UpdateGameLinks(bool nativeHidden, ChatSettings s, IChatUi? ui, Func<uint, bool, bool, PendingItemLink?> makeLink)
     {
         var p = Svc.GameGui.GetAddonByName(ChatLogName);
         var chat = p.IsNull ? null : (AddonChatLog*)p.Address;
@@ -459,7 +491,7 @@ internal sealed unsafe class InputFocus
 
     /// <summary>Prime Chat owns the input and the hidden box is not focused: whatever is in it moves to Prime Chat's input
     /// (with the cursor only when it holds a link, so a moved draft never takes the keyboard from the game).</summary>
-    private void TakeIdleBox(AddonChatLog* chat, IChatUi ui, Func<uint, bool, PendingItemLink> makeLink)
+    private void TakeIdleBox(AddonChatLog* chat, IChatUi ui, Func<uint, bool, bool, PendingItemLink?> makeLink)
     {
         if (chat == null || chat->TextInput == null) return;
         if (chat->TextInput->AtkComponentInputBase.RawString.AsSpan().IsEmpty) return; // the usual case: no allocation
@@ -479,7 +511,7 @@ internal sealed unsafe class InputFocus
     }
 
     /// <summary>The text to Prime Chat's input; an item placeholder in it brings the game's linked item along.</summary>
-    private void HandOver(string text, IChatUi ui, Func<uint, bool, PendingItemLink> makeLink, bool focus)
+    private void HandOver(string text, IChatUi ui, Func<uint, bool, bool, PendingItemLink?> makeLink, bool focus)
     {
         // 2026-12-17 (a tester: Ctrl+right-click on the map "works only after a 5th or 6th click", "chat gets focused").
         // Ctrl+right-click on the map sets the flag and writes "<flag>" into the game's box. Focusing Prime Chat's input
@@ -495,9 +527,9 @@ internal sealed unsafe class InputFocus
             {
                 var ag = AgentChatLog.Instance();
                 var linked = ag == null ? null : GameBox.LinkedItem(ag->LinkedItem.ItemId, (byte)ag->LinkedItem.Flags);
-                if (linked is { } li) { item = makeLink(li.ItemId, li.Hq); ItemLinksTaken++; }
+                if (linked is { } li) { item = makeLink(li.ItemId, li.Hq, li.Collectible); if (item != null) ItemLinksTaken++; }
             }
-            catch (Exception ex) { BridgeLog.Warn(ex, "read the game's linked item"); } // the placeholder stays: the game fills it in
+            catch (Exception ex) { BridgeLog.Warn(ex, "read the game's linked item"); } // a raw placeholder cannot pass delivery checks
         }
         ui.TakeFromGameBox(text, item, GameLinkWords.Item, focus, isLink);
     }
@@ -525,7 +557,7 @@ internal sealed unsafe class InputFocus
     }
 
     /// <summary>
-    /// The game's chat channel when it is a tell, as "First Last" or "First Last@World" (other worlds); "" otherwise.
+    /// The game's chat channel when it is a tell, including its world when available; "" otherwise.
     /// AgentChatLog.CurrentChannel 0 = Tell (Say 1, Party 2, Alliance 3 in ClientStructs' ChatChannel).
     /// </summary>
     private static string NativeTellTarget(uint localWorldId, Func<uint, string> worldName)
@@ -537,8 +569,7 @@ internal sealed unsafe class InputFocus
             var name = ag->TellPlayerName.ToString().Trim();
             if (name.Length == 0) return "";
             uint wid = ag->TellWorldId;
-            var world = wid != 0 && wid != localWorldId ? worldName(wid) : "";
-            var target = TellTarget.Format(name, world);
+            var target = TellTarget.FromNative(name, wid, worldName);
             return TellTarget.TryParse(target, out _, out _) ? target : "";
         }
         catch (Exception ex)

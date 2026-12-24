@@ -18,9 +18,12 @@ internal sealed class TestHost : IChatHost
     public bool IsLoggedIn => true;
     public string LocalPlayerName => "Test Player";
     public string LocalWorldName => "Phoenix";
+    public string? SimulatedWorld;
+    public string? KnownWorld(string name) => name == "Test Sender" ? SimulatedWorld : null;
     public AutoChannelDriver AutoChannel { get; } = new();
     public void SettingsChanged(bool tabsChanged) { }
     public bool NativeChatHidden => true;
+    public long DeliveryRevision { get; set; } = 1;
     public bool HistoryPaused { get; set; }
     public IHistoryStore History { get; } = new JsonlHistoryStore(new HistoryOptions
     {
@@ -42,7 +45,7 @@ internal sealed class TestHost : IChatHost
     public string? GetRowName(LinkKind kind, uint rowId) => null;
     public bool TryGetIcon(uint iconId, bool hq, out ImTextureID texture, out Vector2 size)
     { texture = default; size = default; return false; }
-    public PendingItemLink MakeItemLink(uint itemId, bool hq) => new("[Item]", itemId, hq, "Item");
+    public PendingItemLink MakeItemLink(uint itemId, bool hq, bool collectible = false) => new("[Item]", itemId, hq, "Item", collectible);
     public readonly List<string> Calls = [];
     public void OpenUrl(string url) => Calls.Add(url);
     public bool OpenMap(LinkInfo map) { Calls.Add($"map:{map.MapId}"); return true; }

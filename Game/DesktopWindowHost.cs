@@ -36,6 +36,7 @@ internal sealed class DesktopWindowHost : IDisposable
     public volatile bool OnTop;
     /// <summary>Your home world, copied on the framework thread for the window's byte counter (a tell gets "@World").</summary>
     public volatile string LocalWorld = "";
+    internal long DeliveryRevision;
     public volatile int SavedX;
     public volatile int SavedY;
     public volatile int SavedW;
@@ -213,6 +214,7 @@ internal sealed class DesktopWindowHost : IDisposable
     public void Tick(ChatHost host)
     {
         LocalWorld = host.LocalWorldName ?? "";
+        Interlocked.Exchange(ref DeliveryRevision, host.DeliveryRevision);
         bool hasGeo;
         int gx = 0, gy = 0, gw = 0, gh = 0;
         bool got = false;
@@ -250,6 +252,12 @@ internal sealed class DesktopWindowHost : IDisposable
             }, (a, ex) => BridgeLog.Warn(ex, "desktop window: tell tab " + a.Kind)); // the first error only
         Sends.Drain(req =>
         {
+            if (req.Revision == 0 || req.Revision != host.DeliveryRevision ||
+                (req.Reply.HasValue && req.Reply.Value != store.LastIncomingTell.Id))
+            {
+                SendsRefused++;
+                return (false, DeliveryContext.Changed);
+            }
             var msg = new CompanionClientMessage(CompanionClientKind.Send, Channel: req.Channel, Target: req.Target, Text: req.Text);
             var v = CompanionInput.Prepare(msg, host.IsLoggedIn, req.QueuedAtMs, Environment.TickCount64, host.KnownWorld, host.LocalWorldName);
             if (!v.Ok || v.Line == null) { SendsRefused++; return (false, v.Message); }
@@ -382,6 +390,8 @@ internal sealed class DesktopForm : Form
     private bool enterDown;
     private int waitingId;
     private string waitingText = "";
+    private string waitingRecall = "";
+    private SendChannel? lastFollowedChannel;
     private bool showingCount; // the status line shows the byte counter
     private bool readyForGeo;
     private long geoPendingSaveAt;
@@ -507,6 +517,7 @@ internal sealed class DesktopForm : Form
         });
         channelBox.SelectedIndexChanged += (_, _) => Guard(() =>
         {
+            lastFollowedChannel = null;
             if (!keyChange) once.Cancel(); // a pick by hand, a tab's channel, a channel command: it stays
             var c = SelectedChannel;
             if (c is >= SendChannel.Ls1 and <= SendChannel.Ls8) lastLs = c;
@@ -720,14 +731,19 @@ internal sealed class DesktopForm : Form
     /// as they are (the picker decides).</summary>
     private void ApplyTabChannel()
     {
-        if (picker.Aim(input.Text) != DesktopAim.ToTab) return; // Keep: the typed line goes where it was typed, as in the chat window
-        var t = picker.Shown!;
-        var pick = DesktopChannels.ForTab(t.Channels, t.TellPartner);
+        var aim = picker.Aim(input.Text);
+        if (aim == DesktopAim.Keep) lastFollowedChannel = null;
+        if (picker.Shown is not { } t || aim == DesktopAim.Keep) return;
+        if (aim == DesktopAim.None && (lastFollowedChannel == null || lastFollowedChannel == t.LastSendChannel ||
+            SelectedChannel != lastFollowedChannel || waitingId != 0 || input.TextLength != 0 || target.Focused ||
+            input.Focused || channelBox.DroppedDown || t.TellPartner != null)) return;
+        var pick = DesktopChannels.ForTab(t.Channels, t.TellPartner, t.LastSendChannel);
         if (pick == null) return;
         var idx = -1;
         for (var i = 0; i < SendChannels.All.Count; i++) if (SendChannels.All[i] == pick.Value.Channel) { idx = i; break; }
         if (idx >= 0) channelBox.SelectedIndex = idx;
         if (pick.Value.Target != null) target.Text = pick.Value.Target;
+        lastFollowedChannel = pick.Value.Channel == t.LastSendChannel ? pick.Value.Channel : null;
     }
 
     /// <summary>The length counter on the status line once a line gets long, counted the way the game counts (bytes of the
@@ -821,13 +837,16 @@ internal sealed class DesktopForm : Form
             var who = route.Channel == SendChannel.Tell ? route.Target?.Trim() : null;
             if (route.Channel == SendChannel.Tell && string.IsNullOrEmpty(who) && !text.StartsWith('/'))
             { SetStatus("Type the name to send a tell to (Name@World)."); return; }
-            if (!host.Sends.TryQueue(route.Channel, who, route.Text, Environment.TickCount64, out var id))
+            if (!host.Sends.TryQueue(route.Channel, who, route.Text, Environment.TickCount64, out var id, Interlocked.Read(ref host.DeliveryRevision),
+                DeliveryContext.IsReply(route.Text) ? store.LastIncomingTell.Id : null))
             {
                 SetStatus("Still sending the last line. Press Enter again in a moment.");
                 return;
             }
             waitingId = id;
             waitingText = text;
+            waitingRecall = route.Channel == SendChannel.Tell && (!text.StartsWith('/') || OutgoingBuilder.IsMeAction(text))
+                ? OutgoingBuilder.Prepare(route.Text, route.Channel, who, null, null, null).PreviewText : text.TrimEnd();
             SetStatus("Sending...");
         });
     }
@@ -857,7 +876,7 @@ internal sealed class DesktopForm : Form
             waitingId = 0;
             if (ok)
             {
-                history.Add(waitingText.TrimEnd());
+                history.Add(waitingRecall);
                 if (input.Text == waitingText) input.Clear(); // the line went out: clear it (unless you typed on)
                 GoBackAfterKey();
                 SetStatus("Sent.");

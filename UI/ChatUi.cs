@@ -247,6 +247,12 @@ public sealed class ChatUi : IChatUi
         Pending.Enqueue(() => Input.RequestSlashFromGame());
     }
 
+    public void ClearInputSession()
+    {
+        Pending.Clear();
+        Input.ClearSession();
+    }
+
     public void StartTellFromGame(string target)
     {
         if (string.IsNullOrWhiteSpace(target)) { FocusInputFromGameKey(); return; }
@@ -322,11 +328,14 @@ public sealed class ChatUi : IChatUi
         Pending.Enqueue(() => Input.InsertItemLink(link, source));
     }
 
+    public bool RoomForItem => Input.RoomForItem;
+
     public void TakeFromGameBox(string text, PendingItemLink? item, IReadOnlyList<string> itemPlaceholders, bool focus, bool isLink = true)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         if (focus) { Open(); Main.RequestFocus = true; }
-        Pending.Enqueue(() => Input.TakeFromGameBox(text, item, itemPlaceholders, focus, isLink));
+        var pin = Host.HasFlag(text) ? Host.CurrentPin : null;
+        Pending.Enqueue(() => Input.TakeFromGameBox(text, item, itemPlaceholders, focus, isLink, pin));
     }
 
     public void Dispose()

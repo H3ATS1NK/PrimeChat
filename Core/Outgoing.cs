@@ -135,10 +135,24 @@ public enum SendRejectReason : byte
     /// <summary>SendChannel.Tell with no "Name@World" target and the text is not a slash command.</summary>
     NoTellTarget,
     UnsupportedDiceChannel,
+    AmbiguousLink,
+    InvalidChannel,
 }
 
 /// <summary>An item the player chose to link ("Link in chat"); Token is the exact text placed in the input box, e.g. "[Iron Ingot]".</summary>
-public sealed record PendingItemLink(string Token, uint ItemId, bool Hq, string DisplayName);
+public sealed record PendingItemLink(string Token, uint ItemId, bool Hq, string DisplayName, bool Collectible = false)
+{
+    public static PendingItemLink? FromRow(uint id, string name, bool hq, bool collectible, bool canBeHq,
+        bool canBeCollectible, bool alwaysCollectible)
+    {
+        if (id == 0 || id is >= 500_000 and < 2_000_000 || string.IsNullOrWhiteSpace(name)) return null;
+        if (id >= 2_000_000 && (hq || collectible)) return null;
+        if (hq && (!canBeHq || collectible)) return null;
+        if (collectible ? !(canBeCollectible || alwaysCollectible) : alwaysCollectible) return null;
+        var suffix = hq ? " \uE03C" : collectible ? " \uE03D" : "";
+        return new("[" + name + suffix + "]", id, hq, name, collectible);
+    }
+}
 
 /// <summary>An auto-translate phrase chosen from Tab completion; Token is the bracketed text in the input box.</summary>
 public sealed record PendingAutoTranslate(string Token, uint Group, uint Key, string DisplayText);
@@ -149,6 +163,7 @@ public readonly record struct OutgoingPart(string Text, PendingItemLink? Item, P
 /// <summary>The result of validating what the player typed. Parts is empty when Reject != None.</summary>
 public sealed record OutgoingLine(SendRejectReason Reject, IReadOnlyList<OutgoingPart> Parts, string PreviewText)
 {
+    public MapPin? Pin { get; init; }
     public bool Ok => Reject == SendRejectReason.None;
     public bool HasItemLinks { get { foreach (var p in Parts) if (p.Item != null) return true; return false; } }
     public bool HasPayloads { get { foreach (var p in Parts) if (p.Item != null || p.AutoTranslate != null) return true; return false; } }
@@ -185,13 +200,13 @@ public static class OutgoingBuilder
 
     /// <summary>
     /// The one way a line the player typed becomes an OutgoingLine, for the in-game input and the companion window alike:
-    /// the tell target and a typed /t or /tell get their @World (the game wants it even for your own world), then Build.
+    /// the visible address must already contain a world, including for a local tell.
     /// </summary>
     public static OutgoingLine Prepare(string typed, SendChannel channel, string? tellTarget, IReadOnlyList<PendingItemLink>? links,
                                        Func<string, string?>? knownWorld, string? localWorld,
                                        IReadOnlyList<PendingAutoTranslate>? autoTranslates = null)
     {
-        typed = Complete(typed, channel, tellTarget, knownWorld, localWorld, out var target);
+        typed = Complete(typed, channel, tellTarget, out var target);
         return Build(typed, channel, target, links, out _, autoTranslates);
     }
 
@@ -206,21 +221,19 @@ public static class OutgoingBuilder
     {
         try
         {
-            typed = Complete(typed, channel, tellTarget, knownWorld, localWorld, out var target);
+            typed = Complete(typed, channel, tellTarget, out var target);
             Build(typed, channel, target, links, out var bytes, autoTranslates);
             return bytes;
         }
         catch (Exception) { return 0; }
     }
 
-    private static string Complete(string? typed, SendChannel channel, string? tellTarget, Func<string, string?>? knownWorld,
-                                   string? localWorld, out string? target)
+    private static string Complete(string? typed, SendChannel channel, string? tellTarget, out string? target)
     {
         typed ??= "";
+        // A suggestion is never authority to send. The visible address must already be complete.
         target = channel == SendChannel.Tell ? (tellTarget ?? "").Trim() : null;
-        if (target != null) target = TellTarget.WithWorld(target, knownWorld, localWorld);
         if (typed.StartsWith('/')) typed = MeToEmote(typed, channel);
-        if (typed.StartsWith('/')) typed = TellTarget.CompleteCommand(typed, knownWorld, localWorld);
         return typed;
     }
 
@@ -285,6 +298,7 @@ public static class OutgoingBuilder
         var raw = typed ?? "";
         var t = raw.Trim();
         if (t.Length == 0) return Reject(SendRejectReason.Empty, "");
+        if (!Enum.IsDefined(channel)) return Reject(SendRejectReason.InvalidChannel, t);
         if (HasInvalidChars(raw)) return Reject(SendRejectReason.InvalidCharacters, t);
 
         string line;
@@ -296,6 +310,8 @@ public static class OutgoingBuilder
             // A bare roll uses vanilla's last channel, which can differ from this tab.
             // Add a mode only to /dice and /dice <limit>. Leave explicit destinations alone.
             var end = CommandEnd(t);
+            if (TellTarget.IsCommand(t[..end]) && !TellTarget.TryReadCommand(t, out _))
+                return Reject(SendRejectReason.NoTellTarget, t);
             if (IsImplicitDice(t.AsSpan(0, end), t.AsSpan(end)))
             {
                 var mode = SendChannels.DiceMode(channel);
@@ -310,6 +326,7 @@ public static class OutgoingBuilder
             var target = (tellTarget ?? "").Trim();
             if (target.Length == 0) return Reject(SendRejectReason.NoTellTarget, t);
             if (HasInvalidChars(target)) return Reject(SendRejectReason.InvalidCharacters, t);
+            if (!TellTarget.IsQualified(target)) return Reject(SendRejectReason.NoTellTarget, t);
             line = "/t " + target + " " + t;
             bodyStart = line.Length - t.Length;
         }
@@ -318,6 +335,11 @@ public static class OutgoingBuilder
             line = SendChannels.Prefix(channel) + " " + t;
             bodyStart = line.Length - t.Length;
         }
+
+        // Identical labels can denote distinct objects. An edit can reorder or remove an occurrence.
+        // Never guess which of two different targets survived.
+        if (Conflicting(links, static x => x.Token, line) || Conflicting(autoTranslates, static x => x.Token, line))
+            return Reject(SendRejectReason.AmbiguousLink, line);
 
         // Claim item tokens and auto-translate tokens (first free occurrence per pending entry).
         List<(int Start, int Length, PendingItemLink? Link, PendingAutoTranslate? At)>? claims = null;
@@ -380,6 +402,19 @@ public static class OutgoingBuilder
         return new OutgoingLine(SendRejectReason.None, parts, line);
     }
 
+    private static bool Conflicting<T>(IReadOnlyList<T>? entries, Func<T, string> token, string line) where T : class
+    {
+        if (entries == null || entries.Count < 2) return false;
+        var seen = new Dictionary<string, T>(StringComparer.Ordinal);
+        foreach (var e in entries)
+        {
+            if (e == null || string.IsNullOrEmpty(token(e))) continue;
+            if (!seen.TryAdd(token(e), e) && !e.Equals(seen[token(e)]) && line.Contains(token(e), StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
     private static void ClaimToken(string line, int bodyStart, string token, PendingItemLink? link, PendingAutoTranslate? at,
                                    ref List<(int Start, int Length, PendingItemLink? Link, PendingAutoTranslate? At)>? claims)
     {
@@ -411,6 +446,8 @@ public static class OutgoingBuilder
     public static string Describe(SendRejectReason r) => r switch
     {
         SendRejectReason.None => "",
+        SendRejectReason.InvalidChannel => "Choose a valid channel. Your draft is unchanged.",
+        SendRejectReason.AmbiguousLink => "Two different links have the same label. Remove both and insert one at a time.",
         SendRejectReason.UnsupportedDiceChannel => "This channel doesn't support /dice. Choose a group channel or type a destination such as /dice p 20. Nothing was sent.",
         SendRejectReason.Empty => "Nothing to send.",
         SendRejectReason.TooLong => "Too long for the game's chat (500 bytes). Nothing was sent.",
@@ -449,12 +486,12 @@ public static class OutgoingBuilder
 /// <summary>Tell target helpers. Pure string work; world names are passed in by the bridge.</summary>
 public static class TellTarget
 {
-    /// <summary>"Name Surname@World" (no spaces around @). world may be "" for same-world: then just the name.</summary>
+    /// <summary>"Name Surname@World" (no spaces around @). Missing worlds are for display only.</summary>
     public static string Format(string playerName, string worldName) =>
         string.IsNullOrEmpty(worldName) ? playerName ?? "" : (playerName ?? "") + "@" + worldName;
 
     /// <summary>True when a and b refer to the same player ("First Last" or "First Last@World"): names match
-    /// case-insensitively, and when both specify a world, worlds match too. Never throws.</summary>
+    /// case-insensitively, and worlds must match, including missing worlds. Never throws.</summary>
     public static bool SamePerson(string? a, string? b)
     {
         static (string Name, string World) Split(string? s)
@@ -466,43 +503,37 @@ public static class TellTarget
         var (an, aw) = Split(a);
         var (bn, bw) = Split(b);
         if (an.Length == 0 || !string.Equals(an, bn, StringComparison.OrdinalIgnoreCase)) return false;
-        return aw.Length == 0 || bw.Length == 0 || string.Equals(aw, bw, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(aw, bw, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// 2026-12-06 tell world: the game refuses a typed /tell without "@World", even to someone on your own world ("To use
-    /// that command, you must add the World name..."). A "First Last" target gets the world PrimeChat last saw that player
-    /// on (knownWorld), else localWorld. Anything else (already has a world, &lt;t&gt;, not a name) comes back unchanged.
-    /// </summary>
-    public static string WithWorld(string target, Func<string, string?>? knownWorld, string? localWorld)
+    public static bool IsQualified(string? text) =>
+        TryParse(text, out var name, out var world) && world.Length != 0 && text == Format(name, world);
+
+    // Keep an explicit world, including the current world. Missing data stays unresolved.
+    public static string FromNative(string name, uint worldId, Func<uint, string> lookup)
     {
-        var t = (target ?? "").Trim();
-        if (!TryParse(t, out var name, out var world) || world.Length > 0) return t;
-        string? w = null;
-        try { w = knownWorld?.Invoke(name); } catch { w = null; }
-        if (string.IsNullOrEmpty(w)) w = localWorld;
-        return string.IsNullOrEmpty(w) || !w.All(char.IsLetter) ? t : name + "@" + w;
+        if (name.Contains('@') || worldId == 0) return name;
+        return Format(name, lookup(worldId));
+    }
+
+    public static bool IsCommand(string command) =>
+        command.Equals("/t", StringComparison.OrdinalIgnoreCase) || command.Equals("/tell", StringComparison.OrdinalIgnoreCase);
+
+    public static bool TryReadCommand(string text, out string address)
+    {
+        address = "";
+        Match match;
+        try { match = TellCommandRegex.Match(text); }
+        catch (RegexMatchTimeoutException) { return false; }
+        if (!match.Success || !IsQualified(match.Groups[2].Value)) return false;
+        address = match.Groups[2].Value;
+        return true;
     }
 
     private static readonly Regex TellCommandRegex = new(
         @"^(/(?:t|tell)\s+)(\S+ \S+)(\s.*)?$",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant,
         TimeSpan.FromMilliseconds(50));
-
-    /// <summary>
-    /// A typed "/t First Last text" or "/tell First Last text" (any case) with no world: the same line with the world added
-    /// to the name (see WithWorld). Every other line, including "/t &lt;t&gt; hi" and "/r hi", comes back unchanged.
-    /// </summary>
-    public static string CompleteCommand(string line, Func<string, string?>? knownWorld, string? localWorld)
-    {
-        var s = line ?? "";
-        Match m;
-        try { m = TellCommandRegex.Match(s); }
-        catch (RegexMatchTimeoutException) { return s; }
-        if (!m.Success || m.Groups[2].Value.Contains('@')) return s;
-        var completed = WithWorld(m.Groups[2].Value, knownWorld, localWorld);
-        return completed == m.Groups[2].Value ? s : m.Groups[1].Value + completed + m.Groups[3].Value;
-    }
 
     /// <summary>
     /// Splits "Name Surname@World" (world optional). False if the name is not two words of letters/'/- (each word
@@ -548,41 +579,61 @@ public static class TellTarget
 /// </summary>
 public sealed class InputHistory
 {
-    private readonly List<string> entries = new();
+    private sealed record Entry(string Text, PendingItemLink[] Items, PendingAutoTranslate[] Phrases);
+    private readonly List<Entry> entries = new();
     private int cursor = -1;   // -1 = editing the draft; else index into entries
-    private string draft = "";
+    private Entry? draft;
+    private Entry? recalled;
 
     public InputHistory(int capacity = 100) { Capacity = Math.Max(1, capacity); }
-    public int Capacity { get; }
+    public int Capacity { get; private set; }
     public int Count => entries.Count;
 
     /// <summary>True while Up/Down is showing a recalled line (not the draft).</summary>
     public bool IsBrowsing => cursor >= 0;
 
-    public void Add(string line)
+    public void Resize(int capacity)
+    {
+        Capacity = Math.Max(1, capacity);
+        if (entries.Count > Capacity) entries.RemoveRange(0, entries.Count - Capacity);
+        ResetCursor();
+    }
+
+    public void Add(string line, IEnumerable<PendingItemLink>? items = null, IEnumerable<PendingAutoTranslate>? phrases = null)
     {
         if (string.IsNullOrWhiteSpace(line)) { ResetCursor(); return; }
-        if (entries.Count == 0 || !string.Equals(entries[^1], line, StringComparison.Ordinal))
+        var entry = new Entry(line, items?.ToArray() ?? [], phrases?.ToArray() ?? []);
+        if (entries.Count == 0 || entries[^1].Text != line ||
+            !entries[^1].Items.SequenceEqual(entry.Items) || !entries[^1].Phrases.SequenceEqual(entry.Phrases))
         {
-            entries.Add(line);
+            entries.Add(entry);
             if (entries.Count > Capacity) entries.RemoveRange(0, entries.Count - Capacity);
         }
         ResetCursor();
     }
 
+    public void RestoreLinks(List<PendingItemLink> items, List<PendingAutoTranslate> phrases)
+    {
+        items.Clear();
+        phrases.Clear();
+        if (recalled == null) return;
+        items.AddRange(recalled.Items);
+        phrases.AddRange(recalled.Phrases);
+    }
+
     /// <summary>Returns the text to show after pressing Up (older), or null if there is nothing older.</summary>
-    public string? Older(string currentDraft)
+    public string? Older(string currentDraft, IEnumerable<PendingItemLink>? items = null, IEnumerable<PendingAutoTranslate>? phrases = null)
     {
         if (entries.Count == 0) return null;
         if (cursor < 0)
         {
-            draft = currentDraft ?? "";
+            draft = new Entry(currentDraft ?? "", items?.ToArray() ?? [], phrases?.ToArray() ?? []);
             cursor = entries.Count - 1;
-            return entries[cursor];
+            return (recalled = entries[cursor]).Text;
         }
         if (cursor == 0) return null;
         cursor--;
-        return entries[cursor];
+        return (recalled = entries[cursor]).Text;
     }
 
     /// <summary>Returns the text to show after pressing Down (newer / the saved draft), or null if already at the draft.</summary>
@@ -592,20 +643,20 @@ public sealed class InputHistory
         if (cursor < entries.Count - 1)
         {
             cursor++;
-            return entries[cursor];
+            return (recalled = entries[cursor]).Text;
         }
         cursor = -1;
-        var d = draft;
-        draft = "";
-        return d;
+        recalled = draft;
+        draft = null;
+        return recalled?.Text;
     }
 
     /// <summary>Called after a send or when the player edits the text: navigation restarts from the newest.</summary>
     public void ResetCursor()
     {
         cursor = -1;
-        draft = "";
+        draft = recalled = null;
     }
 
-    public IReadOnlyList<string> Snapshot() => entries.ToArray();
+    public IReadOnlyList<string> Snapshot() => entries.Select(x => x.Text).ToArray();
 }

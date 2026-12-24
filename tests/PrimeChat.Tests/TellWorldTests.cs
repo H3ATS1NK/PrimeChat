@@ -79,7 +79,7 @@ public class TellHomeWorldTests
         var m = new TabMatcher(TabPresets.TellTab("Anna Lee@Phoenix"));
         Assert.True(m.Matches(Tell("Anna Lee", "Phoenix")));                          // own world: shown without a world
         Assert.False(m.Matches(Tell("Anna Lee", "Lich", shown: "Lich", id: 36)));     // the namesake
-        Assert.True(m.Matches(Msg(ChatChannel.TellIncoming, "Anna Lee", "old line"))); // an old line without any world
+        Assert.False(m.Matches(Msg(ChatChannel.TellIncoming, "Anna Lee", "old line"))); // an old line without any world
     }
 
     [Fact]

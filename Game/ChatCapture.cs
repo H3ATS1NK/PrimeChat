@@ -309,6 +309,8 @@ internal sealed class ChatCapture : IDisposable
         knownWorlds.AddOrUpdate(name, w, (_, known) => SenderWorlds.Remember(known, w));
     }
 
+    internal void ClearWorldSuggestions() => knownWorlds.Clear();
+
     internal string? KnownWorld(string playerName) =>
         knownWorlds.TryGetValue((playerName ?? "").Trim(), out var w) && w.Length > 0 ? w : null;
 

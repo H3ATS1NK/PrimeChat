@@ -102,7 +102,10 @@ public class DesktopTellTabsWiringTests
         var form = Form();
         // the picker decides before the box is touched; the window keeps no "set for" tab of its own beside the picker's
         var apply = Between(form, "private void ApplyTabChannel()", "private void UpdateCounter()");
-        Assert.Contains("if (picker.Aim(input.Text) != DesktopAim.ToTab) return;", apply);
+        Assert.Contains("var aim = picker.Aim(input.Text);", apply);
+        Assert.Contains("aim == DesktopAim.Keep) return;", apply);
+        Assert.Contains("input.TextLength != 0", apply);
+        Assert.Contains("SelectedChannel != lastFollowedChannel", apply);
         Assert.True(apply.IndexOf("picker.Aim(", StringComparison.Ordinal) < apply.IndexOf("channelBox.SelectedIndex", StringComparison.Ordinal));
         Assert.DoesNotContain("channelSetFor", form);
         // every change of the tab on screen goes through it: the picker's selection and every read of the tabs

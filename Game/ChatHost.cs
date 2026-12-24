@@ -25,7 +25,11 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
     private readonly Configuration config;
     private readonly string historyDirectory;
     private readonly ChatCapture capture;
-    private readonly ChatSender sender = new();
+    private readonly ChatSender sender;
+    private readonly ChatEnvironment environment;
+    public long DeliveryRevision => environment.Checks.Context.Revision;
+    public MapPin? CurrentPin => ChatEnvironment.ReadPin();
+    public bool HasFlag(string text) => GameBox.Contains(text, GameLinkWords.Flag);
     private readonly ItemInfoService items = new();
     private readonly LinkActions links;
     private readonly NativeChatHider hider = new();
@@ -177,7 +181,9 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         Store = store;
         this.history = new HistoryWriter(history, o => new JsonlHistoryStore(o));
         capture = new ChatCapture(this);
-        links = new LinkActions(items);
+        links = new LinkActions();
+        environment = new ChatEnvironment(phrase => Completions.Contains(phrase));
+        sender = new ChatSender(environment.Checks);
         fonts = new FontService(config.Settings);
         offers = new ItemLinkOffers(this);
         store.SetSpamRules(config.Settings.Spam, config.Settings.LootKeywords);
@@ -308,6 +314,7 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             System.Threading.Interlocked.Increment(ref settingsRevision);
             var s = Settings;
             if (tabsChanged) Store.SetTabs(s.Tabs, s.HiddenTellTabs);
+            else Store.SyncSendChannels(s.Tabs);
             Store.SetSpamRules(s.Spam, s.LootKeywords);
             Store.AutoTellTabs = s.AutoTellTabs;
             Store.MaxTellTabs = Math.Max(0, s.MaxTellTabs);
@@ -548,8 +555,8 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         commands.Search(query, into, max);
 
     public void OpenUrl(string url) => links.OpenUrl(url);
-    public PendingItemLink MakeItemLink(uint itemId, bool hq) => links.MakeItemLink(itemId, hq);
-    private Func<uint, bool, PendingItemLink>? makeLinkFn; // one delegate for the per-tick calls (no allocation per tick)
+    public PendingItemLink? MakeItemLink(uint itemId, bool hq, bool collectible = false) => ChatPayloads.Resolve(itemId, hq, collectible);
+    private Func<uint, bool, bool, PendingItemLink?>? makeLinkFn; // one delegate for the per-tick calls (no allocation per tick)
     public void OpenHistoryFolder() => links.OpenFolder(historyDirectory);
 
     public string? SaveSceneLog(string content, string extension)
@@ -655,16 +662,24 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         }
         catch (Exception ex) { groupFacts = default; BridgeLog.Warn(ex, "update: auto channel"); }
         prof.Mark(0);
+        try { environment.Observe(groupFacts, localWorldId, groupWatch.Territory, groupWatch.DutyId, Store.LastIncomingTell.Id); }
+        catch (Exception ex) { environment.Invalidate(); BridgeLog.Warn(ex, "read chat context"); }
         try { sender.Drain(); } catch (Exception ex) { BridgeLog.Warn(ex, "update: send"); }
         prof.Mark(1);
 
         var s = Settings;
         var ui = Ui;
+        var keepNative = true;
         if (loggedIn)
         {
-            // the game's Link into its own chat box, before this tick shows or hides that chat (Game/InputFocus.cs)
-            try { focus.UpdateGameLinks(hider.Hiding, s, ui != null && ui.IsOpen ? ui : null, makeLinkFn ??= MakeItemLink); }
-            catch (Exception ex) { BridgeLog.Warn(ex, "update: the game's links"); }
+            try { keepNative = focus.NeedsNativeInput(environment.Checks.Context, ui, makeLinkFn ??= MakeItemLink); }
+            catch (Exception ex) { BridgeLog.Warn(ex, "check native input"); }
+            if (keepNative) focus.DeferToGame();
+            else
+            {
+                try { focus.UpdateGameLinks(hider.Hiding, s, ui != null && ui.IsOpen ? ui : null, makeLinkFn ??= MakeItemLink); }
+                catch (Exception ex) { BridgeLog.Warn(ex, "update: the game's links"); }
+            }
         }
         try
         {
@@ -692,10 +707,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Never type blind: the game's own input is in use while PrimeChat is not drawn and the redirect cannot
             // take it over (the redirect needs a PrimeChat window that is about to draw): show the game's chat.
             if (gameHidesUi && NativeInputActiveNow && !(GraceActive && s.RedirectGameChatKey)) gameHidesUi = false;
-            if (!gameHidesUi)
+            if (!gameHidesUi || (keepNative && !hidesUi && loggedIn))
             {
-                var want = s.HideNativeChat && ui != null && ui.IsOpen && loggedIn;
-                var reason = !s.HideNativeChat ? "setting off" : !loggedIn ? "logged out"
+                var want = !keepNative && s.HideNativeChat && ui != null && ui.IsOpen && loggedIn;
+                var reason = !s.HideNativeChat ? "setting off" : !loggedIn ? "logged out" : keepNative ? "native editor required"
                     : ui == null || !ui.IsOpen ? (LastGpose ? "group pose" : NativeInputActiveNow ? "native input in use (PrimeChat not drawn)" : "window closed or collapsed")
                     : "";
                 // Redirect off: show the native chat again while its own input is being used (never type blind).
@@ -725,8 +740,11 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
             // Only into a PrimeChat window that is drawn (or about to draw again after a cutscene): never into a window
             // Dalamud hides (group pose, cutscene), where the keypress would be lost.
             var target = ui != null && (ui.IsOpen || GraceActive) ? ui : null;
-            try { focus.UpdateGameTell(hider.Hiding, s, target, localWorldId, capture.WorldName, Store.LastIncomingTell.Id); } catch (Exception ex) { BridgeLog.Warn(ex, "update: game Send Tell"); }
-            try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName, makeLinkFn ??= MakeItemLink); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
+            if (!keepNative)
+            {
+                try { focus.UpdateGameTell(hider.Hiding, s, target, localWorldId, capture.WorldName, Store.LastIncomingTell.Id); } catch (Exception ex) { BridgeLog.Warn(ex, "update: game Send Tell"); }
+                try { focus.UpdateRedirect(hider.Hiding, s, target, localWorldId, capture.WorldName, makeLinkFn ??= MakeItemLink); } catch (Exception ex) { BridgeLog.Warn(ex, "update: enter redirect"); }
+            }
             try { focus.UpdateFocusKey(s, ui); } catch (Exception ex) { BridgeLog.Warn(ex, "update: focus key"); }
         }
         prof.Mark(3);
@@ -930,6 +948,10 @@ public sealed unsafe class ChatHost : IChatHost, IDisposable
         {
             focus.PadOff();
             focus.OnLogout();
+            environment.Invalidate();
+            desktop?.Close();
+            capture.ClearWorldSuggestions();
+            Ui?.ClearInputSession();
             hider.RestoreAll("logout");
             scooter.RestoreAll();
             itemTip.Reset();

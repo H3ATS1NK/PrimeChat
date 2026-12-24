@@ -48,7 +48,16 @@ public enum Placement : byte
 }
 
 /// <summary>The game facts one frame reads (game thread only), turned into a <see cref="Placement"/> by <see cref="AutoChannel.Place"/>.</summary>
-public readonly record struct GroupFacts(bool Ready, DutyKind Duty, bool InParty, bool InAlliance, bool HasFreeCompany);
+public readonly record struct GroupFacts(bool Ready, DutyKind Duty, bool InParty, bool InAlliance, bool HasFreeCompany)
+{
+    public bool CanUse(SendChannel channel) => Ready && channel switch
+    {
+        SendChannel.FreeCompany => HasFreeCompany,
+        SendChannel.Party => InParty,
+        SendChannel.Alliance => InAlliance,
+        _ => true,
+    };
+}
 
 /// <summary>A change the input box should make now. <paramref name="Keep"/>: tabs where the player picked a channel by
 /// hand after this change began (they keep that pick; every other tab still gets the change).</summary>
@@ -74,13 +83,14 @@ public sealed class AutoChannel
     private Placement baseline = Placement.Unknown;
     private Placement candidate = Placement.Unknown;
     private long candidateSince;
-    private Placement lastSeen = Placement.Unknown;
+    private bool stable;
     private Placement? owedFrom; // a change is owed since this situation (decided when delivered, never replayed)
     private readonly HashSet<string> kept = new(); // tabs picked by hand while a change was forming or waiting
 
     /// <summary>The situation that counts now (Unknown until the first one held for <see cref="StableMs"/>).</summary>
     public Placement Current => baseline;
-    /// <summary>A change is owed and waits (for an empty box, or for the situation to settle).</summary>
+    public bool Stable => stable;
+    /// <summary>A change waits for a settled situation and an empty draft.</summary>
     public bool HasPending => owedFrom != null;
 
     /// <summary>Classifies a duty from its sheet facts. cfcId 0 = no duty. contentType: ContentFinderCondition.ContentType;
@@ -117,9 +127,8 @@ public sealed class AutoChannel
             case DutyKind.Field:
                 return f.InParty ? Placement.Party : Placement.Hold;
             case DutyKind.Alliance:
-                // an alliance raid by the sheet: Alliance with an alliance or a party, even if the game's alliance flag reads
-                // false (the flag has no second source; a wrong Alliance gets at worst the game's own rejection)
-                return f.InAlliance || f.InParty ? Placement.Alliance : Placement.Hold;
+                // Duty size alone cannot establish that the alliance channel is available.
+                return f.InAlliance ? Placement.Alliance : f.InParty ? Placement.Party : Placement.Hold;
             default:
                 return Placement.Hold;
         }
@@ -223,22 +232,17 @@ public sealed class AutoChannel
     /// <summary>Follows the situation (the plugin's framework tick, whether or not the window is drawn).</summary>
     public void Observe(Placement now, long nowMs, ChatSettings s)
     {
-        lastSeen = now;
-        if (now != Placement.Unknown)
+        if (now != candidate)
         {
-            if (now != candidate)
-            {
-                candidate = now;
-                candidateSince = nowMs;
-            }
-            if (candidate != baseline && nowMs - candidateSince >= StableMs)
-            {
-                var from = baseline;
-                baseline = candidate;
-                // a change is owed since the situation the box was last set for (the earliest one still owed). Only that
-                // fact is stored: what to do is worked out when it is delivered, from the situation and settings then.
-                if (from != Placement.Unknown && s.AutoChannel) owedFrom ??= from;
-            }
+            candidate = now;
+            candidateSince = nowMs;
+        }
+        stable = now != Placement.Unknown && nowMs - candidateSince >= StableMs;
+        if (stable && candidate != baseline)
+        {
+            var from = baseline;
+            baseline = candidate;
+            if (from != Placement.Unknown && s.AutoChannel) owedFrom ??= from;
         }
         if (!s.AutoChannel) owedFrom = null;
         // nothing forming or waiting: a hand pick from before belongs to no change
@@ -251,7 +255,7 @@ public sealed class AutoChannel
         if (!s.AutoChannel) { owedFrom = null; return null; }
         if (owedFrom == null || boxHasText) return null;
         // deliver only in a settled situation: not on a loading screen, not while a new situation is still being held
-        if (lastSeen == Placement.Unknown || candidate != baseline) return null;
+        if (!stable) return null;
         var due = owedFrom == baseline ? null : Make(owedFrom.Value, baseline, s); // back where it started: nothing owed
         if (due != null && kept.Count > 0) due = due with { Keep = new HashSet<string>(kept) };
         owedFrom = null;
@@ -379,6 +383,7 @@ public sealed class AutoChannelDriver
     private readonly Dictionary<string, SendChannel> before = new();
     private ulong character; // the logged-in character the situation belongs to (0 = none)
     // the game's alliance flag, held StableMs like the place (null until it has held once since login)
+    private GroupFacts latest;
     private bool allianceCandidate;
     private long allianceSince = long.MinValue;
     private bool? alliance;
@@ -389,6 +394,7 @@ public sealed class AutoChannelDriver
     private readonly List<TabDefinition> changedTabs = new(); // reused: the draw path allocates nothing
 
     public AutoChannel Decider => decider;
+    public bool Settled => character != 0 && decider.Stable && alliance == latest.InAlliance;
     /// <summary>Each tab's channel from before the current duty (for the no-Free-Company return).</summary>
     public IReadOnlyDictionary<string, SendChannel> Before => before;
     /// <summary>The game's alliance flag as held (null: not yet known since login).</summary>
@@ -424,12 +430,13 @@ public sealed class AutoChannelDriver
             lastPlace = Placement.Unknown;
             checkDue = true;
         }
+        latest = facts;
         if (who == 0) return;
+        if (!facts.Ready) allianceSince = long.MinValue;
         decider.Observe(AutoChannel.Place(facts), nowMs, s);
         if (facts.Ready)
         {
-            // Alliance is allowed when the game says an alliance exists OR the duty is an alliance raid by the sheet
-            var allow = facts.InAlliance || facts.Duty == DutyKind.Alliance;
+            var allow = facts.InAlliance;
             if (allianceSince == long.MinValue || allow != allianceCandidate)
             {
                 allianceCandidate = allow;
@@ -450,11 +457,12 @@ public sealed class AutoChannelDriver
     /// <summary>The input box's draw: applies an owed change when the box is free. Nothing while logged out.</summary>
     public AutoChannelStep Deliver(bool boxBusy, ChatSettings s, IEnumerable<TabDefinition> tabs, TabDefinition? current)
     {
-        if (character == 0) return default;
+        if (!Settled) return default;
         var changed = changedTabs;
         changed.Clear();
         string? reason = null;
         var change = decider.Deliver(boxBusy, s);
+        if (change?.Target is { } target && !latest.CanUse(target)) change = null;
         if (change != null)
         {
             changed.AddRange(AutoChannel.ApplyToTabs(tabs, change, before, alliance == true));

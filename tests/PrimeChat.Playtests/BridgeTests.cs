@@ -162,12 +162,20 @@ public unsafe class BridgeTests : IDisposable
         Assert.False(PlayerActions.AvailableNow());
     }
 
+    private static DeliveryChecks Checks() => new(
+        (id, hq, collect) => id == 42 && hq != collect ? new PendingItemLink("[item]", id, hq, "Item", collect) : null,
+        phrase => phrase == new PendingAutoTranslate("[hello]", 2, 201, "Hello"),
+        world => world == "Lich", ["<item>", "<quest>"], ["<flag>"], () => null)
+    {
+        Context = new(1, new GroupFacts(true, DutyKind.OneParty, true, false, true), false),
+    };
+
     private static OutgoingLine Input(string text = "hello") => OutgoingBuilder.Build(text, SendChannel.Party, null, null);
 
     [Fact]
     public void DiceSendsOneExplicitCommandWithoutSwitchingNativeChat()
     {
-        var sender = new ChatSender();
+        var sender = new ChatSender(Checks());
         var line = OutgoingBuilder.Prepare("/dice 20", SendChannel.FreeCompany, null, null, null, null);
         Assert.True(sender.Send(line, 12).Ok);
         sender.Drain();
@@ -178,7 +186,7 @@ public unsafe class BridgeTests : IDisposable
     [Fact]
     public void SenderRejectsSecondPressAndDoesNotRetry()
     {
-        var sender = new ChatSender();
+        var sender = new ChatSender(Checks());
         var replies = new List<bool>();
         Assert.True(sender.Send(Input("Grüße 世界"), 12, (ok, _) => replies.Add(ok)).Ok);
         Assert.Empty(Fake.Calls);
@@ -197,7 +205,7 @@ public unsafe class BridgeTests : IDisposable
     [InlineData("failure after handoff")]
     public void FailedSendCompletesOnceAndNeverReplays(string cause)
     {
-        var sender = new ChatSender();
+        var sender = new ChatSender(Checks());
         var replies = new List<bool>();
         Assert.True(sender.Send(Input(), 0, (ok, _) => replies.Add(ok)).Ok);
         switch (cause)
@@ -218,7 +226,7 @@ public unsafe class BridgeTests : IDisposable
     [Fact]
     public void RejectsChangedAndOversizedInputBeforeQueueing()
     {
-        var sender = new ChatSender();
+        var sender = new ChatSender(Checks());
         Fake.AlterText = true;
         Assert.Equal(SendStatus.Refused, sender.Send(Input(), 1).Status);
         Fake.AlterText = false;
@@ -227,14 +235,87 @@ public unsafe class BridgeTests : IDisposable
         Assert.Empty(Fake.Calls);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InvalidationBetweenConfirmationAndHandoffNeverReplays(bool reply)
+    {
+        var checks = Checks();
+        var sender = new ChatSender(checks);
+        var results = new List<string>();
+        var draft = Input(reply ? "/reply private" : "private");
+        Assert.True(sender.Send(draft, 1, (ok, message) => results.Add(message)).Ok);
+        var initial = checks.Context;
+        checks.Context = reply ? initial with { LastReply = 42 } : initial with { Revision = 2 };
+        sender.Drain();
+        checks.Context = initial;
+        sender.Drain();
+        Assert.Equal(DeliveryContext.Changed, Assert.Single(results));
+        Assert.Empty(Fake.Calls);
+    }
+
+    [Fact]
+    public void RecheckFlagEvenWhenThePartyAndTerritoryDidNotChange()
+    {
+        MapPin? pin = new MapPin(1, 2, 3, 4);
+        var checks = new DeliveryChecks((_, _, _) => null, _ => false, _ => false, [], ["<flag>"], () => pin)
+            { Context = Checks().Context };
+        var sender = new ChatSender(checks);
+        Assert.True(sender.Send(Input("<flag>") with { Pin = pin }, 1).Ok);
+        pin = new MapPin(1, 2, 3, 5);
+        sender.Drain();
+        sender.Drain();
+        Assert.Empty(Fake.Calls);
+    }
+
+    [Theory]
+    [InlineData("/t Test Sender@Unknown private")]
+    [InlineData("/dice al 20")]
+    [InlineData("/a hello")]
+    [InlineData("<quest>")]
+    [InlineData("<item>")]
+    [InlineData("<flag>")]
+    public void InvalidContextNeverReachesGame(string text)
+    {
+        var sender = new ChatSender(Checks());
+        Assert.Equal(SendStatus.Refused, sender.Send(Input(text), 1).Status);
+        sender.Drain();
+        Assert.Empty(Fake.Calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EncodableButUnverifiedPayloadIsRejected(bool item)
+    {
+        var line = item
+            ? OutgoingBuilder.Build("[item]", SendChannel.Party, null, [new("[item]", 43, true, "Item")])
+            : OutgoingBuilder.Build("[hello]", SendChannel.Party, null, null, [new("[hello]", 2, 202, "Hello")]);
+        Assert.True(line.Ok);
+        var sender = new ChatSender(Checks());
+        Assert.Equal(SendStatus.Refused, sender.Send(line, 1).Status);
+        sender.Drain();
+        Assert.Empty(Fake.Calls);
+    }
+
+    [Fact]
+    public void CollectibleIsNotSentAsAnOrdinaryItem()
+    {
+        var sender = new ChatSender(Checks());
+        var line = OutgoingBuilder.Build("[item]", SendChannel.Party, null, [new("[item]", 42, false, "Item", true)]);
+        Assert.True(sender.Send(line, 1).Ok);
+        sender.Drain();
+        Assert.Equal("/p [item:42:Collectible]", Assert.Single(Fake.Calls));
+    }
+
     [Fact]
     public void SendKeepsItemAndPhraseOrder()
     {
-        var sender = new ChatSender();
+        var sender = new ChatSender(Checks());
         var line = OutgoingBuilder.Build("see [item] then [hello]", SendChannel.Party, null,
             [new PendingItemLink("[item]", 42, true, "Item")], [new PendingAutoTranslate("[hello]", 2, 201, "Hello")]);
         Assert.True(sender.Send(line, 1).Ok);
         sender.Drain();
-        Assert.Equal("/p see [item:42:True] then [phrase:2:201]", Assert.Single(Fake.Calls));
+        Assert.Equal("/p see [item:42:Hq] then [phrase:2:201]", Assert.Single(Fake.Calls));
     }
 }

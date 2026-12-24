@@ -15,6 +15,26 @@ internal static class GameLinkWords
     private static readonly uint[] ItemRows = { 1096, 1097 };
     private const uint FlagRow = 1048;
     private static readonly uint[] LinkRows = { 1096, 1097, 1048, 1042, 1043, 1114, 1115, 1120, 1121 };
+    private static string[]? agentOnly;
+    public static IReadOnlyList<string> AgentOnly
+    {
+        get
+        {
+            Load();
+            return agentOnly ??= Array.FindAll(links!, word => Array.IndexOf(flag!, word) < 0 && Array.IndexOf(item!, word) < 0);
+        }
+    }
+
+    private static string[]? nativeOnly;
+    public static IReadOnlyList<string> NativeOnly
+    {
+        get
+        {
+            Load();
+            return nativeOnly ??= Array.FindAll(links!, word => Array.IndexOf(flag!, word) < 0);
+        }
+    }
+
     private static string[]? item;
     private static string[]? flag;
     private static string[]? links;

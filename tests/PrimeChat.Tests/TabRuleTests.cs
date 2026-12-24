@@ -152,8 +152,8 @@ public class TabRuleTests
         var m = new TabMatcher(tab);
         Assert.True(m.Matches(Msg(ChatChannel.TellIncoming, "Alice Doe", "hey", world: "Phoenix")));
         Assert.True(m.Matches(Msg(ChatChannel.TellOutgoing, "alice doe", "hi back", world: "Phoenix")));
-        // world unknown on the message (same world as the player): name decides
-        Assert.True(m.Matches(Msg(ChatChannel.TellIncoming, "Alice Doe", "hey")));
+        // Unknown-world history remains searchable but cannot identify this person.
+        Assert.False(m.Matches(Msg(ChatChannel.TellIncoming, "Alice Doe", "hey")));
         // different world: someone else
         Assert.False(m.Matches(Msg(ChatChannel.TellIncoming, "Alice Doe", "hey", world: "Lich")));
         Assert.False(m.Matches(Msg(ChatChannel.TellIncoming, "Bob Doe", "hey", world: "Phoenix")));
@@ -162,7 +162,7 @@ public class TabRuleTests
 
         var sameWorld = new TabMatcher(TabPresets.TellTab("Alice Doe"));
         Assert.True(sameWorld.Matches(Msg(ChatChannel.TellIncoming, "Alice Doe", "hey")));
-        Assert.True(sameWorld.Matches(Msg(ChatChannel.TellIncoming, "Alice Doe", "hey", world: "Lich")));
+        Assert.False(sameWorld.Matches(Msg(ChatChannel.TellIncoming, "Alice Doe", "hey", world: "Lich")));
         Assert.False(sameWorld.Matches(Msg(ChatChannel.TellIncoming, "Alice Other", "hey")));
     }
 

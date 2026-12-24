@@ -268,7 +268,7 @@ public class TellTabsTests
         Assert.Contains("if (closeId != null) ui.CloseTellTab(closeId);", Src("UI/TabBar.cs"));
         Assert.Contains("ui.CloseTellTab(tab.Id); ImGui.CloseCurrentPopup();", Src("UI/TabBar.cs"));
         Assert.Contains("ui.SetPinned(tab.Id, pinned)", Src("UI/TabBar.cs"));
-        Assert.Contains("SecondaryButton(\"Close tell tab\")) { ui.CloseTellTab(tab.Id); return; }", Src("UI/SettingsWindow.cs"));
+        Assert.Contains("ImGui.Button(\"Close tell tab\")) { ui.CloseTellTab(tab.Id); return; }", Src("UI/SettingsWindow.cs"));
         Assert.Contains("ImGui.IsKeyPressed(ImGuiKey.W, false)) ui.CloseCurrentTellTab();", Src("UI/ChatWindow.cs"));
         Assert.Contains("if (Has(p, GamepadButtons.R2)) ui.CloseCurrentTellTab(pad: true);", Src("UI/PadNav.cs"));
         Assert.Contains("R2 close tell tab", Src("UI/PadNav.cs")); // the controller hints say it

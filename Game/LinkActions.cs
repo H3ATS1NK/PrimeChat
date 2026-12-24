@@ -19,13 +19,6 @@ namespace PrimeChat.Game;
 /// </summary>
 internal sealed class LinkActions
 {
-    /// <summary>The game's HQ glyph (SeIconChar.HighQuality), as the game shows it after an HQ item name.</summary>
-    internal const char HqGlyph = '';
-
-    private readonly ItemInfoService items;
-
-    public LinkActions(ItemInfoService items) => this.items = items;
-
     public bool OpenMap(LinkInfo? map)
     {
         if (map == null || map.Kind != LinkKind.Map || map.TerritoryId == 0 || map.MapId == 0) return false;
@@ -48,10 +41,12 @@ internal sealed class LinkActions
         if (map == null || map.Kind != LinkKind.Map || map.TerritoryId == 0 || map.MapId == 0) return false;
         try
         {
+            if (!ChatEnvironment.MapExists(map.TerritoryId, map.MapId)) return false;
             var agent = AgentMap.Instance();
             if (agent == null) return false;
             agent->SetFlagMapMarker(map.TerritoryId, map.MapId, new System.Numerics.Vector3(map.RawX / 1000f, 0f, map.RawY / 1000f));
-            return true;
+            return ChatEnvironment.ReadPin() is { } pin && pin.Territory == map.TerritoryId && pin.Map == map.MapId &&
+                Math.Abs(pin.X - map.RawX / 1000f) < 0.01f && Math.Abs(pin.Y - map.RawY / 1000f) < 0.01f;
         }
         catch (Exception ex)
         {
@@ -143,26 +138,6 @@ internal sealed class LinkActions
             System.Threading.Tasks.Task.Run(() => { try { Util.OpenLink(safe); } catch (Exception ex) { BridgeLog.Warn(ex, "open url"); } });
         }
         catch (Exception ex) { BridgeLog.Warn(ex, "open url"); }
-    }
-
-    public PendingItemLink MakeItemLink(uint itemId, bool hq)
-    {
-        string name;
-        bool realHq = hq;
-        try
-        {
-            var tip = items.GetItemTooltip(itemId, hq);
-            name = tip?.Name ?? "";
-            if (tip != null) realHq = tip.Hq;
-        }
-        catch (Exception ex)
-        {
-            BridgeLog.Warn(ex, "make item link");
-            name = "";
-        }
-        if (string.IsNullOrWhiteSpace(name)) name = "Item #" + itemId;
-        var token = "[" + name + (realHq ? " " + HqGlyph : "") + "]";
-        return new PendingItemLink(token, itemId, realHq, name);
     }
 
     public void OpenFolder(string folder)

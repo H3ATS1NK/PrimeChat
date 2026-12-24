@@ -97,7 +97,7 @@ public class RaidTabsRound3Tests
     // ------------------------------------------------------------------ R1: inside the duty, and the switch
 
     [Fact]
-    public void R1_alone_in_the_raid_keeps_Alliance_by_the_sheet_and_outside_it_goes()
+    public void R1_disbanding_removes_Alliance_from_the_mixed_raid_tab()
     {
         long now = 0; var s = new ChatSettings();
         var raid = Raid(); var alliance = TabPresets.Create(TabPresets.Alliance);
@@ -107,7 +107,7 @@ public class RaidTabsRound3Tests
         Be(d, AllianceRaid, ref now, s, tabs);
         Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
         Be(d, RaidAlone, ref now, s, tabs);                                    // everyone left after the last boss
-        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);              // an alliance raid by the sheet: allowed
+        Assert.Equal(SendChannel.Party, raid.LastSendChannel);
         Be(d, OutsideFc, ref now, s, tabs);
         Assert.Equal(SendChannel.Party, raid.LastSendChannel);
         Assert.Equal(SendChannel.Alliance, alliance.LastSendChannel);          // the Alliance tab keeps its one channel
@@ -192,7 +192,7 @@ public class RaidTabsRound3Tests
     private static readonly GroupFacts DungeonFlagStuckTrue = new(true, DutyKind.OneParty, true, true, true);
 
     [Fact]
-    public void W1_flag_stuck_false_inside_an_alliance_raid_still_sends_Alliance()
+    public void W1_party_in_an_alliance_raid_needs_membership_to_select_Alliance()
     {
         long now = 0; var s = new ChatSettings();
         var raid = Raid(); var alliance = TabPresets.Create(TabPresets.Alliance);
@@ -200,21 +200,21 @@ public class RaidTabsRound3Tests
         var d = new AutoChannelDriver();
         Be(d, OutsideFc, ref now, s, tabs);
         Be(d, RaidFlagStuckFalse, ref now, s, tabs);
-        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
+        Assert.Equal(SendChannel.Party, raid.LastSendChannel);
         Assert.Equal(SendChannel.Alliance, alliance.LastSendChannel);
         Be(d, OutsideFc, ref now, s, tabs);
         Assert.Equal(SendChannel.Party, raid.LastSendChannel);
     }
 
     [Fact]
-    public void W1_login_inside_an_alliance_raid_with_the_flag_false_keeps_Alliance()
+    public void W1_login_without_confirmed_alliance_removes_the_stale_selection()
     {
         long now = 0; var s = new ChatSettings();
         var raid = Raid(SendChannel.Alliance); var tabs = new List<TabDefinition> { raid };
         Be(new AutoChannelDriver(), RaidFlagStuckFalse, ref now, s, tabs);
-        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
+        Assert.Equal(SendChannel.Party, raid.LastSendChannel);
         Be(new AutoChannelDriver(), RaidAlone, ref now, s, tabs);
-        Assert.Equal(SendChannel.Alliance, raid.LastSendChannel);
+        Assert.Equal(SendChannel.Party, raid.LastSendChannel);
     }
 
     [Fact]
@@ -313,9 +313,9 @@ public class RaidTabsRound3Tests
                 var busy = rng.Next(4) == 0;
                 var snapshot = tabs.Select(t => t.LastSendChannel).ToArray();
                 d.Deliver(busy, s, tabs, tabs[0]);
-                if (busy && !snapshot.SequenceEqual(tabs.Select(t => t.LastSendChannel)))
-                    failures.Add($"run {run} step {step}: changed while the box was busy ({string.Join(", ", log)})");
-                if (!loggedIn || busy || !s.AutoChannel || d.Decider.HasPending || d.Decider.Current == Placement.Unknown) continue;
+                if ((busy || !d.Settled) && !snapshot.SequenceEqual(tabs.Select(t => t.LastSendChannel)))
+                    failures.Add($"run {run} step {step}: changed while busy or unsettled ({string.Join(", ", log)})");
+                if (!loggedIn || !d.Settled || busy || !s.AutoChannel || d.Decider.HasPending || d.Decider.Current == Placement.Unknown) continue;
                 if (d.AllianceNow != false) continue;
                 // no alliance (held): no tab that shows party lines may be on Alliance, whatever the place
                 foreach (var t in tabs)

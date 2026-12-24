@@ -80,11 +80,14 @@ public interface IChatHost
     /// <summary>2026-12-10 auto channel: where the player is (duty kind, party, alliance, Free Company), read on the game
     /// thread once per framework update. Ready false = cannot tell now.</summary>
     GroupFacts GroupFacts => default;
+    long DeliveryRevision => 0;
     /// <summary>2026-12-10 auto channel: the state the host follows every framework tick; the input box delivers from it.</summary>
     AutoChannelDriver AutoChannel { get; }
     /// <summary>"First Last", "" when logged out.</summary>
     string LocalPlayerName { get; }
     string LocalWorldName { get; }
+    MapPin? CurrentPin => null;
+    bool HasFlag(string text) => GameBox.Contains(text, GameBox.EnglishFlag);
     /// <summary>2026-12-06 tell world: the home world PrimeChat last saw this "First Last" on (chat, links), or null.</summary>
     string? KnownWorld(string playerName) => null;
     /// <summary>2026-12-06 pop out: the game's ScreenMode (0 windowed, 1 full screen, 2 borderless windowed), -1 unknown.</summary>
@@ -167,7 +170,7 @@ public interface IChatHost
     /// <summary>Opens an http(s) URL in the default browser. The UI MUST have shown its confirm popup first; B re-checks UrlDetector.IsSafeToOpen.</summary>
     void OpenUrl(string url);
     /// <summary>Builds the token + data for "Link in chat" ("[Iron Ingot]" plus the HQ glyph when hq).</summary>
-    PendingItemLink MakeItemLink(uint itemId, bool hq);
+    PendingItemLink? MakeItemLink(uint itemId, bool hq, bool collectible = false);
     /// <summary>Searches auto-translate phrases matching query into <paramref name="into"/>, in every category or only in <paramref name="group"/>.</summary>
     void SearchCompletions(string query, System.Collections.Generic.List<CompletionEntry> into, int max = 20, uint? group = null) { into.Clear(); }
     /// <summary>The auto-translate phrase with exactly this text, or null (also while the phrases are still loading).</summary>
@@ -255,6 +258,8 @@ public interface IChatUi : IDisposable
     /// is hidden: switch PrimeChat's input to a tell to target ("First Last" or "First Last@World") and focus it. Nothing is sent.
     /// </summary>
     void StartTellFromGame(string target);
+    void ClearInputSession() { }
+    bool RoomForItem => true;
     /// <summary>Insert an item link token into the input, then focus it. Ignored unless ItemLinkPolicy.Allowed(source): only an explicit "Link in chat".</summary>
     void OfferItemLink(PendingItemLink link, ItemLinkSource source);
     /// <summary>

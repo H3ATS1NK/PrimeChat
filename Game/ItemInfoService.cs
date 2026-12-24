@@ -159,7 +159,7 @@ internal sealed class ItemInfoService
         if (itemId >= EventItemStart)
         {
             if (!Svc.Data.GetExcelSheet<EventItem>().TryGetRow(itemId, out var e)) return null;
-            return new ItemTooltip(itemId, false, Clean(e.Name.ExtractText()), e.Icon, 0, 0, "Key item", 1, "", true, false);
+            return new ItemTooltip(itemId, false, Clean((e.Name.IsEmpty ? e.Singular : e.Name).ExtractText()), e.Icon, 0, 0, "Key item", 1, "", true, false);
         }
         if (!Svc.Data.GetExcelSheet<Item>().TryGetRow(itemId, out var r)) return null;
         string category = "";

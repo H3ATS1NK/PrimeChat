@@ -140,17 +140,15 @@ public static class GameBox
         return sb.ToString();
     }
 
-    /// <summary>
-    /// The game's linked item as (base item id, HQ), from AgentChatLog.LinkedItem's id and flags. The id may carry the
-    /// game's kind offset (Chat 2 reads it that way: HQ items 1,000,000 up), or be the base id with the HQ flag (bit 1,
-    /// ClientStructs' InventoryItem.ItemFlags); both are read. Collectables (500,000 up) and key items (2,000,000 up) are
-    /// null: Prime Chat cannot build those links, so the placeholder stays for the game to fill in.
-    /// </summary>
-    public static (uint ItemId, bool Hq)? LinkedItem(uint rawId, byte flags)
+    // Inventory flags and encoded item IDs are both used by native links.
+    // Reject contradictory kinds before looking up the base ID.
+    public static (uint ItemId, bool Hq, bool Collectible)? LinkedItem(uint rawId, byte flags)
     {
-        if (rawId == 0) return null;
-        if (rawId < 500_000) return (rawId, (flags & 1) != 0);
-        if (rawId is >= 1_000_000 and < 2_000_000) return (rawId - 1_000_000, true);
-        return null;
+        var hq = (flags & 1) != 0;
+        var collectible = (flags & 8) != 0;
+        if (rawId >= 2_000_000) return hq || collectible ? null : (rawId, false, false);
+        if (rawId >= 1_000_000) { rawId -= 1_000_000; hq = true; }
+        else if (rawId >= 500_000) { rawId -= 500_000; collectible = true; }
+        return rawId == 0 || rawId >= 500_000 || (hq && collectible) ? null : (rawId, hq, collectible);
     }
 }

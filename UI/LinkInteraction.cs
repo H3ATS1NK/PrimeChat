@@ -219,7 +219,9 @@ internal sealed class LinkInteraction
                 ImGui.Separator();
                 if (ImGui.MenuItem("Link in chat"))
                 {
-                    ui.Input.InsertItemLink(host.MakeItemLink(link.ItemId, link.Hq), ItemLinkSource.LinkInChatMenu);
+                    if (host.MakeItemLink(link.ItemId, link.Hq, link.Collectible) is { } item)
+                        ui.Input.InsertItemLink(item, ItemLinkSource.LinkInChatMenu);
+                    else ui.SetStatus("This item variant could not be verified. Use the game's Link action.", StatusKind.Warning);
                     ImGui.CloseCurrentPopup();
                 }
                 PrimeTheme.Tooltip("Puts the item link in the input box. You still press Enter to send.");
