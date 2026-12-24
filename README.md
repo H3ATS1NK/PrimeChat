@@ -60,7 +60,8 @@ from screenshots and logs. Prime Chat is unofficial and has no affiliation with 
   - The last N lines are put back into the chat when the game starts.
 - **Clickable links**
   - Items: hover for the game's own item tooltip (including what other plugins add) or Prime Chat's card. Right-click to link in chat, **Try on**, **Compare**, **Search for item**, **Search recipes using this**, copy name, or search history. The game's own "Link" also inserts directly into Prime Chat's input.
-  - Map flags: open the game map at the flag, or insert `<flag>` into chat.
+  - Open a map flag or choose **Link in chat** to attach the selected location. Select the location again if the flag changes.
+  - The item picker checks the item and its quality against game data. For ambiguous auto-translate phrases, press **Tab** and choose the intended entry again. Quest, status and Party Finder links stay in the native editor when composing.
   - Quests & statuses: hover status links for icon and description tooltips; click quest links to open in the Journal.
   - Players: right-click to send a tell, open their tell tab, **Examine**, **View Adventurer Plate**, **View search info**, **Target**, copy the name, or show only / hide this player in the tab.
     Choose **Invite to party** to ask the game to invite that player. **Game player menu...** opens the game's own
@@ -74,6 +75,8 @@ from screenshots and logs. Prime Chat is unofficial and has no affiliation with 
     the history show them as plain text.
   - Any message can be copied.
 - **Sending**
+  - For a tell, select a recent partner or enter `First Last@World`, including on your own world. A suggested world only takes effect when you choose it. If the game needs to resolve a target such as `<t>`, use its own chat box.
+  - **Split post** works on ordinary RP text. Review the destination at the start of each part. Each part needs its own confirmation. Slash commands stay intact. If a link would be lost or the post needs more than two parts, edit it before splitting.
   - The input box uses the game's own chat processing for `/commands`, `/tell`, `/p`,
     `/fc`, `/l1`, `/cwl1` and so on. Sending a channel command alone switches the channel; `/clearlog` clears the active tab. Press **Tab** for auto-translate phrases (green/red brackets; search them or pick a category, including jobs, places and actions) or `/command` completion, and `Ctrl+R` to cycle through recent tell partners.
   - It has a channel picker (showing custom Linkshell and CWLS names), a tell target, input history (Up / Down), and remembers the last channel used in each tab.
@@ -90,6 +93,8 @@ from screenshots and logs. Prime Chat is unofficial and has no affiliation with 
   - Optional, off by default: **Scoot HUD elements beneath Prime Chat** (Settings > Input & Pad, under Native chat) moves the game's
     HUD parts, corner prompts and tooltips that sit under Prime Chat to the other side of the screen, and puts them
     back when Prime Chat moves or closes, when HUD Layout opens, on logout and on unload.
+  - In field operations, use the game chat box for tells and replies. The native editor also keeps control of special tell targets in duties. Prime Chat remains available for regular channels with confirmed membership.
+  - If you lose your group, change areas or receive another tell while a reply is waiting to go out, check the destination before confirming again. A dropped line is never retried automatically. Use **Up** to recall it in the main window.
   - It comes back when Prime Chat is closed, collapsed, disabled or unloaded, and after logout.
   - In group pose Prime Chat stays on screen, so you can keep typing emote commands. Turn off Settings > Input & Pad >
     "Keep Prime Chat on screen in group pose" to let Dalamud hide it there; the game's chat then comes back until you
@@ -101,6 +106,7 @@ from screenshots and logs. Prime Chat is unofficial and has no affiliation with 
   - If the game's own chat input gets the keyboard while Prime Chat is not drawn, the game's chat is shown: you never
     type into a hidden box.
 - **Custom looks or the game look**: pick from **Aether Glass**, **Chronicle**, **Tomestone HUD**, **Storybook** (RP with **Casual**, **Formal**, and **Romantic** moods), or **Legacy** (the dark panels and gold headings of the game's own windows), and recolour accent/surface tints anytime. Chat text keeps the channel colours, item names use rarity colours, and optional style-matched icon packs can replace default game glyphs.
+  - **Settings and setup** follow your Dalamud style by default. Turn on **Use chat theme in settings and setup** for matching menus. Type `/pchat accessible` to restore Dalamud styling for those two windows while keeping your chat layout, colours and RP mood.
   - "Game font for the tab row, its menus and the headings" (on by default) uses the game's Axis font there. Chat
     lines, the input and the buttons under the chat use the chat font you choose.
   - Options: compact lines, dimmer standard emotes, hide the title bar (its buttons move to the end of the tab row),
@@ -172,6 +178,8 @@ diagnostics. The [release checker](tests/ReleaseCheck/Program.cs) also accepts t
 |---|---|
 | `/pchat` | Open / close the chat window (any word it does not know does the same) |
 | `/pchat settings` (or `/pchat config`) | Settings window |
+| `/pchat accessible` | Restore Dalamud styling for settings and setup, then open settings |
+| `/pchat native` | Show the game chat box. Enable hiding again in Settings > Input & Pad |
 | `/pchat setup` (or `/pchat wizard`) | Style and icon setup wizard |
 | `/pchat rp` | Roleplay (Storybook) mode on / off |
 | `/pchat focus` | Put the cursor in the input box |
@@ -273,7 +281,7 @@ line only says so: Close, then Start, leaves controller mode.
 
 - `history\` holds local chat history shared by characters using this plugin configuration. By default it keeps
   up to 60 days and 256 MB. Change the limits or turn saving off in **Settings > History**.
-- `scenes\` holds the RP transcripts you choose to export. Delete these separately in File Explorer.
+- `scenes\` holds the RP transcripts you choose to export. Each export starts with private tells excluded. You can include them explicitly. The pinned filter matches character names, so check the transcript before sharing it. Delete these files separately in File Explorer.
 - `PrimeChat.json` sits one folder up in `pluginConfigs` and holds settings and tabs. Some of these hold
   other players' names: a tell tab keeps the name and world of the person it is for, each tab remembers the last
   person you sent a tell to from there, and "Show only / Hide this player" saves that name as a tab rule.

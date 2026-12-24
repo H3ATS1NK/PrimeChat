@@ -66,3 +66,18 @@ The fake services record calls and use markers for link payloads. They cannot va
 - Check real tell delivery, links, keyboard and controller focus, and existing tabs and settings.
 - Check duty transitions and PvP restrictions. Verify that battle lines remain visible during play and stay out of newly saved history.
 - Confirm that unloading restores native chat and that reloading restores expected conversations.
+
+## Reviewing chat delivery and window lifetime
+
+Start with the invariant you want to check. The tests use synthetic messages, and the game-facing calls in the simulation have test doubles.
+
+| Question | Implementation | Regression tests |
+|---|---|---|
+| Can a missing world resolve to a namesake? | [TellTarget](../Core/Outgoing.cs) requires an explicit world. [InputFocus](../Game/InputFocus.cs) preserves the game target. [DeliveryChecks](../Core/Delivery.cs) checks for a public world. | [Native tell handoff](PrimeChat.Offscreen/AuditCases.cs), [typed messages](PrimeChat.Tests/OutgoingTests.cs) |
+| Could part two go to another destination? | [AddressedPost](../Core/AddressedPost.cs) adds the same destination to both parts. [InputBar](../UI/InputBar.cs) requires two confirmations. | [ImGui split controls](PrimeChat.Offscreen/AuditSplit.cs) |
+| What if a target changes after confirmation? | [ChatEnvironment](../Game/ChatEnvironment.cs) observes session and party changes. [ChatSender](../Game/ChatSender.cs) checks the revision, reply, age, item, phrase and flag again immediately before dispatch. [DesktopWindowHost](../Game/DesktopWindowHost.cs) also checks its cross-thread handoff. | [Simulated dispatch](PrimeChat.Playtests/BridgeTests.cs), [routing and payloads](PrimeChat.Tests/DeliverySafetyTests.cs) |
+| Which links are eligible? | [Item lookup](../Game/ChatPayloads.cs), [phrase identities](../Core/CompletionIndex.cs) and [lookup rules](../Core/CompletionLookup.cs) determine eligibility before encoding. A stateful link that cannot be preserved stays in the game input. | [Game box](PrimeChat.Tests/GameBoxTests.cs), [phrases](PrimeChat.Tests/AutoTranslateTests.cs) |
+| Does changing the menu style affect the chat? | [ConfigurationWindow](../UI/ConfigurationWindow.cs) owns the opt-in. [ThemeEngine](../UI/ThemeEngine.cs) returns one disposable style per window. [OverlayWindow](../UI/OverlayWindow.cs) pairs the top-level calls for transient overlays. | [Configuration style and recovery](PrimeChat.Offscreen/WindowTests.cs) |
+| Do private messages enter a scene export? | [RpSceneExporter](../Core/RpTools.cs) excludes tells by default. The export dialog resets consent each time. | [Plain and Markdown exports](PrimeChat.Tests/RpToolsTests.cs) |
+
+A successful call to the native chat entry point only establishes handoff. Test real delivery with a willing partner using supported input. Compare native and Prime Chat behavior in a dungeon, an alliance, and each accessible field operation. Confirm the recipient, native refusals, final rendered link and absence of duplicate sends. Never send deliberately invalid payloads.
