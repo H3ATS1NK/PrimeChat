@@ -82,19 +82,37 @@ public class DeliverySafetyTests
         Assert.Equal(SendChannel.Party, a.Deliver(false, s)?.Target);
     }
 
-    [Fact]
-    public void PartyOverrideCannotSelectAnUnavailableFreeCompany()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PartyOverrideCannotSelectAnUnconfirmedFreeCompany(bool worldVisit)
     {
         var d = new AutoChannelDriver();
         var s = new ChatSettings { AutoChannel = true, AutoChannelParty = SendChannel.FreeCompany };
         var tab = TabPresets.Create(TabPresets.General);
         tab.LastSendChannel = SendChannel.Ls1;
-        d.Observe(true, 1, Party with { Duty = DutyKind.None }, 0, s);
-        d.Observe(true, 1, Party with { Duty = DutyKind.None }, 1600, s);
-        d.Observe(true, 1, Party, 2000, s);
-        d.Observe(true, 1, Party, 4000, s);
+        var group = Party with { WorldVisit = worldVisit };
+        Assert.Equal(worldVisit, group.CanUse(SendChannel.FreeCompany));
+        d.Observe(true, 1, group with { Duty = DutyKind.None }, 0, s);
+        d.Observe(true, 1, group with { Duty = DutyKind.None }, 1600, s);
+        d.Observe(true, 1, group, 2000, s);
+        d.Observe(true, 1, group, 4000, s);
         d.Deliver(false, s, [tab], tab);
         Assert.Equal(SendChannel.Ls1, tab.LastSendChannel);
+    }
+
+    [Fact]
+    public void WorldVisitOnlyRelaxesTheMissingFcTagCheck()
+    {
+        var visit = new DeliveryContext(1, Party with { InParty = false, WorldVisit = true }, false);
+        Assert.Null(visit.Refusal("/fc hello"));
+        Assert.NotNull(visit.Refusal("/p hello"));
+        Assert.NotNull(visit.Refusal("/dice al 20"));
+        Assert.NotNull((visit with { Revision = 0 }).Refusal("/fc hello"));
+        var loading = visit with { Group = visit.Group with { Ready = false } };
+        Assert.False(loading.Group.CanUse(SendChannel.FreeCompany));
+        Assert.NotNull(loading.Refusal("/fc hello"));
+        Assert.True((Party with { HasFreeCompany = true }).CanAutoSelect(SendChannel.FreeCompany));
     }
 
     [Fact]

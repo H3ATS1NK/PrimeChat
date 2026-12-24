@@ -11,8 +11,8 @@ namespace PrimeChat.Game;
 /// <summary>
 /// One read per framework update: the duty the player is in (the game's live duty id, checked against the territory,
 /// else the territory's duty link, else the duty rows that name the territory; sheet lookups once per territory or
-/// duty id), whether the player is in a party and an alliance (IPartyList), and whether the character has a Free
-/// Company (its FC tag, read without allocating). The raw values go to AutoChannel.Facts unchanged. Nothing here
+/// duty id), whether the player is in a party and an alliance (IPartyList), the visible FC tag and the game's
+/// World Visit flag. The raw values go to AutoChannel.Facts unchanged. Nothing here
 /// changes game state.
 /// </summary>
 internal sealed unsafe class GroupWatch
@@ -56,7 +56,10 @@ internal sealed unsafe class GroupWatch
         var party = Svc.Party;
         var ch = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)lp.Address;
         var fcTag = ch != null && ch->FreeCompanyTag[0] != 0;
-        return AutoChannel.Facts(loggedIn, playerLoaded, betweenAreas, true, kind, Svc.ClientState.IsPvP, party.Length, party.IsAlliance, fcTag);
+        // Different world IDs alone would also include Data Center Travel, which restricts FC chat.
+        var worldVisit = ch != null && ch->IsWanderer();
+        return AutoChannel.Facts(loggedIn, playerLoaded, betweenAreas, true, kind, Svc.ClientState.IsPvP,
+            party.Length, party.IsAlliance, fcTag, worldVisit);
     }
 
     /// <summary>The duty the player is in (ContentFinderCondition row id, 0 for none), from the last Read (Core.DutyEntry.Resolve).</summary>

@@ -36,7 +36,7 @@ public enum Placement : byte
     Unknown,
     /// <summary>Outside duties, in a Free Company.</summary>
     Outside,
-    /// <summary>Outside duties, no Free Company (the FC channel would only give the game's error).</summary>
+    /// <summary>Outside duties, no confirmed Free Company for automatic channel selection.</summary>
     OutsideNoFc,
     /// <summary>In a duty, in a party of real players, no alliance.</summary>
     Party,
@@ -48,15 +48,20 @@ public enum Placement : byte
 }
 
 /// <summary>The game facts one frame reads (game thread only), turned into a <see cref="Placement"/> by <see cref="AutoChannel.Place"/>.</summary>
-public readonly record struct GroupFacts(bool Ready, DutyKind Duty, bool InParty, bool InAlliance, bool HasFreeCompany)
+public readonly record struct GroupFacts(bool Ready, DutyKind Duty, bool InParty, bool InAlliance, bool HasFreeCompany,
+    bool WorldVisit = false)
 {
+    // World Visit can hide the FC tag. Let the game check membership for a player's explicit FC line.
     public bool CanUse(SendChannel channel) => Ready && channel switch
     {
-        SendChannel.FreeCompany => HasFreeCompany,
+        SendChannel.FreeCompany => HasFreeCompany || WorldVisit,
         SendChannel.Party => InParty,
         SendChannel.Alliance => InAlliance,
         _ => true,
     };
+
+    public bool CanAutoSelect(SendChannel channel) =>
+        channel == SendChannel.FreeCompany ? Ready && HasFreeCompany : CanUse(channel);
 }
 
 /// <summary>A change the input box should make now. <paramref name="Keep"/>: tabs where the player picked a channel by
@@ -140,10 +145,10 @@ public sealed class AutoChannel
     /// player. A party needs 2 or more members (a party list of one is just you). The game's PvP flag wins over the duty.
     /// </summary>
     public static GroupFacts Facts(bool loggedIn, bool playerLoaded, bool betweenAreas, bool hasLocalPlayer,
-        DutyKind duty, bool isPvP, int partyLength, bool isAlliance, bool freeCompanyTag)
+        DutyKind duty, bool isPvP, int partyLength, bool isAlliance, bool freeCompanyTag, bool worldVisit = false)
     {
         if (!loggedIn || !playerLoaded || betweenAreas || !hasLocalPlayer) return default;
-        return new GroupFacts(true, isPvP ? DutyKind.PvP : duty, partyLength >= 2, isAlliance, freeCompanyTag);
+        return new GroupFacts(true, isPvP ? DutyKind.PvP : duty, partyLength >= 2, isAlliance, freeCompanyTag, worldVisit);
     }
 
     /// <summary>
@@ -272,7 +277,8 @@ public sealed class AutoChannel
         var reason = to switch
         {
             Placement.Outside => "you are outside duties",
-            Placement.OutsideNoFc => "you left the duty (no Free Company, so your channel from before the duty)",
+            Placement.OutsideNoFc when restore => "restored your channel from before the duty",
+            Placement.OutsideNoFc => "you are outside duties",
             Placement.Party => from == Placement.Alliance ? "the alliance ended; you are in a party in this duty" : "you are in a duty with your party",
             Placement.Alliance => "you are in an alliance",
             _ => "",
@@ -462,7 +468,7 @@ public sealed class AutoChannelDriver
         changed.Clear();
         string? reason = null;
         var change = decider.Deliver(boxBusy, s);
-        if (change?.Target is { } target && !latest.CanUse(target)) change = null;
+        if (change?.Target is { } target && !latest.CanAutoSelect(target)) change = null;
         if (change != null)
         {
             changed.AddRange(AutoChannel.ApplyToTabs(tabs, change, before, alliance == true));

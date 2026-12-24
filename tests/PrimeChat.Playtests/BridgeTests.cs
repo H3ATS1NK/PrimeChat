@@ -172,6 +172,72 @@ public unsafe class BridgeTests : IDisposable
 
     private static OutgoingLine Input(string text = "hello") => OutgoingBuilder.Build(text, SendChannel.Party, null, null);
 
+    [Theory]
+    [InlineData("hello", SendChannel.FreeCompany, "/fc hello")]
+    [InlineData("/fc hello", SendChannel.Party, "/fc hello")]
+    [InlineData("/freecompany hello", SendChannel.Party, "/freecompany hello")]
+    [InlineData("/dice 20", SendChannel.FreeCompany, "/dice fc 20")]
+    public void WandererCanSendToFcAfterPartyDisbands(string text, SendChannel channel, string expected)
+    {
+        var player = Fake.New<Character>(); // The FC tag is blank during this World Visit.
+        player->WorldVisit = true;
+        Svc.Objects.LocalPlayer = new(new("Local Player"), new(56), 42, (nint)player, true);
+        Svc.ClientState.TerritoryType = 100;
+        var watch = new GroupWatch();
+        var checks = Checks();
+        var sender = new ChatSender(checks);
+        Svc.Party = (2, false);
+        checks.Context = new(1, watch.Read(true), false);
+        Assert.True(sender.Send(Input("before disband"), 1).Ok);
+
+        Svc.Party = default;
+        var visiting = watch.Read(true);
+        checks.Context = new(2, visiting, false);
+        sender.Drain(); // Drop the queued party line. A second attempt must also stay private.
+        Assert.Equal(SendStatus.Refused, sender.Send(Input("too late"), 2).Status);
+        Assert.Empty(Fake.Calls);
+        Assert.False(visiting.HasFreeCompany);
+        Assert.Equal(Placement.OutsideNoFc, AutoChannel.Place(visiting));
+
+        var line = OutgoingBuilder.Prepare(text, channel, null, null, null, null);
+        var result = sender.Send(line, 3);
+        Assert.True(result.Ok, result.Message);
+        sender.Drain();
+        sender.Drain();
+        Assert.Equal(expected, Assert.Single(Fake.Calls));
+    }
+
+    [Fact]
+    public void WorldVisitPermissionEndsWhenTravelChanges()
+    {
+        var player = Fake.New<Character>();
+        player->WorldVisit = true;
+        Svc.Objects.LocalPlayer = new(new("Local Player"), new(56), 42, (nint)player, true);
+        Svc.ClientState.TerritoryType = 100;
+        var watch = new GroupWatch();
+        var checks = Checks();
+        var sender = new ChatSender(checks);
+        var line = OutgoingBuilder.Prepare("hello", SendChannel.FreeCompany, null, null, null, null);
+        checks.Context = new(1, watch.Read(true), false);
+        Assert.True(sender.Send(line, 1).Ok);
+        Svc.Condition[ConditionFlag.BetweenAreas] = true;
+        checks.Context = new(2, watch.Read(true), false);
+        sender.Drain();
+        Assert.Equal(SendStatus.Refused, sender.Send(line, 2).Status);
+
+        Svc.Condition[ConditionFlag.BetweenAreas] = false;
+        player->WorldVisit = false; // No FC tag and no World Visit, including Data Center Travel.
+        checks.Context = new(3, watch.Read(true), false);
+        Assert.Equal(SendStatus.Refused, sender.Send(line, 3).Status);
+        sender.Drain();
+        Assert.Empty(Fake.Calls);
+        player->FreeCompanyTag[0] = 65;
+        checks.Context = new(4, watch.Read(true), false);
+        Assert.True(sender.Send(line, 4).Ok);
+        sender.Drain();
+        Assert.Equal("/fc hello", Assert.Single(Fake.Calls));
+    }
+
     [Fact]
     public void DiceSendsOneExplicitCommandWithoutSwitchingNativeChat()
     {

@@ -44,7 +44,7 @@ public readonly record struct DeliveryContext(long Revision, GroupFacts Group, b
         {
             "/p" or "/party" when !Group.InParty => "There is no current party. Select a channel before sending.",
             "/a" or "/al" or "/alliance" when !Group.InAlliance => "There is no confirmed alliance. Select a channel before sending.",
-            "/fc" or "/freecompany" when !Group.HasFreeCompany => "Free Company chat is unavailable. Check your channel.",
+            "/fc" or "/freecompany" when !Group.CanUse(SendChannel.FreeCompany) => "Free Company chat is unavailable. Check your channel.",
             _ => null,
         };
     }

@@ -101,7 +101,16 @@ internal static unsafe class Fake
         FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentHUD.Current = null;
     }
 }
-namespace FFXIVClientStructs.FFXIV.Client.Game.Character { internal unsafe struct Character { public ulong ContentId; public fixed byte FreeCompanyTag[6]; } }
+namespace FFXIVClientStructs.FFXIV.Client.Game.Character
+{
+    internal unsafe struct Character
+    {
+        public ulong ContentId;
+        public fixed byte FreeCompanyTag[6];
+        public bool WorldVisit;
+        public readonly bool IsWanderer() => WorldVisit;
+    }
+}
 namespace FFXIVClientStructs.FFXIV.Client.Game.Object { internal struct GameObject; }
 namespace FFXIVClientStructs.FFXIV.Component.GUI { internal struct AtkUnitBase { public bool IsVisible; public int Id; } }
 namespace FFXIVClientStructs.FFXIV.Client.UI.Agent
