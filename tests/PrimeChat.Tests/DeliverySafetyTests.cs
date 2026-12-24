@@ -85,14 +85,14 @@ public class DeliverySafetyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PartyOverrideCannotSelectAnUnconfirmedFreeCompany(bool worldVisit)
+    public void PartyOverrideCannotSelectAnUnconfirmedFreeCompany(bool deferFcCheck)
     {
         var d = new AutoChannelDriver();
         var s = new ChatSettings { AutoChannel = true, AutoChannelParty = SendChannel.FreeCompany };
         var tab = TabPresets.Create(TabPresets.General);
         tab.LastSendChannel = SendChannel.Ls1;
-        var group = Party with { WorldVisit = worldVisit };
-        Assert.Equal(worldVisit, group.CanUse(SendChannel.FreeCompany));
+        var group = Party with { DeferFcCheck = deferFcCheck };
+        Assert.Equal(deferFcCheck, group.CanUse(SendChannel.FreeCompany));
         d.Observe(true, 1, group with { Duty = DutyKind.None }, 0, s);
         d.Observe(true, 1, group with { Duty = DutyKind.None }, 1600, s);
         d.Observe(true, 1, group, 2000, s);
@@ -102,9 +102,9 @@ public class DeliverySafetyTests
     }
 
     [Fact]
-    public void WorldVisitOnlyRelaxesTheMissingFcTagCheck()
+    public void DeferringFcMembershipOnlyRelaxesTheMissingFcTagCheck()
     {
-        var visit = new DeliveryContext(1, Party with { InParty = false, WorldVisit = true }, false);
+        var visit = new DeliveryContext(1, Party with { InParty = false, DeferFcCheck = true }, false);
         Assert.Null(visit.Refusal("/fc hello"));
         Assert.NotNull(visit.Refusal("/p hello"));
         Assert.NotNull(visit.Refusal("/dice al 20"));

@@ -12,7 +12,7 @@ namespace PrimeChat.Game;
 /// One read per framework update: the duty the player is in (the game's live duty id, checked against the territory,
 /// else the territory's duty link, else the duty rows that name the territory; sheet lookups once per territory or
 /// duty id), whether the player is in a party and an alliance (IPartyList), the visible FC tag and the game's
-/// World Visit flag. The raw values go to AutoChannel.Facts unchanged. Nothing here
+/// situations where the game can hide that tag. Nothing here
 /// changes game state.
 /// </summary>
 internal sealed unsafe class GroupWatch
@@ -56,10 +56,16 @@ internal sealed unsafe class GroupWatch
         var party = Svc.Party;
         var ch = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)lp.Address;
         var fcTag = ch != null && ch->FreeCompanyTag[0] != 0;
-        // Different world IDs alone would also include Data Center Travel, which restricts FC chat.
-        var worldVisit = ch != null && ch->IsWanderer();
+        // A raid can hide both the tag and the Wanderer marker. Use the duty flags even before
+        // a duty row resolves. Data Center Travel still restricts FC chat.
+        var inDuty = kind is DutyKind.OneParty or DutyKind.Alliance or DutyKind.Field ||
+            Svc.Condition[ConditionFlag.BoundByDuty] || Svc.Condition[ConditionFlag.BoundByDuty56] ||
+            Svc.Condition[ConditionFlag.BoundByDuty95];
+        var deferFcCheck = !fcTag && ch != null && (inDuty && !Svc.ClientState.IsPvP
+            ? !ch->IsTraveler() && !ch->IsVoyager()
+            : ch->IsWanderer());
         return AutoChannel.Facts(loggedIn, playerLoaded, betweenAreas, true, kind, Svc.ClientState.IsPvP,
-            party.Length, party.IsAlliance, fcTag, worldVisit);
+            party.Length, party.IsAlliance, fcTag, deferFcCheck);
     }
 
     /// <summary>The duty the player is in (ContentFinderCondition row id, 0 for none), from the last Read (Core.DutyEntry.Resolve).</summary>

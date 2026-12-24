@@ -86,6 +86,49 @@ public unsafe class WorldTests : IDisposable
     }
 
     [Theory]
+    [InlineData(1, "hello", "/fc hello")]
+    [InlineData(3, "/freecompany hello", "/freecompany hello")]
+    [InlineData(3, "/dice 20", "/dice fc 20")]
+    [InlineData(0, "/fc hello", "/fc hello")]
+    public void MissingRaidTagDoesNotBlockOrRedirectFc(int parties, string text, string expected)
+    {
+        var player = Fake.New<Character>();
+        Svc.Objects.LocalPlayer = new(new("Local Player"), new(56), 42, (nint)player, true);
+        Svc.ClientState.TerritoryType = 200;
+        Svc.Party = (8, parties > 1);
+        if (parties == 0) Svc.Condition[ConditionFlag.BoundByDuty] = true; // No duty row yet.
+        else
+        {
+            Svc.Data.GetExcelSheet<TerritoryType>().Add(new(200, new(90)));
+            Svc.Data.GetExcelSheet<ContentFinderCondition>().Add(new(90, new(200), new(5), new(22), new("Test raid")));
+            Svc.Data.GetExcelSheet<ContentMemberType>().Add(new(22, 8, parties));
+        }
+
+        var watch = new GroupWatch();
+        var raid = watch.Read(true);
+        Assert.False(raid.CanAutoSelect(SendChannel.FreeCompany));
+        var checks = new DeliveryChecks((_, _, _) => null, _ => false, _ => false, [], [], () => null)
+            { Context = new(1, raid, false) };
+        var sender = new ChatSender(checks);
+        var line = OutgoingBuilder.Prepare(text, SendChannel.FreeCompany, null, null, null, null);
+        var result = sender.Send(line, 1);
+        Assert.True(result.Ok, result.Message);
+        sender.Drain();
+        sender.Drain();
+        Assert.Equal(expected, Assert.Single(Fake.Calls));
+
+        player->Traveler = true;
+        Assert.False(watch.Read(true).CanUse(SendChannel.FreeCompany));
+        player->Traveler = false;
+        player->Voyager = true;
+        Assert.False(watch.Read(true).CanUse(SendChannel.FreeCompany));
+        player->Voyager = false;
+        Svc.Condition[ConditionFlag.BoundByDuty] = false;
+        Svc.ClientState.TerritoryType = 100;
+        Assert.False(watch.Read(true).CanUse(SendChannel.FreeCompany));
+    }
+
+    [Theory]
     [InlineData(1, Placement.Party, false)]
     [InlineData(3, Placement.Alliance, true)]
     public void ZoningIntoDutyAndLeavingWithStaleDutyId(int partyCount, Placement expected, bool alliance)

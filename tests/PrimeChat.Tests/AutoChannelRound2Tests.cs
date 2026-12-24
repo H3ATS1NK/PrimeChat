@@ -274,7 +274,7 @@ public class AutoChannelRound2Tests
     public void C7_group_watch_passes_the_raw_reads_into_facts()
     {
         var src = Regex.Replace(Src("Game/GroupWatch.cs"), @"\s+", " ");
-        Assert.Contains("return AutoChannel.Facts(loggedIn, playerLoaded, betweenAreas, true, kind, Svc.ClientState.IsPvP, party.Length, party.IsAlliance, fcTag, worldVisit);", src);
+        Assert.Contains("return AutoChannel.Facts(loggedIn, playerLoaded, betweenAreas, true, kind, Svc.ClientState.IsPvP, party.Length, party.IsAlliance, fcTag, deferFcCheck);", src);
         Assert.Contains("var betweenAreas = Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51];", src);
         Assert.Contains("var playerLoaded = loggedIn && Svc.PlayerState.IsLoaded;", src);
         Assert.Contains("AutoChannel.ResolveKind(terr, liveCfc, cachedLiveCfcTerritory, cachedLiveKind, cachedTerritoryKind, named)", src);

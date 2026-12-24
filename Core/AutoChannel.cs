@@ -49,12 +49,12 @@ public enum Placement : byte
 
 /// <summary>The game facts one frame reads (game thread only), turned into a <see cref="Placement"/> by <see cref="AutoChannel.Place"/>.</summary>
 public readonly record struct GroupFacts(bool Ready, DutyKind Duty, bool InParty, bool InAlliance, bool HasFreeCompany,
-    bool WorldVisit = false)
+    bool DeferFcCheck = false)
 {
-    // World Visit can hide the FC tag. Let the game check membership for a player's explicit FC line.
+    // A hidden tag can make membership uncertain. Only a player-confirmed FC line can use the native check.
     public bool CanUse(SendChannel channel) => Ready && channel switch
     {
-        SendChannel.FreeCompany => HasFreeCompany || WorldVisit,
+        SendChannel.FreeCompany => HasFreeCompany || DeferFcCheck,
         SendChannel.Party => InParty,
         SendChannel.Alliance => InAlliance,
         _ => true,
@@ -145,10 +145,10 @@ public sealed class AutoChannel
     /// player. A party needs 2 or more members (a party list of one is just you). The game's PvP flag wins over the duty.
     /// </summary>
     public static GroupFacts Facts(bool loggedIn, bool playerLoaded, bool betweenAreas, bool hasLocalPlayer,
-        DutyKind duty, bool isPvP, int partyLength, bool isAlliance, bool freeCompanyTag, bool worldVisit = false)
+        DutyKind duty, bool isPvP, int partyLength, bool isAlliance, bool freeCompanyTag, bool deferFcCheck = false)
     {
         if (!loggedIn || !playerLoaded || betweenAreas || !hasLocalPlayer) return default;
-        return new GroupFacts(true, isPvP ? DutyKind.PvP : duty, partyLength >= 2, isAlliance, freeCompanyTag, worldVisit);
+        return new GroupFacts(true, isPvP ? DutyKind.PvP : duty, partyLength >= 2, isAlliance, freeCompanyTag, deferFcCheck);
     }
 
     /// <summary>

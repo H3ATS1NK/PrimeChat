@@ -15,7 +15,7 @@ using Xunit;
 namespace Dalamud.Bindings.ImGui { public struct ImTextureID; }
 namespace Dalamud.Utility { public enum ItemKind { Normal, Hq, Collectible, EventItem } }
 namespace Dalamud.Game.ClientState.GamePad { public enum GamepadButtons { None } }
-namespace Dalamud.Game.ClientState.Conditions { public enum ConditionFlag { BetweenAreas, BetweenAreas51 } }
+namespace Dalamud.Game.ClientState.Conditions { public enum ConditionFlag { BetweenAreas, BetweenAreas51, BoundByDuty, BoundByDuty56, BoundByDuty95 } }
 namespace Dalamud.Game.ClientState.Objects.SubKinds
 {
     internal record Name(string TextValue);
@@ -109,6 +109,9 @@ namespace FFXIVClientStructs.FFXIV.Client.Game.Character
         public fixed byte FreeCompanyTag[6];
         public bool WorldVisit;
         public readonly bool IsWanderer() => WorldVisit;
+        public bool Traveler, Voyager;
+        public readonly bool IsTraveler() => Traveler;
+        public readonly bool IsVoyager() => Voyager;
     }
 }
 namespace FFXIVClientStructs.FFXIV.Client.Game.Object { internal struct GameObject; }
