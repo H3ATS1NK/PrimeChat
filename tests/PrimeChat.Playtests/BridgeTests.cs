@@ -152,7 +152,9 @@ public unsafe class BridgeTests : IDisposable
         foreach (var flag in Enum.GetValues<ConditionFlag>())
         {
             Svc.Condition[flag] = true;
-            Assert.False(PlayerActions.AvailableNow());
+            // The native menu stays available inside a duty, but not during an area transition.
+            var transitioning = flag is ConditionFlag.BetweenAreas or ConditionFlag.BetweenAreas51;
+            Assert.Equal(!transitioning, PlayerActions.AvailableNow());
             Svc.Condition[flag] = false;
         }
         Svc.PlayerState.IsLoaded = false;
