@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using PrimeChat.Core;
 using PrimeShared;
@@ -16,7 +17,7 @@ namespace PrimeChat.UI;
 /// object is edited in place; every change goes through ChatUi.Changed (which bumps the UI's settings version and
 /// calls IChatHost.SettingsChanged, which B debounces and saves).
 /// </summary>
-internal sealed class SettingsWindow : Window
+internal sealed class SettingsWindow : ConfigurationWindow
 {
     private enum Section { Style, Appearance, Colours, Tabs, Spam, Input, History, About }
 
@@ -45,7 +46,6 @@ internal sealed class SettingsWindow : Window
         (ChatIconId.UiVeil, "Veil"),
     };
 
-    private readonly ChatUi ui;
     private Section section = Section.Style;
     private string? selectedTabId;
     private bool onlyPlayerColours = true;
@@ -55,11 +55,9 @@ internal sealed class SettingsWindow : Window
     private bool confirmDelete;
     private string newKeyword = "";
     private string newHighlight = "";
-    private bool pushed;
 
-    public SettingsWindow(ChatUi ui) : base("Prime Chat settings###PrimeChatSettings")
+    public SettingsWindow(ChatUi ui) : base(ui, "Prime Chat settings###PrimeChatSettings")
     {
-        this.ui = ui;
         Size = new Vector2(860, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(620, 420), MaximumSize = new Vector2(4000, 4000) };
@@ -72,27 +70,6 @@ internal sealed class SettingsWindow : Window
         confirmDelete = false;
         IsOpen = true;
         BringToFront();
-    }
-
-    public override void PreDraw()
-    {
-        try
-        {
-            ui.Theme.PushWindow(S, Math.Max(0.95f, S.WindowOpacity), isChatWindow: false);
-            pushed = true;
-        }
-        catch (Exception ex)
-        {
-            ui.ReportError(ex, "settings pre-draw");
-        }
-    }
-
-    public override void PostDraw()
-    {
-        if (!pushed) return;
-        pushed = false;
-        try { ui.Theme.PopWindow(); }
-        catch (Exception ex) { ui.ReportError(ex, "settings post-draw"); }
     }
 
     public override void Draw()
@@ -110,76 +87,44 @@ internal sealed class SettingsWindow : Window
     private void DrawInner()
     {
         ChatIcons.SyncAtlases(ui.Host);
+        ChatStyleControls.MenuStyle(ui);
         var sc = Theme.Scale;
-        var pal = ui.Theme.Palette;
-        var pack = ui.Theme.ResolvedIcons;
         var listW = Math.Max(155f * sc, ImGui.GetFontSize() * 10.5f);
 
-        if (ImGui.BeginChild("##pc_sections", new Vector2(listW, 0), true))
+        using (var childScope = ImRaii.Child("##pc_sections", new Vector2(listW, 0), true))
         {
-            using (PrimeTheme.Font(PrimeFont.Bold))
-                ImGui.TextColored(ui.Theme.AccentCol, "PRIME CHAT");
-            ImGui.TextColored(ui.Theme.TextMuted, ChatThemes.DisplayName(S.Aesthetic));
-            ui.Theme.Divider(4f);
-
-            var dl = ImGui.GetWindowDrawList();
-            var rowH = Math.Max(26f * sc, ImGui.GetFrameHeight());
-            foreach (Section s in Enum.GetValues(typeof(Section)))
+            if (childScope.Success)
             {
-                var active = s == section;
-                var p0 = ImGui.GetCursorScreenPos();
-                var w = ImGui.GetContentRegionAvail().X;
-                var p1 = p0 + new Vector2(w, rowH);
-                ImGui.PushID((int)s);
-                if (ImGui.InvisibleButton("##nav", p1 - p0)) section = s;
-                var hov = ImGui.IsItemHovered();
-                ImGui.PopID();
+                ImGui.TextUnformatted("Prime Chat");
+                ImGui.Separator();
+                foreach (Section page in Enum.GetValues<Section>())
+                    if (ImGui.Selectable(SectionLabel(page), section == page)) section = page;
 
-                if (active)
-                {
-                    dl.AddRectFilled(p0, p1, Theme.Pack(pal.Aesthetic == ChatAesthetic.Legacy ? PrimeColors.Selection : pal.AccentSoft), 4f * sc);
-                    dl.AddRectFilled(p0, new Vector2(p0.X + 3f * sc, p1.Y), Theme.Pack(ui.Theme.AccentCol), 1.5f * sc);
-                }
-                else if (hov)
-                {
-                    dl.AddRectFilled(p0, p1, Theme.Pack(pal.Aesthetic == ChatAesthetic.Legacy ? PrimeColors.HoverGlow : pal.BgHover), 4f * sc);
-                }
-
-                var ic = SectionIcon(s);
-                var fg = Theme.Pack(active ? ui.Theme.TextPrimary : hov ? ui.Theme.TextPrimary : ui.Theme.TextMuted);
-                if (pack != ChatIconPack.TextTagsOnly)
-                    ChatIcons.Draw(dl, ic, pack, p0 + new Vector2(9f * sc, (rowH - 13f * sc) * 0.5f), 13f * sc, active ? Theme.Pack(ui.Theme.AccentCol) : fg);
-                dl.AddText(p0 + new Vector2((pack != ChatIconPack.TextTagsOnly ? 28f : 10f) * sc, (rowH - ImGui.GetTextLineHeight()) * 0.5f), fg, SectionLabel(s));
+                ImGui.Separator();
+                if (ImGui.Button(S.Aesthetic == ChatAesthetic.Storybook ? "RP Mode: ON##sb_rp" : "RP Mode: OFF##sb_rp"))
+                    ui.ToggleRpMode();
+                if (ImGui.Button("Style Wizard...##sb_wiz")) ui.OpenSetupWizard();
             }
-
-            ImGui.Spacing();
-            ui.Theme.Divider(4f);
-            var isRp = S.Aesthetic == ChatAesthetic.Storybook;
-            if (isRp
-                ? ui.Theme.PrimaryButton("RP Mode: ON##sb_rp", ImGui.GetContentRegionAvail().X)
-                : ui.Theme.SmallButton("RP Mode: OFF##sb_rp", ImGui.GetContentRegionAvail().X))
-                ui.ToggleRpMode();
-            if (ui.Theme.SmallButton("Style Wizard...##sb_wiz", ImGui.GetContentRegionAvail().X))
-                ui.OpenSetupWizard();
         }
-        ImGui.EndChild();
         ImGui.SameLine();
 
-        if (ImGui.BeginChild("##pc_page", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
+        using (var childScope2 = ImRaii.Child("##pc_page", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
         {
-            switch (section)
+            if (childScope2.Success)
             {
-                case Section.Style: StyleAndIcons(); break;
-                case Section.Appearance: Appearance(); break;
-                case Section.Colours: Colours(); break;
-                case Section.Tabs: Tabs(); break;
-                case Section.Spam: Spam(); break;
-                case Section.Input: InputAndController(); break;
-                case Section.History: History(); break;
-                case Section.About: About(); break;
+                switch (section)
+                {
+                    case Section.Style: StyleAndIcons(); break;
+                    case Section.Appearance: Appearance(); break;
+                    case Section.Colours: Colours(); break;
+                    case Section.Tabs: Tabs(); break;
+                    case Section.Spam: Spam(); break;
+                    case Section.Input: InputAndController(); break;
+                    case Section.History: History(); break;
+                    case Section.About: About(); break;
+                }
             }
         }
-        ImGui.EndChild();
     }
 
     private static string SectionLabel(Section s) => s switch
@@ -192,18 +137,6 @@ internal sealed class SettingsWindow : Window
         Section.Input => "Input & Pad",
         Section.History => "History",
         _ => "About",
-    };
-
-    private static ChatIconId SectionIcon(Section s) => s switch
-    {
-        Section.Style => ChatIconId.Hq,
-        Section.Appearance => ChatIconId.ChSay,
-        Section.Colours => ChatIconId.Collectible,
-        Section.Tabs => ChatIconId.ChParty,
-        Section.Spam => ChatIconId.UiFilter,
-        Section.Input => ChatIconId.UiGamepad,
-        Section.History => ChatIconId.Clock,
-        _ => ChatIconId.UiSettings,
     };
 
     private ChatSettings S => ui.Host.Settings;
@@ -221,99 +154,25 @@ internal sealed class SettingsWindow : Window
         Header("Aesthetic Layout");
         Hint("Choose how the chat window is laid out, or launch the guided setup wizard anytime.");
 
-        var aesthetics = new[] { ChatAesthetic.AetherGlass, ChatAesthetic.Chronicle, ChatAesthetic.TomestoneHud, ChatAesthetic.Storybook, ChatAesthetic.Legacy };
-        var gap = 6f * sc;
-        var cw = Math.Max(108f, (ImGui.GetContentRegionAvail().X - gap * 4) / 5f);
-        var ch = 66f * sc;
-        var dl = ImGui.GetWindowDrawList();
-        for (var i = 0; i < aesthetics.Length; i++)
-        {
-            if (i > 0) ImGui.SameLine(0, gap);
-            var a = aesthetics[i];
-            var selected = s.Aesthetic == a;
-            var p0 = ImGui.GetCursorScreenPos();
-            var p1 = p0 + new Vector2(cw, ch);
-            ImGui.PushID((int)a);
-            var clicked = ImGui.InvisibleButton("##stcard", new Vector2(cw, ch));
-            var hov = ImGui.IsItemHovered();
-            ImGui.PopID();
-            if (clicked)
-            {
-                var def = ChatThemes.DefaultPreset(a, s.RpStyle);
-                s.Aesthetic = a;
-                s.AccentColor = def.AccentRgba;
-                s.SurfaceColor = def.SurfaceRgba;
-                s.WindowOpacity = def.Opacity;
-                Changed();
-            }
-            dl.AddRectFilled(p0, p1, Theme.Pack(selected ? pal.AccentSoft : hov ? pal.BgHover : pal.BgInset), 6f * sc);
-            dl.AddRect(p0, p1, Theme.Pack(selected ? pal.Accent : hov ? pal.AccentBorder : pal.Border), 6f * sc, ImDrawFlags.None, selected ? 2f : 1f);
-            var defP = ChatThemes.DefaultPreset(a, s.RpStyle);
-            dl.AddCircleFilled(p0 + new Vector2(13f * sc, 16f * sc), 4.5f * sc, Theme.PackRgba(a == s.Aesthetic ? s.AccentColor : defP.AccentRgba));
-            dl.AddText(p0 + new Vector2(22f * sc, 9f * sc), Theme.Pack(selected ? ui.Theme.AccentCol : ui.Theme.TextPrimary), ChatThemes.DisplayName(a));
-            var sub = a == ChatAesthetic.AetherGlass ? "Floating Glass"
-                : a == ChatAesthetic.Chronicle ? "Fantasy Codex"
-                : a == ChatAesthetic.TomestoneHud ? "Tactical Rail"
-                : a == ChatAesthetic.Storybook ? "RP Literary"
-                : "Original Look";
-            dl.AddText(p0 + new Vector2(10f * sc, 36f * sc), Theme.Pack(ui.Theme.TextMuted), sub);
-        }
-        Hint(ChatThemes.Tagline(s.Aesthetic));
-
-        if (s.Aesthetic == ChatAesthetic.Storybook)
-        {
-            Header("Roleplay Mood (Storybook)");
-            var moods = new[] { RpStyle.Casual, RpStyle.Formal, RpStyle.Romantic };
-            var mw = Math.Max(140f, (ImGui.GetContentRegionAvail().X - gap * 2) / 3f);
-            var mh = 56f * sc;
-            for (var i = 0; i < moods.Length; i++)
-            {
-                if (i > 0) ImGui.SameLine(0, gap);
-                var m = moods[i];
-                var mSel = s.RpStyle == m;
-                var mp0 = ImGui.GetCursorScreenPos();
-                var mp1 = mp0 + new Vector2(mw, mh);
-                ImGui.PushID(500 + i);
-                var mClick = ImGui.InvisibleButton("##rpmcard", new Vector2(mw, mh));
-                var mHov = ImGui.IsItemHovered();
-                ImGui.PopID();
-                if (mClick)
-                {
-                    ChatThemes.ApplyRpStyle(s, m);
-                    Changed();
-                }
-                var mDef = ChatThemes.DefaultPreset(ChatAesthetic.Storybook, m);
-                dl.AddRectFilled(mp0, mp1, Theme.Pack(mSel ? pal.AccentSoft : mHov ? pal.BgHover : pal.BgInset), m == RpStyle.Formal ? 3f * sc : 7f * sc);
-                dl.AddRect(mp0, mp1, Theme.Pack(mSel ? pal.Accent : mHov ? pal.AccentBorder : pal.Border), m == RpStyle.Formal ? 3f * sc : 7f * sc, ImDrawFlags.None, mSel ? 2f : 1f);
-                dl.AddCircleFilled(mp0 + new Vector2(13f * sc, 16f * sc), 4.5f * sc, Theme.PackRgba(mSel ? s.AccentColor : mDef.AccentRgba));
-                dl.AddText(mp0 + new Vector2(22f * sc, 9f * sc), Theme.Pack(mSel ? ui.Theme.AccentCol : ui.Theme.TextPrimary), ChatThemes.DisplayName(m));
-                var mSub = m == RpStyle.Casual ? "Warm Tavern & Relaxed"
-                    : m == RpStyle.Formal ? "Gilded Folio & Ballrooms"
-                    : "Velvet Boudoir & Intimate";
-                dl.AddText(mp0 + new Vector2(10f * sc, 33f * sc), Theme.Pack(ui.Theme.TextMuted), mSub);
-            }
-            Hint(ChatThemes.Tagline(s.RpStyle));
-        }
+        ChatStyleControls.ChooseLayout(ui);
 
         Header("Recolour Studio");
         var presets = ChatThemes.PresetsFor(s.Aesthetic, s.RpStyle);
         for (var i = 0; i < presets.Count; i++)
         {
-            if (i > 0) ImGui.SameLine();
             var p = presets[i];
-            ImGui.PushID(100 + i);
+            using var idScope = ImRaii.PushId(100 + i);
             ImGui.ColorButton("##pa", ChatThemes.ToVec4(p.AccentRgba), ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoAlpha, new Vector2(15 * sc, 15 * sc));
             ImGui.SameLine(0, 2 * sc);
             ImGui.ColorButton("##ps", ChatThemes.ToVec4(p.SurfaceRgba), ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoAlpha, new Vector2(15 * sc, 15 * sc));
             ImGui.SameLine(0, 4 * sc);
-            if (ui.Theme.SmallButton(p.Name))
+            if (ImGui.SmallButton(p.Name))
             {
                 s.AccentColor = p.AccentRgba;
                 s.SurfaceColor = p.SurfaceRgba;
                 s.WindowOpacity = p.Opacity;
                 Changed();
             }
-            ImGui.PopID();
         }
 
         ImGui.Spacing();
@@ -333,9 +192,9 @@ internal sealed class SettingsWindow : Window
             Changed();
         }
         ImGui.SameLine(0, 14f * sc);
-        ImGui.TextColored(ui.Theme.TextMuted, pal.IsLight ? "Auto-contrast: Light surface" : "Auto-contrast: Dark surface");
+        ImGui.TextUnformatted(pal.IsLight ? "Auto-contrast: Light surface" : "Auto-contrast: Dark surface");
         ImGui.SameLine(0, 14f * sc);
-        if (ui.Theme.SmallButton("Reset style defaults"))
+        if (ImGui.SmallButton("Reset style defaults"))
         {
             var def = ChatThemes.DefaultPreset(s.Aesthetic, s.RpStyle);
             s.AccentColor = def.AccentRgba;
@@ -376,20 +235,22 @@ internal sealed class SettingsWindow : Window
         {
             var resolved = ChatThemes.ResolveIconPack(s.IconPack, s.Aesthetic, s.UseCustomIcons);
             var cols = 6;
-            if (ImGui.BeginTable("##pc_icongrid", cols, ImGuiTableFlags.BordersInner | ImGuiTableFlags.RowBg))
+            using (var tableScope = ImRaii.Table("##pc_icongrid", cols, ImGuiTableFlags.BordersInner | ImGuiTableFlags.RowBg))
             {
-                for (var i = 0; i < AllIconPreview.Length; i++)
+                if (tableScope.Success)
                 {
-                    if (i % cols == 0) ImGui.TableNextRow();
-                    ImGui.TableNextColumn();
-                    var (ic, lbl) = AllIconPreview[i];
-                    var cellP = ImGui.GetCursorScreenPos();
-                    var icCol = ChatIcons.DefaultSemanticColor(ic, pal.IsLight, Theme.Pack(ui.Theme.AccentCol));
-                    ChatIcons.Draw(ImGui.GetWindowDrawList(), ic, resolved, cellP + new Vector2(2f * sc, 1f * sc), 20f * sc, icCol);
-                    ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 26f * sc);
-                    ImGui.TextUnformatted(lbl);
+                    for (var i = 0; i < AllIconPreview.Length; i++)
+                    {
+                        if (i % cols == 0) ImGui.TableNextRow();
+                        ImGui.TableNextColumn();
+                        var (ic, lbl) = AllIconPreview[i];
+                        var cellP = ImGui.GetCursorScreenPos();
+                        var icCol = ChatIcons.DefaultSemanticColor(ic, pal.IsLight, Theme.Pack(ui.Theme.AccentCol));
+                        ChatIcons.Draw(ImGui.GetWindowDrawList(), ic, resolved, cellP + new Vector2(2f * sc, 1f * sc), 20f * sc, icCol);
+                        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 26f * sc);
+                        ImGui.TextUnformatted(lbl);
+                    }
                 }
-                ImGui.EndTable();
             }
         }
 
@@ -404,9 +265,9 @@ internal sealed class SettingsWindow : Window
             Check("Quick RP composer bar (Say | Emote | Party | Tell | (( OOC )) + sentence Split post)", s.RpQuickChannelBar, v => s.RpQuickChannelBar = v);
             Check("Always show 500-byte meter while typing", s.RpAlwaysShowByteMeter, v => s.RpAlwaysShowByteMeter = v);
             ImGui.Spacing();
-            if (ui.Theme.PrimaryButton("+ Add Roleplay Tab##rp_tab")) ui.AddRoleplayTab();
+            if (ImGui.Button("+ Add Roleplay Tab##rp_tab")) ui.AddRoleplayTab();
             ImGui.SameLine();
-            if (ui.Theme.SecondaryButton("Export Current Scene...##rp_exp")) ui.Main.OpenSceneExport();
+            if (ImGui.Button("Export Current Scene...##rp_exp")) ui.Main.OpenSceneExport();
             Hint("Tip: Right-click any player (or hover a line -> Pin in Storybook) to highlight RP partners and filter to 'Scene Only'.");
         }
 
@@ -488,7 +349,7 @@ internal sealed class SettingsWindow : Window
         if (ImGui.SliderFloat("Background opacity", ref op, 0.2f, 1f, "%.2f")) s.WindowOpacity = Math.Clamp(op, 0.2f, 1f);
         if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
         Check("No border", s.NoBorder, v => s.NoBorder = v);
-        PrimeTheme.Tooltip("No line around the chat window, for a minimal look.");
+        ChatStyleControls.Tooltip("No line around the chat window, for a minimal look.");
         Check("Lock window position and size", s.LockWindow, v => s.LockWindow = v);
         Check("Click-through (ignore mouse)", s.ClickThrough, v => s.ClickThrough = v);
         Check("Dim when idle", s.DimWhenIdle, v => s.DimWhenIdle = v);
@@ -589,7 +450,7 @@ internal sealed class SettingsWindow : Window
     {
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted(label);
-        ImGui.PushID(id);
+        using var idScope = ImRaii.PushId(id);
         for (var i = 0; i < names.Length; i++)
         {
             ImGui.SameLine();
@@ -599,7 +460,6 @@ internal sealed class SettingsWindow : Window
                 Changed();
             }
         }
-        ImGui.PopID();
     }
 
     private void MentionsAndTells()
@@ -617,7 +477,7 @@ internal sealed class SettingsWindow : Window
         var remove = -1;
         for (var i = 0; i < s.HighlightKeywords.Count; i++)
         {
-            ImGui.PushID((nint)(5000 + i));
+            using var idScope = ImRaii.PushId((nint)(5000 + i));
             var k = s.HighlightKeywords[i];
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
             if (ImGui.InputText("##hl", ref k, 40)) s.HighlightKeywords[i] = k;
@@ -639,14 +499,13 @@ internal sealed class SettingsWindow : Window
                 }
             }
             ImGui.SameLine();
-            if (PrimeTheme.SmallButton("Delete")) remove = i;
-            ImGui.PopID();
+            if (ImGui.SmallButton("Delete")) remove = i;
         }
         if (remove >= 0) { s.HighlightKeywords.RemoveAt(remove); Changed(); }
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 12f);
         var add = ImGui.InputTextWithHint("##hlnew", "New word", ref newHighlight, 40, ImGuiInputTextFlags.EnterReturnsTrue);
         ImGui.SameLine();
-        if ((PrimeTheme.SmallButton("Add##hladd") || add) && newHighlight.Trim().Length > 0)
+        if ((ImGui.SmallButton("Add##hladd") || add) && newHighlight.Trim().Length > 0)
         {
             if (newHighlight.Trim().Length < 2) ui.SetStatus("Highlight words need at least 2 letters.", StatusKind.Info);
             else if (!s.HighlightKeywords.Exists(x => string.Equals(x.Trim(), newHighlight.Trim(), StringComparison.OrdinalIgnoreCase)))
@@ -670,7 +529,7 @@ internal sealed class SettingsWindow : Window
             Hint("Optional sound effect per channel group (0 = Off, 1-16 = <se.N>).");
             foreach (var g in SoundGroups)
             {
-                ImGui.PushID((int)g);
+                using var idScope = ImRaii.PushId((int)g);
                 var cur = s.ChannelSoundIds.TryGetValue(g, out var val) ? Math.Clamp(val, 0, 16) : 0;
                 ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
                 if (ImGui.SliderInt(Channels.GroupName(g), ref cur, 0, 16, cur == 0 ? "Off" : "<se.%d>"))
@@ -682,9 +541,8 @@ internal sealed class SettingsWindow : Window
                 if (cur > 0)
                 {
                     ImGui.SameLine();
-                    if (PrimeTheme.SmallButton("Test")) ui.Host.PreviewSound(cur);
+                    if (ImGui.SmallButton("Test")) ui.Host.PreviewSound(cur);
                 }
-                ImGui.PopID();
             }
         }
     }
@@ -698,8 +556,8 @@ internal sealed class SettingsWindow : Window
         if (ImGui.SliderInt("Sound" + id, ref v, 1, 16, "<se.%d>")) set(Math.Clamp(v, 1, 16));
         if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
         ImGui.SameLine();
-        if (PrimeTheme.SmallButton("Test" + id)) ui.Host.PreviewSound(v);
-        PrimeTheme.Tooltip("Plays the sound for you only (the same sounds as <se.1> to <se.16>). Nothing goes to chat.");
+        if (ImGui.SmallButton("Test" + id)) ui.Host.PreviewSound(v);
+        ChatStyleControls.Tooltip("Plays the sound for you only (the same sounds as <se.1> to <se.16>). Nothing goes to chat.");
         ImGui.Unindent();
     }
 
@@ -708,7 +566,7 @@ internal sealed class SettingsWindow : Window
         var s = S;
         // the window pops back in by itself when multi-monitor windows are off, so PoppedOut alone tells where it is
         var popped = s.PoppedOut;
-        if (PrimeTheme.SecondaryButton(popped ? "Pop in (back into the game)" : "Pop out (its own window)")) ui.Main.TogglePopOut();
+        if (ImGui.Button(popped ? "Pop in (back into the game)" : "Pop out (its own window)")) ui.Main.TogglePopOut();
         var why = ui.Main.Blocked;
         if (why != PopOutBlock.None && !popped)
         {
@@ -719,7 +577,7 @@ internal sealed class SettingsWindow : Window
         {
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(Theme.Muted, popped ? "Popped out: drag it anywhere, also to another monitor." : "In the game window.");
+            ImGui.TextUnformatted(popped ? "Popped out: drag it anywhere, also to another monitor." : "In the game window.");
         }
         Hint("A popped-out Prime Chat remembers where it was, monitor included, and so does the in-game one. Play in borderless windowed mode so the game does not minimise when you click the other window.");
     }
@@ -728,7 +586,7 @@ internal sealed class SettingsWindow : Window
     private void DesktopWindowControls()
     {
         var open = ui.Host.DesktopWindowOpen;
-        if (PrimeTheme.SecondaryButton(open ? "Close the desktop window" : "Open the desktop window")) ui.ToggleDesktopWindow();
+        if (ImGui.Button(open ? "Close the desktop window" : "Open the desktop window")) ui.ToggleDesktopWindow();
         Hint("Chat in its own Windows window that you can move anywhere, even with one monitor (/pchat popout). It shows one tab, "
              + "remembers its position, size and Always-on-top state, and sends only lines you type there and confirm with Enter.");
     }
@@ -747,14 +605,15 @@ internal sealed class SettingsWindow : Window
         ImGui.Indent();
         var connected = host.CompanionConnected;
         var found = host.CompanionAppFound;
-        if (PrimeTheme.SecondaryButton("Open the companion", disabled: connected || !found))
+        using (ImRaii.Disabled(connected || !found))
+        if (ImGui.Button("Open the companion"))
         {
             if (!host.OpenCompanion())
                 ui.SetStatus("Could not start the companion app. Start Prime Chat Companion yourself.", StatusKind.Warning);
         }
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(connected ? Theme.Accent : Theme.Muted,
+        ImGui.TextUnformatted(
             connected ? "Connected." : found ? "Not connected yet." : "Waiting for the companion app.");
         if (!found && !connected)
             Hint("Start Prime Chat Companion yourself once (PrimeChat.Companion.exe). After that, this button can open it for you.");
@@ -767,7 +626,7 @@ internal sealed class SettingsWindow : Window
     /// <summary>A checkbox "label" with a colour picker: on = your own colour for those lines, off = the channel colour.</summary>
     private void OwnColourRow(string label, uint? value, Action<uint?> set, ChatChannel defaultFrom)
     {
-        ImGui.PushID(label);
+        using var idScope = ImRaii.PushId(label);
         var on = value.HasValue;
         if (ImGui.Checkbox(label, ref on))
         {
@@ -785,7 +644,6 @@ internal sealed class SettingsWindow : Window
             }
             if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
         }
-        ImGui.PopID();
     }
 
     private void Colours()
@@ -799,52 +657,43 @@ internal sealed class SettingsWindow : Window
         Hint("Click a colour to change it. Reset goes back to the game's colour.");
         ImGui.Spacing();
 
-        if (!ImGui.BeginTable("##pc_colours", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerH, ImGui.GetContentRegionAvail()))
-            return;
-        try
+        using var tableScope2 = ImRaii.Table("##pc_colours", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerH, ImGui.GetContentRegionAvail());
+        if (!tableScope2.Success) return;
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Channel", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Colour", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 4f);
+        ImGui.TableSetupColumn("Game", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 3f);
+        ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 4f);
+        ImGui.TableHeadersRow();
+        foreach (var c in Channels.All)
         {
-            ImGui.TableSetupScrollFreeze(0, 1);
-            ImGui.TableSetupColumn("Channel", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("Colour", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 4f);
-            ImGui.TableSetupColumn("Game", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 3f);
-            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, ImGui.GetFontSize() * 4f);
-            PrimeTheme.TableHeadersRow();
-            foreach (var c in Channels.All)
+            if (c is ChatChannel.None or ChatChannel.Debug) continue;
+            if (onlyPlayerColours && !Channels.IsPlayerChat(c)) continue;
+            using var idScope = ImRaii.PushId((nint)(ushort)c);
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn();
+            var col = ui.Host.ChannelColour(c);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(Channels.DisplayName(c));
+            ImGui.TableNextColumn();
+            if (ImGui.ColorEdit4("##col", ref col, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoLabel))
             {
-                if (c is ChatChannel.None or ChatChannel.Debug) continue;
-                if (onlyPlayerColours && !Channels.IsPlayerChat(c)) continue;
-                ImGui.PushID((nint)(ushort)c);
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                var col = ui.Host.ChannelColour(c);
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextColored(col, Channels.DisplayName(c));
-                ImGui.TableNextColumn();
-                if (ImGui.ColorEdit4("##col", ref col, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoLabel))
-                {
-                    col.W = 1f;
-                    s.ColourOverrides[c] = Theme.ToRgba(col);
-                }
-                if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
-                ImGui.TableNextColumn();
-                var game = ui.Host.GameChannelColour(c);
-                ImGui.ColorButton("##game", game, ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoAlpha);
-                PrimeTheme.Tooltip("The game's colour for this channel");
-                ImGui.TableNextColumn();
-                var has = s.ColourOverrides.ContainsKey(c);
-                ImGui.BeginDisabled(!has);
-                if (PrimeTheme.SmallButton("Reset"))
-                {
-                    s.ColourOverrides.Remove(c);
-                    Changed();
-                }
-                ImGui.EndDisabled();
-                ImGui.PopID();
+                col.W = 1f;
+                s.ColourOverrides[c] = Theme.ToRgba(col);
             }
-        }
-        finally
-        {
-            ImGui.EndTable();
+            if (ImGui.IsItemDeactivatedAfterEdit()) Changed();
+            ImGui.TableNextColumn();
+            var game = ui.Host.GameChannelColour(c);
+            ImGui.ColorButton("##game", game, ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoAlpha);
+            ChatStyleControls.Tooltip("The game's colour for this channel");
+            ImGui.TableNextColumn();
+            var has = s.ColourOverrides.ContainsKey(c);
+            using (ImRaii.Disabled(!has))
+            if (ImGui.SmallButton("Reset"))
+            {
+                s.ColourOverrides.Remove(c);
+                Changed();
+            }
         }
     }
 
@@ -872,46 +721,49 @@ internal sealed class SettingsWindow : Window
             confirmDelete = false;
             Changed(true);
         });
-        PrimeTheme.Divider(2f);
+        ImGui.Separator();
 
         var listW = ImGui.GetFontSize() * 11f;
-        if (ImGui.BeginChild("##pc_tablist", new Vector2(listW, 0), true))
+        using (var childScope3 = ImRaii.Child("##pc_tablist", new Vector2(listW, 0), true))
         {
-            for (var i = 0; i < tabs.Count; i++)
+            if (childScope3.Success)
             {
-                var t = tabs[i];
-                ImGui.PushID((nint)i);
-                if (ImGui.ArrowButton("##up", ImGuiDir.Up) && i > 0)
+                for (var i = 0; i < tabs.Count; i++)
                 {
-                    (tabs[i - 1], tabs[i]) = (tabs[i], tabs[i - 1]);
-                    Changed(true);
+                    var t = tabs[i];
+                    using var idScope = ImRaii.PushId((nint)i);
+                    if (ImGui.ArrowButton("##up", ImGuiDir.Up) && i > 0)
+                    {
+                        (tabs[i - 1], tabs[i]) = (tabs[i], tabs[i - 1]);
+                        Changed(true);
+                    }
+                    ImGui.SameLine(0, 2);
+                    if (ImGui.ArrowButton("##dn", ImGuiDir.Down) && i < tabs.Count - 1)
+                    {
+                        (tabs[i + 1], tabs[i]) = (tabs[i], tabs[i + 1]);
+                        Changed(true);
+                    }
+                    ImGui.SameLine();
+                    var label = t.TellPartner != null && !t.Name.Contains(t.TellPartner, StringComparison.OrdinalIgnoreCase)
+                        ? $"{t.Name} ({t.TellPartner})"
+                        : t.Name;
+                    if (ImGui.Selectable(label, t.Id == selectedTabId)) { selectedTabId = t.Id; confirmDelete = false; }
+                    if (t.TellPartner != null && ImGui.IsItemHovered()) ChatStyleControls.Tooltip("Tell tab with " + t.TellPartner);
                 }
-                ImGui.SameLine(0, 2);
-                if (ImGui.ArrowButton("##dn", ImGuiDir.Down) && i < tabs.Count - 1)
-                {
-                    (tabs[i + 1], tabs[i]) = (tabs[i], tabs[i + 1]);
-                    Changed(true);
-                }
-                ImGui.SameLine();
-                var label = t.TellPartner != null && !t.Name.Contains(t.TellPartner, StringComparison.OrdinalIgnoreCase)
-                    ? $"{t.Name} ({t.TellPartner})"
-                    : t.Name;
-                if (ImGui.Selectable(label, t.Id == selectedTabId)) { selectedTabId = t.Id; confirmDelete = false; }
-                if (t.TellPartner != null && ImGui.IsItemHovered()) PrimeTheme.Tooltip("Tell tab with " + t.TellPartner);
-                ImGui.PopID();
+                if (tabs.Count == 0) ImGui.TextUnformatted("No tabs.");
             }
-            if (tabs.Count == 0) ImGui.TextColored(Theme.Muted, "No tabs.");
         }
-        ImGui.EndChild();
         ImGui.SameLine();
 
-        if (ImGui.BeginChild("##pc_tabedit", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
+        using (var childScope4 = ImRaii.Child("##pc_tabedit", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
         {
-            var idx = ChatUi.IndexOfTab(tabs, selectedTabId);
-            if (idx < 0 && tabs.Count > 0) { idx = 0; selectedTabId = tabs[0].Id; confirmDelete = false; }
-            if (idx >= 0) TabEditor(tabs, idx);
+            if (childScope4.Success)
+            {
+                var idx = ChatUi.IndexOfTab(tabs, selectedTabId);
+                if (idx < 0 && tabs.Count > 0) { idx = 0; selectedTabId = tabs[0].Id; confirmDelete = false; }
+                if (idx >= 0) TabEditor(tabs, idx);
+            }
         }
-        ImGui.EndChild();
     }
 
     private void TabEditor(List<TabDefinition> tabs, int idx)
@@ -929,21 +781,21 @@ internal sealed class SettingsWindow : Window
         ImGui.SameLine();
         if (tab.TellPartner != null)
         {
-            if (PrimeTheme.SecondaryButton("Close tell tab")) { ui.CloseTellTab(tab.Id); return; }
+            if (ImGui.Button("Close tell tab")) { ui.CloseTellTab(tab.Id); return; }
         }
         else if (!confirmDelete)
         {
-            if (PrimeTheme.SecondaryButton("Remove...")) confirmDelete = true;
+            if (ImGui.Button("Remove...")) confirmDelete = true;
         }
         else
         {
-            ImGui.TextColored(Theme.Warning, "Remove this tab?");
+            ImGui.TextUnformatted("Remove this tab?");
             ImGui.SameLine();
-            if (PrimeTheme.SecondaryButton("Remove")) { confirmDelete = false; ui.RemoveTab(tab.Id); return; }
+            if (ImGui.Button("Remove")) { confirmDelete = false; ui.RemoveTab(tab.Id); return; }
             ImGui.SameLine();
-            if (PrimeTheme.SecondaryButton("Keep")) confirmDelete = false;
+            if (ImGui.Button("Keep")) confirmDelete = false;
         }
-        if (tab.TellPartner != null) ImGui.TextColored(Theme.Muted, "Tells with " + tab.TellPartner);
+        if (tab.TellPartner != null) ImGui.TextUnformatted("Tells with " + tab.TellPartner);
 
         Check("Fold / hide spam in this tab", tab.FoldSpam, v => tab.FoldSpam = v, true);
         ImGui.SameLine();
@@ -958,7 +810,7 @@ internal sealed class SettingsWindow : Window
         if (tab.FontSizePx >= 12f)
         {
             ImGui.SameLine();
-            if (PrimeTheme.SmallButton("Use global##tabfs")) { tab.FontSizePx = 0f; Changed(true); }
+            if (ImGui.SmallButton("Use global##tabfs")) { tab.FontSizePx = 0f; Changed(true); }
         }
 
         if (TabPresets.IsOldCombinedParty(tab))
@@ -966,7 +818,7 @@ internal sealed class SettingsWindow : Window
                 + "an Alliance or Raid tab shows the alliance lines.");
         if (tab.PresetKey != null && tab.TellPartner == null)
         {
-            if (PrimeTheme.SmallButton("Reset channels to the preset"))
+            if (ImGui.SmallButton("Reset channels to the preset"))
             {
                 tab.Channels = TabPresets.Create(tab.PresetKey).Channels;
                 Changed(true);
@@ -993,68 +845,66 @@ internal sealed class SettingsWindow : Window
         Header("Keyword and sender rules");
         Hint("Exclude rules win. If there are Include rules, a line must match at least one of them.");
         var invalid = ui.Host.Store.InvalidRules(tab.Id);
-        if (tab.Rules.Count > 0 && ImGui.BeginTable("##pc_rules", 7, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
+        if (tab.Rules.Count > 0)
         {
-            try
+            using (var tableScope3 = ImRaii.Table("##pc_rules", 7, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
             {
-                ImGui.TableSetupColumn("On");
-                ImGui.TableSetupColumn("Mode");
-                ImGui.TableSetupColumn("Field");
-                ImGui.TableSetupColumn("Pattern", ImGuiTableColumnFlags.WidthStretch);
-                ImGui.TableSetupColumn("Regex");
-                ImGui.TableSetupColumn("Case");
-                ImGui.TableSetupColumn("");
-                PrimeTheme.TableHeadersRow();
-                var remove = -1;
-                for (var r = 0; r < tab.Rules.Count; r++)
+                if (tableScope3.Success)
                 {
-                    var rule = tab.Rules[r];
-                    ImGui.PushID((nint)r);
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn();
-                    var en = rule.Enabled;
-                    if (ImGui.Checkbox("##en", ref en)) { rule.Enabled = en; Changed(true); }
-                    ImGui.TableNextColumn();
-                    if (PrimeTheme.SmallButton(rule.Mode == RuleMode.Include ? "Include" : "Exclude"))
+                    ImGui.TableSetupColumn("On");
+                    ImGui.TableSetupColumn("Mode");
+                    ImGui.TableSetupColumn("Field");
+                    ImGui.TableSetupColumn("Pattern", ImGuiTableColumnFlags.WidthStretch);
+                    ImGui.TableSetupColumn("Regex");
+                    ImGui.TableSetupColumn("Case");
+                    ImGui.TableSetupColumn("");
+                    ImGui.TableHeadersRow();
+                    var remove = -1;
+                    for (var r = 0; r < tab.Rules.Count; r++)
                     {
-                        rule.Mode = rule.Mode == RuleMode.Include ? RuleMode.Exclude : RuleMode.Include;
-                        Changed(true);
+                        var rule = tab.Rules[r];
+                        using var idScope = ImRaii.PushId((nint)r);
+                        ImGui.TableNextRow();
+                        ImGui.TableNextColumn();
+                        var en = rule.Enabled;
+                        if (ImGui.Checkbox("##en", ref en)) { rule.Enabled = en; Changed(true); }
+                        ImGui.TableNextColumn();
+                        if (ImGui.SmallButton(rule.Mode == RuleMode.Include ? "Include" : "Exclude"))
+                        {
+                            rule.Mode = rule.Mode == RuleMode.Include ? RuleMode.Exclude : RuleMode.Include;
+                            Changed(true);
+                        }
+                        ImGui.TableNextColumn();
+                        if (ImGui.SmallButton(rule.Field == RuleField.Text ? "Text" : "Sender"))
+                        {
+                            rule.Field = rule.Field == RuleField.Text ? RuleField.Sender : RuleField.Text;
+                            Changed(true);
+                        }
+                        ImGui.TableNextColumn();
+                        var pat = rule.Pattern;
+                        ImGui.SetNextItemWidth(-1);
+                        if (ImGui.InputText("##pat", ref pat, 200)) rule.Pattern = pat;
+                        if (ImGui.IsItemDeactivatedAfterEdit()) Changed(true);
+                        if (Contains(invalid, r))
+                        {
+                            ImGui.TextUnformatted("Invalid regex: this rule never matches.");
+                        }
+                        ImGui.TableNextColumn();
+                        var rx = rule.IsRegex;
+                        if (ImGui.Checkbox("##rx", ref rx)) { rule.IsRegex = rx; Changed(true); }
+                        ImGui.TableNextColumn();
+                        var cs = rule.CaseSensitive;
+                        if (ImGui.Checkbox("##cs", ref cs)) { rule.CaseSensitive = cs; Changed(true); }
+                        ImGui.TableNextColumn();
+                        if (ImGui.SmallButton("Delete")) remove = r;
                     }
-                    ImGui.TableNextColumn();
-                    if (PrimeTheme.SmallButton(rule.Field == RuleField.Text ? "Text" : "Sender"))
-                    {
-                        rule.Field = rule.Field == RuleField.Text ? RuleField.Sender : RuleField.Text;
-                        Changed(true);
-                    }
-                    ImGui.TableNextColumn();
-                    var pat = rule.Pattern;
-                    ImGui.SetNextItemWidth(-1);
-                    if (ImGui.InputText("##pat", ref pat, 200)) rule.Pattern = pat;
-                    if (ImGui.IsItemDeactivatedAfterEdit()) Changed(true);
-                    if (Contains(invalid, r))
-                    {
-                        ImGui.TextColored(Theme.Error, "Invalid regex: this rule never matches.");
-                    }
-                    ImGui.TableNextColumn();
-                    var rx = rule.IsRegex;
-                    if (ImGui.Checkbox("##rx", ref rx)) { rule.IsRegex = rx; Changed(true); }
-                    ImGui.TableNextColumn();
-                    var cs = rule.CaseSensitive;
-                    if (ImGui.Checkbox("##cs", ref cs)) { rule.CaseSensitive = cs; Changed(true); }
-                    ImGui.TableNextColumn();
-                    if (PrimeTheme.SmallButton("Delete")) remove = r;
-                    ImGui.PopID();
+                    if (remove >= 0) { tab.Rules.RemoveAt(remove); Changed(true); }
                 }
-                if (remove >= 0) { tab.Rules.RemoveAt(remove); Changed(true); }
-            }
-            finally
-            {
-                ImGui.EndTable();
             }
         }
-        if (PrimeTheme.SmallButton("Add include rule")) { tab.Rules.Add(new FilterRule { Mode = RuleMode.Include }); Changed(true); }
+        if (ImGui.SmallButton("Add include rule")) { tab.Rules.Add(new FilterRule { Mode = RuleMode.Include }); Changed(true); }
         ImGui.SameLine();
-        if (PrimeTheme.SmallButton("Add exclude rule")) { tab.Rules.Add(new FilterRule { Mode = RuleMode.Exclude }); Changed(true); }
+        if (ImGui.SmallButton("Add exclude rule")) { tab.Rules.Add(new FilterRule { Mode = RuleMode.Exclude }); Changed(true); }
 
         // ---- channels
         Header("Channels in this tab");
@@ -1071,24 +921,22 @@ internal sealed class SettingsWindow : Window
                 groupStart = c;
                 col = 0;
                 ImGui.Spacing();
-                ImGui.TextColored(PrimeColors.Gold, Channels.GroupName(g));
+                ImGui.TextUnformatted(Channels.GroupName(g));
                 ImGui.SameLine();
-                ImGui.PushID((nint)(1000 + (int)g));
-                if (PrimeTheme.SmallButton("all")) { SetGroup(tab, g, true); }
+                using var groupId = ImRaii.PushId((nint)(1000 + (int)g));
+                if (ImGui.SmallButton("all")) { SetGroup(tab, g, true); }
                 ImGui.SameLine();
-                if (PrimeTheme.SmallButton("none")) { SetGroup(tab, g, false); }
-                ImGui.PopID();
+                if (ImGui.SmallButton("none")) { SetGroup(tab, g, false); }
             }
             if (col > 0 && col % 3 != 0) ImGui.SameLine(ImGui.GetFontSize() * 11f * (col % 3));
             col++;
             var on = tab.Channels.Contains(c);
-            ImGui.PushID((nint)(ushort)c);
+            using var idScope = ImRaii.PushId((nint)(ushort)c);
             if (ImGui.Checkbox(Channels.DisplayName(c), ref on))
             {
                 if (on) tab.Channels.Add(c); else tab.Channels.Remove(c);
                 Changed(true);
             }
-            ImGui.PopID();
         }
         _ = groupStart;
     }
@@ -1116,13 +964,13 @@ internal sealed class SettingsWindow : Window
         var s = S;
         Hint("Show each line, fold similar lines into a group you can expand, or hide them from the feed. History settings control what gets saved.");
         Hint("Tabs with \"Fold / hide spam\" off (like Sys) always show everything.");
-        if (ImGui.BeginTable("##pc_spam", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
+        using (var tableScope4 = ImRaii.Table("##pc_spam", 4, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.RowBg))
         {
-            try
+            if (tableScope4.Success)
             {
                 foreach (var cat in SpamCategories)
                 {
-                    ImGui.PushID((nint)(int)cat);
+                    using var idScope = ImRaii.PushId((nint)(int)cat);
                     ImGui.TableNextRow();
                     ImGui.TableNextColumn();
                     ImGui.AlignTextToFramePadding();
@@ -1137,12 +985,7 @@ internal sealed class SettingsWindow : Window
                             Changed();
                         }
                     }
-                    ImGui.PopID();
                 }
-            }
-            finally
-            {
-                ImGui.EndTable();
             }
         }
         var run = s.FoldMinRun;
@@ -1155,7 +998,7 @@ internal sealed class SettingsWindow : Window
         var remove = -1;
         for (var i = 0; i < s.LootKeywords.Count; i++)
         {
-            ImGui.PushID((nint)i);
+            using var idScope = ImRaii.PushId((nint)i);
             var k = s.LootKeywords[i];
             ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
             if (ImGui.InputText("##kw", ref k, 80)) s.LootKeywords[i] = k;
@@ -1165,14 +1008,13 @@ internal sealed class SettingsWindow : Window
                 else Changed();
             }
             ImGui.SameLine();
-            if (PrimeTheme.SmallButton("Delete")) remove = i;
-            ImGui.PopID();
+            if (ImGui.SmallButton("Delete")) remove = i;
         }
         if (remove >= 0) { s.LootKeywords.RemoveAt(remove); Changed(); }
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
         var add = ImGui.InputTextWithHint("##kwnew", "New keyword", ref newKeyword, 80, ImGuiInputTextFlags.EnterReturnsTrue);
         ImGui.SameLine();
-        if ((PrimeTheme.SmallButton("Add") || add) && newKeyword.Length > 0)
+        if ((ImGui.SmallButton("Add") || add) && newKeyword.Length > 0)
         {
             if (!string.IsNullOrWhiteSpace(newKeyword)
                 && !s.LootKeywords.Exists(x => string.Equals(x, newKeyword, StringComparison.OrdinalIgnoreCase)))
@@ -1222,23 +1064,17 @@ internal sealed class SettingsWindow : Window
     private void AutoChannelCombo(string label, SendChannel value, Action<SendChannel> set)
     {
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
-        if (!ImGui.BeginCombo(label, SendChannels.Label(value))) return;
-        try
+        using var comboScope = ImRaii.Combo(label, SendChannels.Label(value));
+        if (!comboScope.Success) return;
+        foreach (var c in SendChannels.All)
         {
-            foreach (var c in SendChannels.All)
+            if (!AutoChannel.Choosable(c)) continue;
+            if (ImGui.Selectable(SendChannels.Label(c), c == value))
             {
-                if (!AutoChannel.Choosable(c)) continue;
-                if (ImGui.Selectable(SendChannels.Label(c), c == value))
-                {
-                    set(c);
-                    Changed();
-                }
-                if (c == value) ImGui.SetItemDefaultFocus();
+                set(c);
+                Changed();
             }
-        }
-        finally
-        {
-            ImGui.EndCombo();
+            if (c == value) ImGui.SetItemDefaultFocus();
         }
     }
 
@@ -1261,10 +1097,10 @@ internal sealed class SettingsWindow : Window
             Hint("Tooltips move out from under Prime Chat by default. Turn this on as well to scoot the game's other HUD widgets and corner prompts to the opposite side (paused during HUD Layout).");
             ImGui.Unindent();
             Check("\"Link in chat (Prime Chat)\" in the inventory right-click menu", s.InventoryLinkMenu, v => s.InventoryLinkMenu = v);
-            ImGui.TextColored(Theme.Muted, ui.Host.NativeChatHidden ? "The game's chat window is hidden right now." : "The game's chat window is visible right now.");
+            ImGui.TextUnformatted(ui.Host.NativeChatHidden ? "The game's chat window is hidden right now." : "The game's chat window is visible right now.");
         }
         Check("The game's Link puts links into Prime Chat's input", s.GameLinksToPrimeChat, v => s.GameLinksToPrimeChat = v);
-        Hint("On by default: items, the map flag, quests, statuses and Party Finder listings. Off: they go into the game's own chat box while it is shown.");
+        Hint("Copies verified items and map flags. Quest, status and Party Finder links stay in the game chat box. Use /pchat native to show it.");
 
         Header("Keyboard");
         Check("Stay in the input box after sending", s.StayInInputAfterSend, v => s.StayInInputAfterSend = v);
@@ -1278,18 +1114,20 @@ internal sealed class SettingsWindow : Window
         var current = Array.FindIndex(FocusKeys, k => k.Vk == s.FocusKey);
         if (current < 0) current = 0;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
-        if (ImGui.BeginCombo("Focus key", FocusKeys[current].Label))
+        using (var comboScope2 = ImRaii.Combo("Focus key", FocusKeys[current].Label))
         {
-            for (var i = 0; i < FocusKeys.Length; i++)
+            if (comboScope2.Success)
             {
-                if (ImGui.Selectable(FocusKeys[i].Label, i == current))
+                for (var i = 0; i < FocusKeys.Length; i++)
                 {
-                    s.FocusKey = FocusKeys[i].Vk;
-                    Changed();
+                    if (ImGui.Selectable(FocusKeys[i].Label, i == current))
+                    {
+                        s.FocusKey = FocusKeys[i].Vk;
+                        Changed();
+                    }
+                    if (i == current) ImGui.SetItemDefaultFocus();
                 }
-                if (i == current) ImGui.SetItemDefaultFocus();
             }
-            ImGui.EndCombo();
         }
         ImGui.SameLine();
         Check("Ctrl", s.FocusKeyCtrl, v => s.FocusKeyCtrl = v);
@@ -1309,10 +1147,10 @@ internal sealed class SettingsWindow : Window
 
         Header("Controller (optional)");
         var padOn = ui.Host.Pad.PadMode;
-        if (PrimeTheme.SecondaryButton(padOn ? "Leave controller mode" : "Controller mode")) ui.Pad.Toggle();
+        if (ImGui.Button(padOn ? "Leave controller mode" : "Controller mode")) ui.Pad.Toggle();
         ImGui.SameLine();
-        ImGui.TextColored(Theme.Muted, padOn ? "On: the pad controls Prime Chat." : "Off: the pad controls the game.");
-        if (ui.Pad.NotAvailable) ImGui.TextColored(Theme.Warning, PadNav.Unavailable);
+        ImGui.TextUnformatted(padOn ? "On: the pad controls Prime Chat." : "Off: the pad controls the game.");
+        if (ui.Pad.NotAvailable) ImGui.TextUnformatted(PadNav.Unavailable);
         Check("Leave controller mode when combat starts", s.PadModeExitOnCombat, v => s.PadModeExitOnCombat = v);
         Choice("Controller button", "##pc_padbutton", (int)s.PadButton, v => s.PadButton = (PadButtonMode)v, PadButtonNames);
         Hint("The gamepad button on the window. Auto shows it from your first controller press this session. Controller mode is always here and on /pchat pad.");
@@ -1370,7 +1208,8 @@ internal sealed class SettingsWindow : Window
 
     private static void Table(string id, (string Key, string What)[] rows)
     {
-        if (!ImGui.BeginTable(id, 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp)) return;
+        using var tableScope5 = ImRaii.Table(id, 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp);
+        if (!tableScope5.Success) return;
         foreach (var (k, w) in rows)
         {
             ImGui.TableNextRow();
@@ -1379,7 +1218,6 @@ internal sealed class SettingsWindow : Window
             ImGui.TableNextColumn();
             ImGui.TextWrapped(w);
         }
-        ImGui.EndTable();
     }
 
     // ------------------------------------------------------------------ History
@@ -1394,7 +1232,7 @@ internal sealed class SettingsWindow : Window
             ImGui.SameLine();
             var paused = ui.Host.HistoryPaused;
             if (ImGui.Checkbox("Pause for this session", ref paused)) ui.Host.HistoryPaused = paused;
-            PrimeTheme.Tooltip("Pausing stops new history entries until you resume or reload Prime Chat.");
+            ChatStyleControls.Tooltip("Pausing stops new history entries until you resume or reload Prime Chat.");
             var tellsOff = TellChannels.TrueForAll(c => s.HistoryExcludedChannels.Contains(c));
             if (ImGui.Checkbox("Don't save tells", ref tellsOff))
             {
@@ -1402,7 +1240,7 @@ internal sealed class SettingsWindow : Window
                     if (tellsOff) s.HistoryExcludedChannels.Add(c); else s.HistoryExcludedChannels.Remove(c);
                 Changed();
             }
-            PrimeTheme.Tooltip("Exclude new incoming, outgoing and GM tells from history. Existing files and tell tab names are unchanged.");
+            ChatStyleControls.Tooltip("Exclude new incoming, outgoing and GM tells from history. Existing files and tell tab names are unchanged.");
         }
         var days = s.HistoryRetentionDays;
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 8f);
@@ -1425,38 +1263,35 @@ internal sealed class SettingsWindow : Window
         var excl = 0;
         foreach (var channel in s.HistoryExcludedChannels)
             if (Channels.GroupOf(channel) != ChannelGroup.Combat) excl++;
-        if (PrimeTheme.SecondaryButton("Other channels not saved (" + excl.ToString(CultureInfo.InvariantCulture) + ")...")) ImGui.OpenPopup("##pc_hexcl");
-        if (ImGui.BeginPopup("##pc_hexcl"))
+        if (ImGui.Button("Other channels not saved (" + excl.ToString(CultureInfo.InvariantCulture) + ")...")) ImGui.OpenPopup("##pc_hexcl");
+        using (var popupScope = ImRaii.Popup("##pc_hexcl"))
         {
-            try
+            if (popupScope.Success)
             {
-                if (PrimeTheme.SmallButton("Save all non-combat channels"))
+                if (ImGui.SmallButton("Save all non-combat channels"))
                 {
                     s.HistoryExcludedChannels.Clear();
                     foreach (var c in Channels.All)
                         if (Channels.GroupOf(c) == ChannelGroup.Combat) s.HistoryExcludedChannels.Add(c);
                     Changed();
                 }
-                if (ImGui.BeginChild("##pc_hexlist", new Vector2(ImGui.GetFontSize() * 16f, ImGui.GetFontSize() * 18f)))
+                using (var childScope5 = ImRaii.Child("##pc_hexlist", new Vector2(ImGui.GetFontSize() * 16f, ImGui.GetFontSize() * 18f)))
                 {
-                    foreach (var c in Channels.All)
+                    if (childScope5.Success)
                     {
-                        if (c is ChatChannel.None or ChatChannel.Debug || Channels.GroupOf(c) == ChannelGroup.Combat) continue;
-                        var on = s.HistoryExcludedChannels.Contains(c);
-                        ImGui.PushID((nint)(ushort)c);
-                        if (ImGui.Checkbox(Channels.DisplayName(c), ref on))
+                        foreach (var c in Channels.All)
                         {
-                            if (on) s.HistoryExcludedChannels.Add(c); else s.HistoryExcludedChannels.Remove(c);
-                            Changed();
+                            if (c is ChatChannel.None or ChatChannel.Debug || Channels.GroupOf(c) == ChannelGroup.Combat) continue;
+                            var on = s.HistoryExcludedChannels.Contains(c);
+                            using var idScope = ImRaii.PushId((nint)(ushort)c);
+                            if (ImGui.Checkbox(Channels.DisplayName(c), ref on))
+                            {
+                                if (on) s.HistoryExcludedChannels.Add(c); else s.HistoryExcludedChannels.Remove(c);
+                                Changed();
+                            }
                         }
-                        ImGui.PopID();
                     }
                 }
-                ImGui.EndChild();
-            }
-            finally
-            {
-                ImGui.EndPopup();
             }
         }
 
@@ -1474,7 +1309,7 @@ internal sealed class SettingsWindow : Window
                                  + " to " + stats.Newest.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
         if (ui.Host.HistoryDeletePending)
         {
-            ImGui.TextColored(Theme.Warning, "Deleting history...");
+            ImGui.TextUnformatted("Deleting history...");
             statsAfterDelete = true;
         }
         else if (statsAfterDelete)
@@ -1482,21 +1317,21 @@ internal sealed class SettingsWindow : Window
             statsAfterDelete = false;
             statsAt = 0; // refresh on the next frame
         }
-        else if (stats.Pending > 0) ImGui.TextColored(Theme.Muted, stats.Pending.ToString(CultureInfo.InvariantCulture) + " lines waiting to be written");
+        else if (stats.Pending > 0) ImGui.TextUnformatted(stats.Pending.ToString(CultureInfo.InvariantCulture) + " lines waiting to be written");
         var err = ui.Host.History.LastError;
-        if (err != null) ImGui.TextColored(Theme.Error, "Last error: " + err);
+        if (err != null) ImGui.TextUnformatted("Last error: " + err);
 
-        if (PrimeTheme.SecondaryButton("Open history folder")) ui.Host.OpenHistoryFolder();
+        if (ImGui.Button("Open history folder")) ui.Host.OpenHistoryFolder();
         ImGui.SameLine();
-        if (PrimeTheme.SecondaryButton("Delete all history...")) ImGui.OpenPopup("Delete history?##pc_hdel");
-        if (ImGui.BeginPopupModal("Delete history?##pc_hdel", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings))
+        if (ImGui.Button("Delete all history...")) ImGui.OpenPopup("Delete history?##pc_hdel");
+        using (var modal = ImRaii.PopupModal("Delete history?##pc_hdel", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings))
         {
-            try
+            if (modal.Success)
             {
                 ImGui.TextUnformatted("Delete shared history for all characters using this configuration?");
-                ImGui.TextColored(Theme.Warning, "This cannot be undone.");
+                ImGui.TextUnformatted("This cannot be undone.");
                 ImGui.TextUnformatted("Current chat, tell tabs and exported scenes will remain.");
-                if (PrimeTheme.SecondaryButton("Delete"))
+                if (ImGui.Button("Delete"))
                 {
                     try
                     {
@@ -1509,12 +1344,8 @@ internal sealed class SettingsWindow : Window
                 }
                 ImGui.SameLine();
                 if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
-                if (PrimeTheme.SecondaryButton("Cancel") || ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) ImGui.CloseCurrentPopup();
+                if (ImGui.Button("Cancel") || ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) ImGui.CloseCurrentPopup();
                 ImGui.SetItemDefaultFocus();
-            }
-            finally
-            {
-                ImGui.EndPopup();
             }
         }
     }
@@ -1527,16 +1358,17 @@ internal sealed class SettingsWindow : Window
     {
         ImGui.TextUnformatted("Prime Chat - a readable, searchable chat window.");
         ImGui.Spacing();
-        if (ui.Theme.PrimaryButton("Launch Style Setup Wizard")) ui.OpenSetupWizard();
+        if (ImGui.Button("Launch Style Setup Wizard")) ui.OpenSetupWizard();
         ImGui.Spacing();
-        ImGui.PushTextWrapPos(0);
+        using (ImRaii.TextWrapPos(0))
+        {
         ImGui.BulletText("Settings > History controls local saving, tell exclusions and deletion. Characters using this configuration share history.");
         ImGui.BulletText("Prime Chat has no telemetry. Web links need confirmation. Clicking another plugin's link passes its link text to that plugin.");
         ImGui.BulletText("Other players' names and messages are never written to the plugin log.");
         ImGui.BulletText("The game's chat window is restored when Prime Chat closes or unloads.");
-        ImGui.PopTextWrapPos();
+        }
         ImGui.Spacing();
-        ImGui.TextColored(ui.Theme.TextMuted, "Commands: /pchat (window), /pchat settings, /pchat setup, /pchat rp, /pchat focus, /pchat reply, /pchat pad (controller mode), /pchat popout (desktop window).");
+        ImGui.TextUnformatted("Commands: /pchat (window), /pchat settings, /pchat setup, /pchat rp, /pchat focus, /pchat reply, /pchat pad (controller mode), /pchat popout (desktop window).");
     }
 
     // ------------------------------------------------------------------ helpers
@@ -1551,9 +1383,13 @@ internal sealed class SettingsWindow : Window
         }
     }
 
-    private void Header(string text) => ui.Theme.Section(text);
+    private static void Header(string text) => ChatStyleControls.Heading(text);
 
-    private void Hint(string text) => ui.Theme.Muted(text);
+    private static void Hint(string text)
+    {
+        using var wrap = ImRaii.TextWrapPos(0);
+        ImGui.TextUnformatted(text);
+    }
 
     private static (string, int)[] BuildFocusKeys()
     {

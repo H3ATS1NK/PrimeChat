@@ -151,7 +151,7 @@ public class RpToolsTests
             Msg(ChatChannel.RandomNumber, "", "Dice Roll: 84"),
         };
 
-        var mdOpts = new RpSceneExporter.ExportOptions(Markdown: true, IncludeTimestamps: false, IncludeOoc: false, Use24HourClock: true, SceneTitle: "Ul'dah Evening");
+        var mdOpts = new RpSceneExporter.ExportOptions(Markdown: true, IncludeTimestamps: false, IncludeOoc: false, Use24HourClock: true, SceneTitle: "Ul'dah Evening", IncludeTells: true);
         var (md, mdCount) = RpSceneExporter.Format(msgs, mdOpts);
         Assert.Equal(4, mdCount);
         Assert.Contains("# Ul'dah Evening", md);
@@ -162,12 +162,33 @@ public class RpToolsTests
         Assert.DoesNotContain("brb", md);
         Assert.DoesNotContain("You enter The Quicksands.", md);
 
-        var txtOpts = new RpSceneExporter.ExportOptions(Markdown: false, IncludeTimestamps: true, IncludeOoc: true, Use24HourClock: true);
+        var txtOpts = new RpSceneExporter.ExportOptions(Markdown: false, IncludeTimestamps: true, IncludeOoc: true, Use24HourClock: true, IncludeTells: true);
         var (txt, txtCount) = RpSceneExporter.Format(msgs, txtOpts);
         Assert.Equal(5, txtCount);
         Assert.Contains("(( heading to grab tea, brb ))", txt);
         Assert.Contains("Y'shtola turns a page calmly.", txt);
         Assert.Contains("Thancred: \"Did you find anything?\"", txt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PrivateTellsRequireOptInAndStillRespectPinnedPartners(bool markdown)
+    {
+        var scene = new RpSceneTracker();
+        scene.TogglePin("Test Sender");
+        var msgs = new[]
+        {
+            Msg(ChatChannel.TellIncoming, "Test Sender", "in scene"),
+            Msg(ChatChannel.TellIncoming, "Other Player", "unrelated"),
+            new ChatMessage { Channel = ChatChannel.TellOutgoing, SenderName = "Other Player",
+                FromLocalPlayer = true, Segments = [Segment.Plain("private reply")] },
+        };
+        var opts = new RpSceneExporter.ExportOptions(markdown, false, false, true);
+        Assert.Equal(0, RpSceneExporter.Format(msgs, opts).LineCount);
+        var result = RpSceneExporter.Format(msgs, opts with { IncludeTells = true }, scene.MatchesPinnedExport);
+        Assert.Equal(1, result.LineCount);
+        Assert.Contains("in scene", result.Text);
     }
 
     [Fact]

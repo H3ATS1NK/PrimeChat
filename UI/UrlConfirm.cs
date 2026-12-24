@@ -2,6 +2,7 @@
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using PrimeChat.Contracts;
 using PrimeChat.Core;
 using PrimeShared;
@@ -48,51 +49,46 @@ internal sealed class UrlConfirm
             openRequested = false;
             ImGui.OpenPopup(PopupId);
         }
-        if (!ImGui.BeginPopupModal(PopupId, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings)) return;
-        try
+        using var modal = ImRaii.PopupModal(PopupId, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings);
+        if (!modal.Success) return;
+        var u = url;
+        if (u == null) { ImGui.CloseCurrentPopup(); return; }
+
+        ImGui.TextUnformatted("Open this link in your browser?");
+        using (ui.Host.PushFont(FontRole.Bold)) ImGui.TextUnformatted(host); // punycode: what the browser visits
+        using (ImRaii.TextWrapPos(ImGui.GetFontSize() * 30f))
         {
-            var u = url;
-            if (u == null) { ImGui.CloseCurrentPopup(); return; }
-
-            ImGui.TextUnformatted("Open this link in your browser?");
-            using (ui.Host.PushFont(FontRole.Bold)) ImGui.TextUnformatted(host); // punycode: what the browser visits
-            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 30f);
-            if (international)
-                ImGui.TextColored(Theme.Warning, "This address uses international characters (in chat it looked like \"" + unicodeHost
-                                                 + "\"). Lookalike letters can imitate a real site: check the address above.");
-            ImGui.TextColored(ui.Theme.TextMuted, u);
-            ImGui.PopTextWrapPos();
-            ImGui.Spacing();
-            ui.Theme.Muted("Links come from other players. Only open ones you trust.");
-            ImGui.Spacing();
-
-            if (ui.Theme.SecondaryButton("Open in browser"))
-            {
-                if (UrlDetector.IsSafeToOpen(u)) ui.Host.OpenUrl(u);
-                url = null;
-                ImGui.CloseCurrentPopup();
-            }
-            ImGui.SameLine();
-            if (ui.Theme.SecondaryButton("Copy"))
-            {
-                ImGui.SetClipboardText(u);
-                ui.SetStatus("Link copied.", StatusKind.Info);
-                url = null;
-                ImGui.CloseCurrentPopup();
-            }
-            ImGui.SameLine();
-            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
-            var cancel = ui.Theme.SecondaryButton("Cancel");
-            ImGui.SetItemDefaultFocus();
-            if (cancel || ImGui.IsKeyPressed(ImGuiKey.Escape) || (ui.PadMode && ui.PadBackPressed))
-            {
-                url = null;
-                ImGui.CloseCurrentPopup();
-            }
+        if (international)
+            ImGui.TextColored(Theme.Warning, "This address uses international characters (in chat it looked like \"" + unicodeHost
+                                             + "\"). Lookalike letters can imitate a real site: check the address above.");
+        ImGui.TextColored(ui.Theme.TextMuted, u);
         }
-        finally
+        ImGui.Spacing();
+        ui.Theme.Muted("Links come from other players. Only open ones you trust.");
+        ImGui.Spacing();
+
+        if (ui.Theme.SecondaryButton("Open in browser"))
         {
-            ImGui.EndPopup();
+            if (UrlDetector.IsSafeToOpen(u)) ui.Host.OpenUrl(u);
+            url = null;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (ui.Theme.SecondaryButton("Copy"))
+        {
+            ImGui.SetClipboardText(u);
+            ui.SetStatus("Link copied.", StatusKind.Info);
+            url = null;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+        var cancel = ui.Theme.SecondaryButton("Cancel");
+        ImGui.SetItemDefaultFocus();
+        if (cancel || ImGui.IsKeyPressed(ImGuiKey.Escape) || (ui.PadMode && ui.PadBackPressed))
+        {
+            url = null;
+            ImGui.CloseCurrentPopup();
         }
     }
 }

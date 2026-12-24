@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using PrimeChat.Contracts;
 using PrimeChat.Core;
@@ -167,21 +168,27 @@ public sealed class ChatUi : IChatUi
         ImGui.SetNextWindowBgAlpha(0.9f);
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings
                                        | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoMove; // no NoNav: a controller can reach "Open chat"
-        if (ImGui.Begin("##PrimeChatNoChat", flags))
+        using var window = new OverlayWindow("##PrimeChatNoChat", flags);
+        if (window.Visible)
         {
             ImGui.TextUnformatted("No chat on screen.");
             if (PrimeTheme.PrimaryButton("Open chat")) Open();
             if (ImGui.IsItemHovered())
             {
-                PrimeTheme.BeginTooltip();
+                using var tooltip = ImRaii.Tooltip();
                 ImGui.TextUnformatted("Opens Prime Chat. You can also type /pchat.");
                 ImGui.TextUnformatted("The game's own chat may be hidden by your HUD layout.");
-                PrimeTheme.EndTooltip();
             }
             ImGui.SameLine();
             if (PrimeTheme.SecondaryButton("Not now")) guard.Dismiss();
         }
-        ImGui.End();
+    }
+
+    public void UseDalamudSettings()
+    {
+        Host.Settings.StyleSettingsLikeChat = false;
+        Changed(false, layout: false);
+        OpenSettings();
     }
 
     public void OpenSettings()

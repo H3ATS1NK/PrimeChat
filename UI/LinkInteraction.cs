@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using PrimeChat.Contracts;
 using PrimeChat.Core;
 using PrimeShared;
@@ -34,8 +35,7 @@ internal sealed class LinkInteraction
     {
         var host = ui.Host;
         if (link.Kind == LinkKind.Item && GameShowsItem(link, fromPad)) return;
-        ui.Theme.BeginTooltip();
-        try
+        using var tooltip = ImRaii.Tooltip();
         {
             switch (link.Kind)
             {
@@ -51,9 +51,10 @@ internal sealed class LinkInteraction
                     ImGui.TextColored(ui.Theme.TextMuted, "Click or right-click: tell, tell tab, filter, copy.");
                     break;
                 case LinkKind.Url:
-                    ImGui.PushTextWrapPos(ImGui.GetFontSize() * 30f);
+                    using (ImRaii.TextWrapPos(ImGui.GetFontSize() * 30f))
+                    {
                     ImGui.TextUnformatted(link.Url);
-                    ImGui.PopTextWrapPos();
+                    }
                     ImGui.TextColored(ui.Theme.TextMuted, "Click: open in your browser (asks first). Right-click: copy.");
                     break;
                 case LinkKind.Quest:
@@ -70,16 +71,18 @@ internal sealed class LinkInteraction
                             ImGui.Image(tex, new Vector2(28f * Theme.Scale, 36f * Theme.Scale));
                             ImGui.SameLine();
                         }
-                        ImGui.BeginGroup();
+                        using (ImRaii.Group())
+                        {
                         ImGui.TextUnformatted(st.Name.Length > 0 ? st.Name : LinkText(link, m));
                         ImGui.TextColored(ui.Theme.TextMuted, "Status effect");
-                        ImGui.EndGroup();
+                        }
                         if (st.Description.Length > 0)
                         {
                             ImGui.Separator();
-                            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 24f);
+                            using (ImRaii.TextWrapPos(ImGui.GetFontSize() * 24f))
+                            {
                             ImGui.TextUnformatted(st.Description);
-                            ImGui.PopTextWrapPos();
+                            }
                         }
                     }
                     else
@@ -107,16 +110,18 @@ internal sealed class LinkInteraction
                             ImGui.Image(tex, new Vector2(36f * Theme.Scale, 36f * Theme.Scale));
                             ImGui.SameLine();
                         }
-                        ImGui.BeginGroup();
+                        using (ImRaii.Group())
+                        {
                         ImGui.TextColored(PrimeColors.Gold, ach.Name.Length > 0 ? ach.Name : LinkText(link, m));
                         if (ach.Points > 0) ImGui.TextColored(ui.Theme.TextMuted, ach.Points.ToString(CultureInfo.InvariantCulture) + " pts");
-                        ImGui.EndGroup();
+                        }
                         if (ach.Description.Length > 0)
                         {
                             ImGui.Separator();
-                            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 24f);
+                            using (ImRaii.TextWrapPos(ImGui.GetFontSize() * 24f))
+                            {
                             ImGui.TextUnformatted(ach.Description);
-                            ImGui.PopTextWrapPos();
+                            }
                         }
                         ImGui.TextColored(ui.Theme.TextMuted, "Click to open in Achievements");
                     }
@@ -131,10 +136,6 @@ internal sealed class LinkInteraction
                     ImGui.TextUnformatted(LinkText(link, m));
                     break;
             }
-        }
-        finally
-        {
-            ui.Theme.EndTooltip();
         }
     }
 
@@ -196,19 +197,13 @@ internal sealed class LinkInteraction
             openRequested = false;
             ImGui.OpenPopup(PopupId);
         }
-        if (!ImGui.BeginPopup(PopupId)) return;
-        try
-        {
-            var m = menuMessage;
-            if (m == null) { ImGui.CloseCurrentPopup(); return; }
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
-            if (menuLink != null) LinkMenu(menuLink, m);
-            else MessageMenu(m);
-        }
-        finally
-        {
-            ImGui.EndPopup();
-        }
+        using var popupScope = ImRaii.Popup(PopupId);
+        if (!popupScope.Success) return;
+        var m = menuMessage;
+        if (m == null) { ImGui.CloseCurrentPopup(); return; }
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
+        if (menuLink != null) LinkMenu(menuLink, m);
+        else MessageMenu(m);
     }
 
     private void LinkMenu(LinkInfo link, ChatMessage m)
@@ -329,10 +324,12 @@ internal sealed class LinkInteraction
             }
         }
         ImGui.Separator();
-        if (ImGui.BeginMenu("Message"))
+        using (var menuScope = ImRaii.Menu("Message"))
         {
-            MessageMenu(m);
-            ImGui.EndMenu();
+            if (menuScope.Success)
+            {
+                MessageMenu(m);
+            }
         }
     }
 
@@ -454,7 +451,8 @@ internal sealed class LinkInteraction
                 ImGui.Image(tex, iconSize);
                 ImGui.SameLine();
             }
-            ImGui.BeginGroup();
+            using (ImRaii.Group())
+            {
             ImGui.TextColored(Theme.Rarity(tt.Rarity, ui.Theme.Palette.IsLight), tt.Name + (link.Hq ? " (HQ)" : "") + (link.Collectible ? " (collectable)" : ""));
             if (tt.ItemLevel > 0 || tt.EquipLevel > 0)
             {
@@ -465,13 +463,14 @@ internal sealed class LinkInteraction
             if (tt.Category.Length > 0) ImGui.TextColored(ui.Theme.TextMuted, tt.Category);
             if (tt.Untradable || tt.Unique)
                 ImGui.TextColored(ui.Theme.WarnCol, tt.Untradable && tt.Unique ? "Unique, untradable" : tt.Unique ? "Unique" : "Untradable");
-            ImGui.EndGroup();
+            }
             if (tt.Description.Length > 0)
             {
                 ImGui.Separator();
-                ImGui.PushTextWrapPos(ImGui.GetFontSize() * 24f);
+                using (ImRaii.TextWrapPos(ImGui.GetFontSize() * 24f))
+                {
                 ImGui.TextUnformatted(FirstLines(tt.Description, 3));
-                ImGui.PopTextWrapPos();
+                }
             }
         }
         ImGui.TextColored(ui.Theme.TextMuted, "Click or right-click: link in chat, copy, search.");

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using PrimeChat.Contracts;
@@ -32,6 +33,7 @@ internal sealed class ChatWindow : Window
     private bool openSceneExport;
     private bool exportIncludeOoc;
     private bool exportIncludeTime;
+    private bool exportIncludeTells;
     private bool exportPinnedOnly;
     private long drawnAt;
     private long lastActivity;
@@ -41,9 +43,7 @@ internal sealed class ChatWindow : Window
     private bool storeActiveSet;
     private bool needVisit = true;
     private string? shownTabId;
-    private bool pushed;
-    private bool themePushed;
-    private bool borderPushed;
+    private IDisposable? windowStyle;
     private bool filterOpen;
     private bool filterFocus;
     private bool filterActive; // the filter box had the keyboard last frame
@@ -157,9 +157,8 @@ internal sealed class ChatWindow : Window
     /// <summary>Title-bar button tooltips (Dalamud calls these while the button is hovered).</summary>
     private static void TitleTip(string text)
     {
-        PrimeTheme.BeginTooltip();
+        using var tooltip = ImRaii.Tooltip();
         ImGui.TextUnformatted(text);
-        PrimeTheme.EndTooltip();
     }
 
     internal TabBar Tabs { get; }
@@ -282,18 +281,8 @@ internal sealed class ChatWindow : Window
             }
             PreparePopOut(s);
             UpdatePadButton(s);
-            if (s.Aesthetic == ChatAesthetic.Legacy)
-            {
-                ui.Theme.Sync(s);
-                PrimeTheme.PushWindow(compact: s.CompactMode, bgAlpha: BgAlpha);
-                pushed = true;
-                if (s.NoBorder) { ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f); borderPushed = true; }
-            }
-            else
-            {
-                ui.Theme.PushWindow(s, BgAlpha ?? Math.Clamp(s.WindowOpacity, 0.2f, 1f), isChatWindow: true, noBorder: s.NoBorder);
-                themePushed = true;
-            }
+            windowStyle = ui.Theme.Window(s, BgAlpha ?? Math.Clamp(s.WindowOpacity, 0.2f, 1f),
+                isChatWindow: true, noBorder: s.NoBorder);
         }
         catch (Exception ex)
         {
@@ -301,29 +290,11 @@ internal sealed class ChatWindow : Window
         }
     }
 
-    private void PopBorder()
-    {
-        if (!borderPushed) return;
-        borderPushed = false;
-        ImGui.PopStyleVar();
-    }
-
     public override void PostDraw()
     {
+        using var release = windowStyle;
+        windowStyle = null;
         RunCloseGate();
-        // Dalamud calls PostDraw even when the window is collapsed, so the pushes stay balanced.
-        if (themePushed)
-        {
-            themePushed = false;
-            try { ui.Theme.PopWindow(); }
-            catch (Exception ex) { ui.ReportError(ex, "window post-draw"); }
-            return;
-        }
-        PopBorder();
-        if (!pushed) return;
-        pushed = false;
-        try { PrimeTheme.PopWindow(); }
-        catch (Exception ex) { ui.ReportError(ex, "window post-draw"); }
     }
 
     // ---- only the player closes the window (2026-12-06 "Where did my chat go?")
@@ -564,46 +535,48 @@ internal sealed class ChatWindow : Window
         var w = Math.Max(40f, feedSize.X > 0 ? feedSize.X : ImGui.GetContentRegionAvail().X);
         var h = Math.Max(40f, feedSize.Y);
         var p0 = ImGui.GetCursorScreenPos();
-        if (ImGui.BeginChild("##pc_rpveil", new Vector2(w, h), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        using (var childScope = ImRaii.Child("##pc_rpveil", new Vector2(w, h), false, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
-            var dl = ImGui.GetWindowDrawList();
-            var center = p0 + new Vector2(w * 0.5f, h * 0.5f);
-            dl.AddRectFilled(p0, p0 + new Vector2(w, h), Theme.MulAlpha(Theme.Pack(pal.BgInset), alpha * 0.92f), 6f * sc);
-            dl.AddCircleFilled(center, Math.Min(w, h) * 0.36f, Theme.MulAlpha(Theme.Pack(pal.AccentSoft), alpha * 0.75f), 40);
+            if (childScope.Success)
+            {
+                var dl = ImGui.GetWindowDrawList();
+                var center = p0 + new Vector2(w * 0.5f, h * 0.5f);
+                dl.AddRectFilled(p0, p0 + new Vector2(w, h), Theme.MulAlpha(Theme.Pack(pal.BgInset), alpha * 0.92f), 6f * sc);
+                dl.AddCircleFilled(center, Math.Min(w, h) * 0.36f, Theme.MulAlpha(Theme.Pack(pal.AccentSoft), alpha * 0.75f), 40);
 
-            var clicked = ImGui.InvisibleButton("##rp_veil_btn", new Vector2(w, h));
-            var hov = ImGui.IsItemHovered();
-            if (clicked) ui.RpVeiled = false;
+                var clicked = ImGui.InvisibleButton("##rp_veil_btn", new Vector2(w, h));
+                var hov = ImGui.IsItemHovered();
+                if (clicked) ui.RpVeiled = false;
 
-            var icSz = Math.Clamp(30f * sc, 20f, h * 0.25f);
-            ChatIcons.Draw(dl, ChatIconId.UiVeil, ui.Theme.ResolvedIcons,
-                new Vector2(center.X - icSz * 0.5f, center.Y - icSz - 16f * sc), icSz,
-                Theme.MulAlpha(Theme.Pack(pal.Accent), alpha * 0.95f));
+                var icSz = Math.Clamp(30f * sc, 20f, h * 0.25f);
+                ChatIcons.Draw(dl, ChatIconId.UiVeil, ui.Theme.ResolvedIcons,
+                    new Vector2(center.X - icSz * 0.5f, center.Y - icSz - 16f * sc), icSz,
+                    Theme.MulAlpha(Theme.Pack(pal.Accent), alpha * 0.95f));
 
-            const string title = "Scene Veiled";
-            const string sub = "Messages continue arriving quietly in the background.";
-            const string btnLbl = "Reveal Scene";
-            var titleSz = ImGui.CalcTextSize(title);
-            var subSz = ImGui.CalcTextSize(sub);
-            var btnTs = ImGui.CalcTextSize(btnLbl);
-            var gap = 4f * sc;
+                const string title = "Scene Veiled";
+                const string sub = "Messages continue arriving quietly in the background.";
+                const string btnLbl = "Reveal Scene";
+                var titleSz = ImGui.CalcTextSize(title);
+                var subSz = ImGui.CalcTextSize(sub);
+                var btnTs = ImGui.CalcTextSize(btnLbl);
+                var gap = 4f * sc;
 
-            dl.AddText(new Vector2(center.X - titleSz.X * 0.5f, center.Y - 8f * sc), Theme.MulAlpha(Theme.Pack(pal.TextPrimary), alpha), title);
-            if (h > 110f * sc && w > subSz.X + 24f * sc)
-                dl.AddText(new Vector2(center.X - subSz.X * 0.5f, center.Y + titleSz.Y - 4f * sc), Theme.MulAlpha(Theme.Pack(pal.TextMuted), alpha), sub);
+                dl.AddText(new Vector2(center.X - titleSz.X * 0.5f, center.Y - 8f * sc), Theme.MulAlpha(Theme.Pack(pal.TextPrimary), alpha), title);
+                if (h > 110f * sc && w > subSz.X + 24f * sc)
+                    dl.AddText(new Vector2(center.X - subSz.X * 0.5f, center.Y + titleSz.Y - 4f * sc), Theme.MulAlpha(Theme.Pack(pal.TextMuted), alpha), sub);
 
-            var pillW = btnTs.X + 24f * sc;
-            var pillH = Math.Max(24f * sc, btnTs.Y + 8f * sc);
-            var pillY = center.Y + titleSz.Y + (h > 110f * sc ? subSz.Y + gap : 4f * sc);
-            var pill0 = new Vector2(center.X - pillW * 0.5f, pillY);
-            var pill1 = pill0 + new Vector2(pillW, pillH);
-            var r = ui.Theme.ActiveRpStyle == RpStyle.Formal ? 3f * sc : pillH * 0.5f;
-            dl.AddRectFilled(pill0, pill1, Theme.MulAlpha(Theme.Pack(hov ? pal.Accent : pal.AccentMed), alpha), r);
-            dl.AddRect(pill0, pill1, Theme.MulAlpha(Theme.Pack(pal.AccentBorder), alpha), r);
-            dl.AddText(new Vector2(center.X - btnTs.X * 0.5f, pill0.Y + (pillH - btnTs.Y) * 0.5f),
-                Theme.MulAlpha(Theme.Pack(hov ? pal.BadgeInk : pal.TextPrimary), alpha), btnLbl);
+                var pillW = btnTs.X + 24f * sc;
+                var pillH = Math.Max(24f * sc, btnTs.Y + 8f * sc);
+                var pillY = center.Y + titleSz.Y + (h > 110f * sc ? subSz.Y + gap : 4f * sc);
+                var pill0 = new Vector2(center.X - pillW * 0.5f, pillY);
+                var pill1 = pill0 + new Vector2(pillW, pillH);
+                var r = ui.Theme.ActiveRpStyle == RpStyle.Formal ? 3f * sc : pillH * 0.5f;
+                dl.AddRectFilled(pill0, pill1, Theme.MulAlpha(Theme.Pack(hov ? pal.Accent : pal.AccentMed), alpha), r);
+                dl.AddRect(pill0, pill1, Theme.MulAlpha(Theme.Pack(pal.AccentBorder), alpha), r);
+                dl.AddText(new Vector2(center.X - btnTs.X * 0.5f, pill0.Y + (pillH - btnTs.Y) * 0.5f),
+                    Theme.MulAlpha(Theme.Pack(hov ? pal.BadgeInk : pal.TextPrimary), alpha), btnLbl);
+            }
         }
-        ImGui.EndChild();
     }
 
     private void DrawTomestoneDeck(ChatSettings settings, ChatStore store, float alpha)
@@ -617,75 +590,77 @@ internal sealed class ChatWindow : Window
             Tabs.DrawVerticalRail(railW);
         ImGui.SameLine(0, 0);
 
-        if (ImGui.BeginChild("##pc_tdeck", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
+        using (var childScope2 = ImRaii.Child("##pc_tdeck", Vector2.Zero, false, ImGuiWindowFlags.NavFlattened))
         {
-            var tab = Tabs.Current;
-            SyncTabVisit(tab, store);
-
-            var hdrH = Math.Max(22f * sc, ImGui.GetFrameHeight());
-            var h0 = ImGui.GetCursorScreenPos();
-            var hW = ImGui.GetContentRegionAvail().X;
-            var dl = ImGui.GetWindowDrawList();
-            dl.AddRectFilled(h0, h0 + new Vector2(hW, hdrH), Theme.Pack(pal.BgInset));
-            dl.AddLine(new Vector2(h0.X, h0.Y + hdrH), new Vector2(h0.X + hW, h0.Y + hdrH), Theme.Pack(pal.Border));
-
-            var title = "// " + (tab?.Name ?? "CHAT").ToUpperInvariant();
-            dl.AddText(new Vector2(h0.X + 8f * sc, h0.Y + (hdrH - ImGui.GetTextLineHeight()) * 0.5f), Theme.Pack(pal.Accent), title);
-
-            var btnSz = Math.Max(18f * sc, hdrH - 4f * sc);
-            var rx = h0.X + hW - 4f * sc;
-            void TBtn(string id, ChatIconId ic, string tip, Action onClick, bool on = false)
+            if (childScope2.Success)
             {
-                rx -= btnSz;
-                ImGui.SetCursorScreenPos(new Vector2(rx, h0.Y + (hdrH - btnSz) * 0.5f));
-                if (ChatIcons.IconButton(id, ic, pack, btnSz, 12f * sc,
-                        Theme.Pack(on ? pal.Accent : pal.TextSecondary),
-                        Theme.Pack(on ? pal.AccentMed : pal.BgRaised),
-                        Theme.Pack(pal.BgHover), 0f, chamfer: true))
-                    onClick();
-                ui.Theme.Tooltip(tip);
-                rx -= 3f * sc;
+                var tab = Tabs.Current;
+                SyncTabVisit(tab, store);
+
+                var hdrH = Math.Max(22f * sc, ImGui.GetFrameHeight());
+                var h0 = ImGui.GetCursorScreenPos();
+                var hW = ImGui.GetContentRegionAvail().X;
+                var dl = ImGui.GetWindowDrawList();
+                dl.AddRectFilled(h0, h0 + new Vector2(hW, hdrH), Theme.Pack(pal.BgInset));
+                dl.AddLine(new Vector2(h0.X, h0.Y + hdrH), new Vector2(h0.X + hW, h0.Y + hdrH), Theme.Pack(pal.Border));
+
+                var title = "// " + (tab?.Name ?? "CHAT").ToUpperInvariant();
+                dl.AddText(new Vector2(h0.X + 8f * sc, h0.Y + (hdrH - ImGui.GetTextLineHeight()) * 0.5f), Theme.Pack(pal.Accent), title);
+
+                var btnSz = Math.Max(18f * sc, hdrH - 4f * sc);
+                var rx = h0.X + hW - 4f * sc;
+                void TBtn(string id, ChatIconId ic, string tip, Action onClick, bool on = false)
+                {
+                    rx -= btnSz;
+                    ImGui.SetCursorScreenPos(new Vector2(rx, h0.Y + (hdrH - btnSz) * 0.5f));
+                    if (ChatIcons.IconButton(id, ic, pack, btnSz, 12f * sc,
+                            Theme.Pack(on ? pal.Accent : pal.TextSecondary),
+                            Theme.Pack(on ? pal.AccentMed : pal.BgRaised),
+                            Theme.Pack(pal.BgHover), 0f, chamfer: true))
+                        onClick();
+                    ui.Theme.Tooltip(tip);
+                    rx -= 3f * sc;
+                }
+                TBtn("##tm_close", ChatIconId.UiClose, "Close Prime Chat (/pchat reopens)", RequestClose);
+                TBtn("##tm_cog", ChatIconId.UiSettings, "Settings", () => ui.OpenSettings());
+                TBtn("##tm_lock", ChatIconId.UiLock, settings.LockWindow ? "Unlock window" : "Lock window",
+                    () => { settings.LockWindow = !settings.LockWindow; ui.Changed(false, layout: false); }, settings.LockWindow);
+                TBtn("##tm_pop", settings.PoppedOut ? ChatIconId.UiPopIn : ChatIconId.UiPopOut, "Pop out / Pop in", TogglePopOut, settings.PoppedOut);
+                if (PadButtonShown)
+                    TBtn("##tm_pad", ChatIconId.UiGamepad, "Controller mode (/pchat pad)", () => ui.Pad.Toggle(), ui.Host.Pad.PadMode);
+                TBtn("##tm_flt", ChatIconId.UiFilter, "Quick filter (Ctrl+Shift+F)", () => ToggleFilter(fromButton: true));
+                TBtn("##tm_srch", ChatIconId.UiSearch, "Search (Ctrl+F)", () => ui.Search.ToggleFromButton(), ui.Search.IsOpen);
+
+                var rpBtnW = ImGui.CalcTextSize("RP").X + 12f * sc;
+                rx -= rpBtnW + 2f * sc;
+                var rpPos = new Vector2(rx, h0.Y + (hdrH - btnSz) * 0.5f);
+                ImGui.SetCursorScreenPos(rpPos);
+                if (ImGui.InvisibleButton("##tm_rp", new Vector2(rpBtnW, btnSz)))
+                    ui.ToggleRpMode();
+                var rpHov = ImGui.IsItemHovered();
+                ThemeEngine.ChamferRectFilled(dl, rpPos, rpPos + new Vector2(rpBtnW, btnSz), 3f * sc, Theme.Pack(rpHov ? pal.BgHover : pal.BgRaised));
+                ThemeEngine.ChamferRect(dl, rpPos, rpPos + new Vector2(rpBtnW, btnSz), 3f * sc, Theme.Pack(rpHov ? pal.AccentBorder : pal.Border), 1f);
+                var rpTs = ImGui.CalcTextSize("RP");
+                dl.AddText(rpPos + new Vector2((rpBtnW - rpTs.X) * 0.5f, (btnSz - rpTs.Y) * 0.5f), Theme.Pack(rpHov ? pal.Accent : pal.TextSecondary), "RP");
+                ui.Theme.Tooltip("Switch to RP mode (Storybook layout, dialogue highlights, OOC muting, Scene Focus) (/pchat rp)");
+
+                ImGui.SetCursorScreenPos(new Vector2(h0.X, h0.Y + hdrH + 4f * sc));
+                DrawSearchOrFilter(tab);
+                if (ui.RpScene.Count > 0) DrawSceneBar();
+
+                var statusH = StatusHeight();
+                var bottom = ui.Input.Height + statusH + 4f * sc;
+                var feedSize = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y - bottom));
+                if (ui.Search.IsOpen) ui.Search.DrawResults(feedSize, ui.Fonts, alpha);
+                else if (tab != null) feed.Draw(tab, feedSize, ui.Fonts, alpha);
+                else ImGui.Dummy(feedSize);
+
+                UpdateTellSeen(tab);
+
+                ui.Input.Draw();
+                DrawStatus();
             }
-            TBtn("##tm_close", ChatIconId.UiClose, "Close Prime Chat (/pchat reopens)", RequestClose);
-            TBtn("##tm_cog", ChatIconId.UiSettings, "Settings", () => ui.OpenSettings());
-            TBtn("##tm_lock", ChatIconId.UiLock, settings.LockWindow ? "Unlock window" : "Lock window",
-                () => { settings.LockWindow = !settings.LockWindow; ui.Changed(false, layout: false); }, settings.LockWindow);
-            TBtn("##tm_pop", settings.PoppedOut ? ChatIconId.UiPopIn : ChatIconId.UiPopOut, "Pop out / Pop in", TogglePopOut, settings.PoppedOut);
-            if (PadButtonShown)
-                TBtn("##tm_pad", ChatIconId.UiGamepad, "Controller mode (/pchat pad)", () => ui.Pad.Toggle(), ui.Host.Pad.PadMode);
-            TBtn("##tm_flt", ChatIconId.UiFilter, "Quick filter (Ctrl+Shift+F)", () => ToggleFilter(fromButton: true));
-            TBtn("##tm_srch", ChatIconId.UiSearch, "Search (Ctrl+F)", () => ui.Search.ToggleFromButton(), ui.Search.IsOpen);
-
-            var rpBtnW = ImGui.CalcTextSize("RP").X + 12f * sc;
-            rx -= rpBtnW + 2f * sc;
-            var rpPos = new Vector2(rx, h0.Y + (hdrH - btnSz) * 0.5f);
-            ImGui.SetCursorScreenPos(rpPos);
-            if (ImGui.InvisibleButton("##tm_rp", new Vector2(rpBtnW, btnSz)))
-                ui.ToggleRpMode();
-            var rpHov = ImGui.IsItemHovered();
-            ThemeEngine.ChamferRectFilled(dl, rpPos, rpPos + new Vector2(rpBtnW, btnSz), 3f * sc, Theme.Pack(rpHov ? pal.BgHover : pal.BgRaised));
-            ThemeEngine.ChamferRect(dl, rpPos, rpPos + new Vector2(rpBtnW, btnSz), 3f * sc, Theme.Pack(rpHov ? pal.AccentBorder : pal.Border), 1f);
-            var rpTs = ImGui.CalcTextSize("RP");
-            dl.AddText(rpPos + new Vector2((rpBtnW - rpTs.X) * 0.5f, (btnSz - rpTs.Y) * 0.5f), Theme.Pack(rpHov ? pal.Accent : pal.TextSecondary), "RP");
-            ui.Theme.Tooltip("Switch to RP mode (Storybook layout, dialogue highlights, OOC muting, Scene Focus) (/pchat rp)");
-
-            ImGui.SetCursorScreenPos(new Vector2(h0.X, h0.Y + hdrH + 4f * sc));
-            DrawSearchOrFilter(tab);
-            if (ui.RpScene.Count > 0) DrawSceneBar();
-
-            var statusH = StatusHeight();
-            var bottom = ui.Input.Height + statusH + 4f * sc;
-            var feedSize = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y - bottom));
-            if (ui.Search.IsOpen) ui.Search.DrawResults(feedSize, ui.Fonts, alpha);
-            else if (tab != null) feed.Draw(tab, feedSize, ui.Fonts, alpha);
-            else ImGui.Dummy(feedSize);
-
-            UpdateTellSeen(tab);
-
-            ui.Input.Draw();
-            DrawStatus();
         }
-        ImGui.EndChild();
     }
 
     private float tabRowH; // the tab row's height as last drawn (its gap below included)
@@ -990,74 +965,69 @@ internal sealed class ChatWindow : Window
             openPopOutHelp = false;
             ImGui.OpenPopup(PopOutHelpPopup);
         }
-        if (!ImGui.BeginPopupModal(PopOutHelpPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings)) return;
-        try
+        using var modal = ImRaii.PopupModal(PopOutHelpPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings);
+        if (!modal.Success) return;
+        // Read live: the reason can change while the popup is open (setting turned on, monitor plugged in).
+        var why = Blocked;
+        using (ImRaii.TextWrapPos(ImGui.GetFontSize() * 28f))
         {
-            // Read live: the reason can change while the popup is open (setting turned on, monitor plugged in).
-            var why = Blocked;
-            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 28f);
-            switch (why)
-            {
-                case PopOutBlock.OneMonitor:
-                    PrimeTheme.Section("Pop out needs a second monitor");
-                    ImGui.TextUnformatted("Dalamud only lets plugin windows leave the game window when your PC has two or more "
-                                          + "monitors. It finds one monitor on this PC, so Prime Chat has to stay inside the "
-                                          + "game window.");
-                    ImGui.Spacing();
-                    ImGui.BulletText("Turning on \"Enable multi-monitor windows\" in /xlsettings does not change this.");
-                    ImGui.BulletText("Restarting the game does not change it either.");
-                    ImGui.BulletText("Inside the game window you can still move Prime Chat anywhere and drag its edges to resize it.");
-                    ImGui.Spacing();
-                    if (ui.Host.GameScreenMode == 1)
-                        PrimeTheme.Muted("Your game is also in full screen. Pop out needs a second monitor and the game in "
-                                         + "windowed or borderless windowed mode (System Configuration > Display Settings).");
-                    else
-                        PrimeTheme.Muted("If you connect a second monitor, Pop out works straight away (with that Dalamud option on).");
-                    break;
-                case PopOutBlock.FullScreen:
-                    PrimeTheme.Section("Pop out needs a windowed game");
-                    ImGui.TextUnformatted("The game runs in full screen. Dalamud only lets plugin windows leave the game in "
-                                          + "windowed or borderless windowed mode.");
-                    ImGui.Spacing();
-                    ImGui.BulletText("Open the game's System Configuration > Display Settings.");
-                    ImGui.BulletText("Set Screen Mode to Borderless Windowed (or Windowed).");
-                    ImGui.BulletText("Then press Pop out again. No restart needed.");
-                    break;
-                case PopOutBlock.SettingOff:
-                    PrimeTheme.Section("Pop Prime Chat out of the game");
-                    ImGui.TextUnformatted("Prime Chat can get its own window that you can drag anywhere, also to another monitor. "
-                                          + "Dalamud's multi-monitor windows must be on for that:");
-                    ImGui.Spacing();
-                    ImGui.BulletText("Type /xlsettings, open Look & Feel.");
-                    ImGui.BulletText("Turn on \"Enable multi-monitor windows\" and save.");
-                    ImGui.BulletText("Then press Pop out again. No restart needed.");
-                    ImGui.Spacing();
-                    PrimeTheme.Muted("Tip: play in borderless windowed mode (game settings > Display). In full screen the game can "
-                                     + "minimise when you click a window outside it.");
-                    break;
-                default:
-                    PrimeTheme.Section("Pop out is ready");
-                    ImGui.TextUnformatted("Dalamud's multi-monitor windows are on now. Press Pop out to give Prime Chat its own window.");
-                    break;
-            }
-            ImGui.PopTextWrapPos();
-            ImGui.Spacing();
-            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
-            if (PrimeTheme.SecondaryButton("OK") || ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) ImGui.CloseCurrentPopup();
-            ImGui.SetItemDefaultFocus();
-            if (why == PopOutBlock.None && !ui.Host.Settings.PoppedOut)
-            {
-                ImGui.SameLine();
-                if (PrimeTheme.SecondaryButton("Pop out now"))
-                {
-                    ImGui.CloseCurrentPopup();
-                    TogglePopOut();
-                }
-            }
+        switch (why)
+        {
+            case PopOutBlock.OneMonitor:
+                PrimeTheme.Section("Pop out needs a second monitor");
+                ImGui.TextUnformatted("Dalamud only lets plugin windows leave the game window when your PC has two or more "
+                                      + "monitors. It finds one monitor on this PC, so Prime Chat has to stay inside the "
+                                      + "game window.");
+                ImGui.Spacing();
+                ImGui.BulletText("Turning on \"Enable multi-monitor windows\" in /xlsettings does not change this.");
+                ImGui.BulletText("Restarting the game does not change it either.");
+                ImGui.BulletText("Inside the game window you can still move Prime Chat anywhere and drag its edges to resize it.");
+                ImGui.Spacing();
+                if (ui.Host.GameScreenMode == 1)
+                    PrimeTheme.Muted("Your game is also in full screen. Pop out needs a second monitor and the game in "
+                                     + "windowed or borderless windowed mode (System Configuration > Display Settings).");
+                else
+                    PrimeTheme.Muted("If you connect a second monitor, Pop out works straight away (with that Dalamud option on).");
+                break;
+            case PopOutBlock.FullScreen:
+                PrimeTheme.Section("Pop out needs a windowed game");
+                ImGui.TextUnformatted("The game runs in full screen. Dalamud only lets plugin windows leave the game in "
+                                      + "windowed or borderless windowed mode.");
+                ImGui.Spacing();
+                ImGui.BulletText("Open the game's System Configuration > Display Settings.");
+                ImGui.BulletText("Set Screen Mode to Borderless Windowed (or Windowed).");
+                ImGui.BulletText("Then press Pop out again. No restart needed.");
+                break;
+            case PopOutBlock.SettingOff:
+                PrimeTheme.Section("Pop Prime Chat out of the game");
+                ImGui.TextUnformatted("Prime Chat can get its own window that you can drag anywhere, also to another monitor. "
+                                      + "Dalamud's multi-monitor windows must be on for that:");
+                ImGui.Spacing();
+                ImGui.BulletText("Type /xlsettings, open Look & Feel.");
+                ImGui.BulletText("Turn on \"Enable multi-monitor windows\" and save.");
+                ImGui.BulletText("Then press Pop out again. No restart needed.");
+                ImGui.Spacing();
+                PrimeTheme.Muted("Tip: play in borderless windowed mode (game settings > Display). In full screen the game can "
+                                 + "minimise when you click a window outside it.");
+                break;
+            default:
+                PrimeTheme.Section("Pop out is ready");
+                ImGui.TextUnformatted("Dalamud's multi-monitor windows are on now. Press Pop out to give Prime Chat its own window.");
+                break;
         }
-        finally
+        }
+        ImGui.Spacing();
+        if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+        if (PrimeTheme.SecondaryButton("OK") || ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) ImGui.CloseCurrentPopup();
+        ImGui.SetItemDefaultFocus();
+        if (why == PopOutBlock.None && !ui.Host.Settings.PoppedOut)
         {
-            ImGui.EndPopup();
+            ImGui.SameLine();
+            if (PrimeTheme.SecondaryButton("Pop out now"))
+            {
+                ImGui.CloseCurrentPopup();
+                TogglePopOut();
+            }
         }
     }
 
@@ -1191,6 +1161,7 @@ internal sealed class ChatWindow : Window
     internal void OpenSceneExport()
     {
         openSceneExport = true;
+        exportIncludeTells = false;
         exportPinnedOnly = ui.RpScene.FocusOnly && ui.RpScene.Count > 0;
     }
 
@@ -1216,12 +1187,10 @@ internal sealed class ChatWindow : Window
             ImGui.SameLine(0, 4f * sc);
             if (ImGui.GetCursorScreenPos().X + estW > rightEdge) ImGui.NewLine();
             var pCol = ChatThemes.ToVec4(RpSpeakerPalette.ColorRgbaFor(name, isLight, ui.Theme.ActiveRpStyle));
-            ImGui.PushID("sp_" + i);
-            ImGui.PushStyleColor(ImGuiCol.Text, pCol);
+            using var idScope = ImRaii.PushId("sp_" + i);
+            using var textColour = ImRaii.PushColor(ImGuiCol.Text, pCol);
             var clicked = ui.Theme.SmallButton(btnLabel);
-            ImGui.PopStyleColor();
             ui.Theme.Tooltip("Click to unpin " + name + " from RP scene.");
-            ImGui.PopID();
             if (clicked) toUnpin = name;
         }
         if (toUnpin != null) scene.Unpin(toUnpin);
@@ -1250,73 +1219,68 @@ internal sealed class ChatWindow : Window
             openSceneExport = false;
             ImGui.OpenPopup(SceneExportPopup);
         }
-        if (!ImGui.BeginPopupModal(SceneExportPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings)) return;
-        try
+        using var modal2 = ImRaii.PopupModal(SceneExportPopup, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings);
+        if (!modal2.Success) return;
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
+
+        var tab = Tabs.Current;
+        feed.CopyTabMessages(exportScratch);
+
+        ui.Theme.Section("Roleplay Scene Log Exporter");
+        ui.Theme.Muted("Export clean story prose from \"" + (tab?.Name ?? "Current Tab") + "\" to your clipboard or a local file.");
+        ImGui.Spacing();
+
+        ImGui.Checkbox("Include (( OOC )) messages", ref exportIncludeOoc);
+        ImGui.Checkbox("Include timestamps", ref exportIncludeTime);
+        ImGui.Checkbox("Include private tells in this export", ref exportIncludeTells);
+        var hasPartners = ui.RpScene.Count > 0;
+        using (ImRaii.Disabled(!hasPartners))
+        ImGui.Checkbox("Pinned scene partners only (" + ui.RpScene.Count.ToString(CultureInfo.InvariantCulture) + " pinned)", ref exportPinnedOnly);
+
+        var opts = new RpSceneExporter.ExportOptions(
+            Markdown: true,
+            IncludeTimestamps: exportIncludeTime,
+            IncludeOoc: exportIncludeOoc,
+            IncludeTells: exportIncludeTells,
+            Use24HourClock: ui.Host.Settings.Use24HourClock,
+            SceneTitle: tab != null ? "RP Scene — " + tab.Name : "RP Scene");
+        Func<ChatMessage, bool>? filter = exportPinnedOnly && hasPartners
+            ? ui.RpScene.MatchesPinnedExport
+            : null;
+
+        var (mdText, lineCount) = RpSceneExporter.Format(exportScratch, opts, filter);
+
+        ImGui.Spacing();
+        ImGui.TextColored(lineCount > 0 ? ui.Theme.AccentCol : ui.Theme.TextMuted,
+            lineCount == 1 ? "Ready: 1 roleplay line" : "Ready: " + lineCount.ToString(CultureInfo.InvariantCulture) + " roleplay lines");
+        ImGui.Spacing();
+
+        var none = lineCount == 0;
+        if (ui.Theme.PrimaryButton("Copy Markdown##exp_md", disabled: none))
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
-
-            var tab = Tabs.Current;
-            feed.CopyTabMessages(exportScratch);
-
-            ui.Theme.Section("Roleplay Scene Log Exporter");
-            ui.Theme.Muted("Export clean story prose from \"" + (tab?.Name ?? "Current Tab") + "\" to your clipboard or a local file.");
-            ImGui.Spacing();
-
-            ImGui.Checkbox("Include (( OOC )) messages", ref exportIncludeOoc);
-            ImGui.Checkbox("Include timestamps", ref exportIncludeTime);
-            var hasPartners = ui.RpScene.Count > 0;
-            if (!hasPartners) ImGui.BeginDisabled(true);
-            ImGui.Checkbox("Pinned scene partners only (" + ui.RpScene.Count.ToString(CultureInfo.InvariantCulture) + " pinned)", ref exportPinnedOnly);
-            if (!hasPartners) ImGui.EndDisabled();
-
-            var opts = new RpSceneExporter.ExportOptions(
-                Markdown: true,
-                IncludeTimestamps: exportIncludeTime,
-                IncludeOoc: exportIncludeOoc,
-                Use24HourClock: ui.Host.Settings.Use24HourClock,
-                SceneTitle: tab != null ? "RP Scene — " + tab.Name : "RP Scene");
-            Func<ChatMessage, bool>? filter = exportPinnedOnly && hasPartners
-                ? m => m.FromLocalPlayer || Channels.IsTell(m.Channel) || ui.RpScene.IsPinned(m.SenderName)
-                : null;
-
-            var (mdText, lineCount) = RpSceneExporter.Format(exportScratch, opts, filter);
-
-            ImGui.Spacing();
-            ImGui.TextColored(lineCount > 0 ? ui.Theme.AccentCol : ui.Theme.TextMuted,
-                lineCount == 1 ? "Ready: 1 roleplay line" : "Ready: " + lineCount.ToString(CultureInfo.InvariantCulture) + " roleplay lines");
-            ImGui.Spacing();
-
-            var none = lineCount == 0;
-            if (ui.Theme.PrimaryButton("Copy Markdown##exp_md", disabled: none))
-            {
-                ImGui.SetClipboardText(mdText);
-                ui.SetStatus("Copied " + lineCount.ToString(CultureInfo.InvariantCulture) + " RP lines as Markdown.", StatusKind.Info);
-                ImGui.CloseCurrentPopup();
-            }
-            ImGui.SameLine();
-            if (ui.Theme.SecondaryButton("Copy Plain Story##exp_txt", disabled: none))
-            {
-                var plainOpts = opts with { Markdown = false, SceneTitle = null };
-                var (plainText, _) = RpSceneExporter.Format(exportScratch, plainOpts, filter);
-                ImGui.SetClipboardText(plainText);
-                ui.SetStatus("Copied " + lineCount.ToString(CultureInfo.InvariantCulture) + " RP lines as plain story text.", StatusKind.Info);
-                ImGui.CloseCurrentPopup();
-            }
-            ImGui.SameLine();
-            if (ui.Theme.SecondaryButton("Save .md File##exp_save", disabled: none))
-            {
-                var rel = ui.Host.SaveSceneLog(mdText, "md");
-                ui.SetStatus(rel != null ? "Saved RP scene locally to PrimeChat config/" + rel : "Could not save scene file.", rel != null ? StatusKind.Info : StatusKind.Warning);
-                ImGui.CloseCurrentPopup();
-            }
-            ImGui.SameLine();
-            if (ui.Theme.SecondaryButton("Close##exp_close"))
-                ImGui.CloseCurrentPopup();
+            ImGui.SetClipboardText(mdText);
+            ui.SetStatus("Copied " + lineCount.ToString(CultureInfo.InvariantCulture) + " RP lines as Markdown.", StatusKind.Info);
+            ImGui.CloseCurrentPopup();
         }
-        finally
+        ImGui.SameLine();
+        if (ui.Theme.SecondaryButton("Copy Plain Story##exp_txt", disabled: none))
         {
-            ImGui.EndPopup();
+            var plainOpts = opts with { Markdown = false, SceneTitle = null };
+            var (plainText, _) = RpSceneExporter.Format(exportScratch, plainOpts, filter);
+            ImGui.SetClipboardText(plainText);
+            ui.SetStatus("Copied " + lineCount.ToString(CultureInfo.InvariantCulture) + " RP lines as plain story text.", StatusKind.Info);
+            ImGui.CloseCurrentPopup();
         }
+        ImGui.SameLine();
+        if (ui.Theme.SecondaryButton("Save .md File##exp_save", disabled: none))
+        {
+            var rel = ui.Host.SaveSceneLog(mdText, "md");
+            ui.SetStatus(rel != null ? "Saved RP scene locally to PrimeChat config/" + rel : "Could not save scene file.", rel != null ? StatusKind.Info : StatusKind.Warning);
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (ui.Theme.SecondaryButton("Close##exp_close"))
+            ImGui.CloseCurrentPopup();
     }
 
     // ------------------------------------------------------------------ status line

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface;
 using PrimeChat.Core;
 using PrimeShared;
@@ -114,9 +115,9 @@ internal sealed class TabBar
         var hiddenUnread = 0;
         var hiddenTell = false;
         // never scrolls or wraps: what doesn't fit is in the "»" menu; ResizeDown only if the measuring is a pixel off
-        if (ImGui.BeginTabBar("##pc_tabs", ImGuiTabBarFlags.FittingPolicyResizeDown | ImGuiTabBarFlags.NoCloseWithMiddleMouseButton))
+        using (var barScope = ImRaii.TabBar("##pc_tabs", ImGuiTabBarFlags.FittingPolicyResizeDown | ImGuiTabBarFlags.NoCloseWithMiddleMouseButton))
         {
-            try
+            if (barScope.Success)
             {
                 for (var i = 0; i < tabs.Count; i++)
                 {
@@ -133,19 +134,13 @@ internal sealed class TabBar
                     var label = layout.Short ? l.ShortLabel : l.FullLabel;
                     var flags = landing.Pending == tab.Id ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
                     var tellUnread = tab.TellPartner != null && unread > 0;
-                    if (tellUnread) ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.Accent);
-                    bool selected;
-                    if (tab.TellPartner != null)
-                    {
-                        var open = true;
-                        selected = PrimeTheme.TabItem(label, ref open, flags);
-                        if (!open) closeId = tab.Id;
-                    }
-                    else
-                    {
-                        selected = PrimeTheme.TabItem(label, flags);
-                    }
-                    if (tellUnread) ImGui.PopStyleColor();
+                    using var unreadColour = ImRaii.PushColor(ImGuiCol.Text, PrimeColors.Accent, tellUnread);
+                    var open = true;
+                    using var item = tab.TellPartner != null
+                        ? ImRaii.TabItem(label, ref open, flags)
+                        : ImRaii.TabItem(label, flags);
+                    if (!open) closeId = tab.Id;
+                    if (item.Success) PrimeTheme.TabGlow();
                     var min = ImGui.GetItemRectMin();
                     var max = ImGui.GetItemRectMax();
                     var hovered = ImGui.IsItemHovered();
@@ -153,11 +148,7 @@ internal sealed class TabBar
                     var rightClicked = ImGui.IsItemClicked(ImGuiMouseButton.Right);
                     // a click (or a controller press) on a tab is the player's pick; ImGui selects it by itself
                     if (closeId != tab.Id && ImGui.IsItemActivated()) landing.Clicked(tab.Id); // only a press ImGui acted on
-                    if (selected)
-                    {
-                        shown = tab;
-                        ImGui.EndTabItem();
-                    }
+                    if (item.Success) shown = tab;
                     if (l.Pin) DrawPin(min, max, tellUnread);
                     if (unread > 0 && tab.CountUnread) DrawBadge(tab, layout.Short ? l.ShortText : l.FullText, unread, min, max);
                     if (rightClicked || (focused && ui.ContextPressed))
@@ -170,10 +161,6 @@ internal sealed class TabBar
                 }
                 if (hiddenTabs.Count > 0) MoreButton(hiddenUnread, hiddenTell);
                 TrailingButtons(settings);
-            }
-            finally
-            {
-                ImGui.EndTabBar();
             }
         }
         // the tab bar, not ImGui, chooses where to land when the tab on screen leaves the row (Core.TabLanding)
@@ -264,7 +251,7 @@ internal sealed class TabBar
             cx += w + 4f * sc;
 
             ImGui.SetCursorScreenPos(p0);
-            ImGui.PushID(tab.Id);
+            using var idScope = ImRaii.PushId(tab.Id);
             var clicked = ImGui.InvisibleButton("##tab", p1 - p0);
             var activated = ImGui.IsItemActivated();
             var hovered = ImGui.IsItemHovered();
@@ -280,7 +267,6 @@ internal sealed class TabBar
                 closeHovered = hovered && ImGui.IsMouseHoveringRect(c0, c1);
                 if (clicked && closeHovered) { closeClicked = true; activated = false; }
             }
-            ImGui.PopID();
 
             if (closeClicked) closeId = tab.Id;
             else if ((activated || clicked) && !closeHovered) { landing.Clicked(tab.Id); clickedTab = tab; }
@@ -534,33 +520,27 @@ internal sealed class TabBar
 
     private void DrawRpMoodPopup(ChatSettings settings)
     {
-        if (!ImGui.BeginPopup("##pc_rpmood")) return;
-        try
+        using var popupScope = ImRaii.Popup("##pc_rpmood");
+        if (!popupScope.Success) return;
+        var sc = Theme.Scale;
+        var dl = ImGui.GetWindowDrawList();
+        ui.Theme.Muted("Roleplay aesthetic mood:");
+        ImGui.Spacing();
+        for (var i = 0; i < RpMoods.Length; i++)
         {
-            var sc = Theme.Scale;
-            var dl = ImGui.GetWindowDrawList();
-            ui.Theme.Muted("Roleplay aesthetic mood:");
-            ImGui.Spacing();
-            for (var i = 0; i < RpMoods.Length; i++)
+            var m = RpMoods[i];
+            var active = settings.RpStyle == m;
+            var def = ChatThemes.DefaultPreset(ChatAesthetic.Storybook, m);
+            var rowP = ImGui.GetCursorScreenPos();
+            dl.AddCircleFilled(rowP + new Vector2(8f * sc, ImGui.GetTextLineHeight() * 0.5f), 4.5f * sc, Theme.PackRgba(def.AccentRgba));
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 18f * sc);
+            if (ImGui.Selectable(ChatThemes.DisplayName(m) + "##rpm_" + (int)m, active))
             {
-                var m = RpMoods[i];
-                var active = settings.RpStyle == m;
-                var def = ChatThemes.DefaultPreset(ChatAesthetic.Storybook, m);
-                var rowP = ImGui.GetCursorScreenPos();
-                dl.AddCircleFilled(rowP + new Vector2(8f * sc, ImGui.GetTextLineHeight() * 0.5f), 4.5f * sc, Theme.PackRgba(def.AccentRgba));
-                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + 18f * sc);
-                if (ImGui.Selectable(ChatThemes.DisplayName(m) + "##rpm_" + (int)m, active))
-                {
-                    ChatThemes.ApplyRpStyle(settings, m);
-                    ui.Changed(false, layout: true);
-                }
-                if (ImGui.IsItemHovered())
-                    ui.Theme.Tooltip(ChatThemes.Tagline(m));
+                ChatThemes.ApplyRpStyle(settings, m);
+                ui.Changed(false, layout: true);
             }
-        }
-        finally
-        {
-            ImGui.EndPopup();
+            if (ImGui.IsItemHovered())
+                ui.Theme.Tooltip(ChatThemes.Tagline(m));
         }
     }
 
@@ -587,97 +567,97 @@ internal sealed class TabBar
         string? closeId = null;
         TabDefinition? shown = null;
         TabDefinition? clickedTab = null;
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6f, 6f) * sc);
-        if (ImGui.BeginChild("##pc_vrail", new Vector2(width, rH), false))
+        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(6f, 6f) * sc))
+        using (var childScope = ImRaii.Child("##pc_vrail", new Vector2(width, rH), false))
         {
-            var hp = ImGui.GetCursorScreenPos();
-            using (PrimeTheme.Font(PrimeFont.Small))
-                ImGui.TextColored(pal.Accent, "TOMESTONE");
-            dl.AddCircleFilled(new Vector2(hp.X + width - 16f * sc, hp.Y + ImGui.GetTextLineHeight() * 0.5f), 3f * sc, Theme.Pack(pal.Accent));
-            ui.Theme.Divider(2f);
-
-            var rowH = Math.Max(24f * sc, ImGui.GetFrameHeight());
-            var showIcons = settings.ShowTabIcons && pack != ChatIconPack.TextTagsOnly;
-
-            for (var i = 0; i < tabs.Count; i++)
+            if (childScope.Success)
             {
-                var tab = tabs[i];
-                var active = i == activeIdx;
-                if (active) shown = tab;
-                var unread = tab.CountUnread ? store.UnreadCount(tab.Id) : 0;
-                var tell = tab.TellPartner != null;
-                var p0 = ImGui.GetCursorScreenPos();
-                var availW = ImGui.GetContentRegionAvail().X;
-                var p1 = p0 + new Vector2(availW, rowH);
+                var hp = ImGui.GetCursorScreenPos();
+                using (PrimeTheme.Font(PrimeFont.Small))
+                    ImGui.TextColored(pal.Accent, "TOMESTONE");
+                dl.AddCircleFilled(new Vector2(hp.X + width - 16f * sc, hp.Y + ImGui.GetTextLineHeight() * 0.5f), 3f * sc, Theme.Pack(pal.Accent));
+                ui.Theme.Divider(2f);
 
-                ImGui.PushID(tab.Id);
-                var clicked = ImGui.InvisibleButton("##vtab", p1 - p0);
-                var activated = ImGui.IsItemActivated();
-                var hovered = ImGui.IsItemHovered();
-                var rightClick = ImGui.IsItemClicked(ImGuiMouseButton.Right) || (ImGui.IsItemFocused() && ui.ContextPressed);
-                var closeClicked = false;
-                var closeHov = false;
-                if (tell)
-                {
-                    var c0 = new Vector2(p1.X - 15f * sc, p0.Y + (rowH - 12f * sc) * 0.5f);
-                    var c1 = c0 + new Vector2(12f * sc, 12f * sc);
-                    closeHov = hovered && ImGui.IsMouseHoveringRect(c0, c1);
-                    if (clicked && closeHov) { closeClicked = true; activated = false; }
-                }
-                ImGui.PopID();
+                var rowH = Math.Max(24f * sc, ImGui.GetFrameHeight());
+                var showIcons = settings.ShowTabIcons && pack != ChatIconPack.TextTagsOnly;
 
-                if (closeClicked) closeId = tab.Id;
-                else if ((activated || clicked) && !closeHov) { landing.Clicked(tab.Id); clickedTab = tab; }
-                if (rightClick) { ctxTabId = tab.Id; openCtx = true; }
-                if (hovered && !ImGui.IsPopupOpen(CtxPopup)) Tip(TabTooltip(tab, unread));
+                for (var i = 0; i < tabs.Count; i++)
+                {
+                    var tab = tabs[i];
+                    var active = i == activeIdx;
+                    if (active) shown = tab;
+                    var unread = tab.CountUnread ? store.UnreadCount(tab.Id) : 0;
+                    var tell = tab.TellPartner != null;
+                    var p0 = ImGui.GetCursorScreenPos();
+                    var availW = ImGui.GetContentRegionAvail().X;
+                    var p1 = p0 + new Vector2(availW, rowH);
 
-                if (active)
-                {
-                    dl.AddRectFilled(p0, p1, Theme.Pack(pal.AccentSoft));
-                    dl.AddRectFilled(p0, new Vector2(p0.X + 3f * sc, p1.Y), Theme.Pack(pal.Accent));
-                }
-                else if (hovered)
-                {
-                    dl.AddRectFilled(p0, p1, Theme.Pack(pal.BgHover));
+                    using var idScope = ImRaii.PushId(tab.Id);
+                    var clicked = ImGui.InvisibleButton("##vtab", p1 - p0);
+                    var activated = ImGui.IsItemActivated();
+                    var hovered = ImGui.IsItemHovered();
+                    var rightClick = ImGui.IsItemClicked(ImGuiMouseButton.Right) || (ImGui.IsItemFocused() && ui.ContextPressed);
+                    var closeClicked = false;
+                    var closeHov = false;
+                    if (tell)
+                    {
+                        var c0 = new Vector2(p1.X - 15f * sc, p0.Y + (rowH - 12f * sc) * 0.5f);
+                        var c1 = c0 + new Vector2(12f * sc, 12f * sc);
+                        closeHov = hovered && ImGui.IsMouseHoveringRect(c0, c1);
+                        if (clicked && closeHov) { closeClicked = true; activated = false; }
+                    }
+
+                    if (closeClicked) closeId = tab.Id;
+                    else if ((activated || clicked) && !closeHov) { landing.Clicked(tab.Id); clickedTab = tab; }
+                    if (rightClick) { ctxTabId = tab.Id; openCtx = true; }
+                    if (hovered && !ImGui.IsPopupOpen(CtxPopup)) Tip(TabTooltip(tab, unread));
+
+                    if (active)
+                    {
+                        dl.AddRectFilled(p0, p1, Theme.Pack(pal.AccentSoft));
+                        dl.AddRectFilled(p0, new Vector2(p0.X + 3f * sc, p1.Y), Theme.Pack(pal.Accent));
+                    }
+                    else if (hovered)
+                    {
+                        dl.AddRectFilled(p0, p1, Theme.Pack(pal.BgHover));
+                    }
+
+                    var tx = p0.X + 7f * sc;
+                    var col = Theme.Pack(active ? pal.TextPrimary : hovered ? pal.TextPrimary : tell && unread > 0 ? pal.Accent : pal.TextMuted);
+                    if (showIcons)
+                    {
+                        ChatIcons.Draw(dl, ChatThemes.TabIcon(tab), pack, new Vector2(tx, p0.Y + (rowH - 12f * sc) * 0.5f), 12f * sc,
+                            active ? Theme.Pack(pal.Accent) : col);
+                        tx += 15f * sc;
+                    }
+                    var badgeReserve = (unread > 0 ? 26f * sc : 6f * sc) + (tell ? 14f * sc : 0f);
+                    var name = PrimeTheme.Fit(tab.Name, Math.Max(20f, p1.X - tx - badgeReserve));
+                    dl.AddText(new Vector2(tx, p0.Y + (rowH - ImGui.GetTextLineHeight()) * 0.5f), col, name);
+
+                    if (unread > 0)
+                    {
+                        var bTxt = unread > 99 ? "99" : unread.ToString("D2", CultureInfo.InvariantCulture);
+                        var bSz = ImGui.CalcTextSize(bTxt) * BadgeScale;
+                        var bp = new Vector2(4f, 1f) * sc;
+                        var rxOff = tell ? 18f * sc : 4f * sc;
+                        var b0 = new Vector2(p1.X - bSz.X - bp.X * 2 - rxOff, p0.Y + (rowH - bSz.Y - bp.Y * 2) * 0.5f);
+                        var b1 = b0 + new Vector2(bSz.X + bp.X * 2, bSz.Y + bp.Y * 2);
+                        dl.AddRectFilled(b0, b1, Theme.Pack(tell ? pal.Accent : pal.Unread));
+                        dl.AddText(ImGui.GetFont(), ImGui.GetFontSize() * BadgeScale, b0 + bp, Theme.Pack(pal.BadgeInk), bTxt);
+                    }
+                    if (tell)
+                        ChatIcons.Draw(dl, ChatIconId.UiClose, pack, new Vector2(p1.X - 13f * sc, p0.Y + (rowH - 10f * sc) * 0.5f), 10f * sc,
+                            Theme.Pack(closeHov ? pal.Bad : pal.TextMuted));
                 }
 
-                var tx = p0.X + 7f * sc;
-                var col = Theme.Pack(active ? pal.TextPrimary : hovered ? pal.TextPrimary : tell && unread > 0 ? pal.Accent : pal.TextMuted);
-                if (showIcons)
-                {
-                    ChatIcons.Draw(dl, ChatThemes.TabIcon(tab), pack, new Vector2(tx, p0.Y + (rowH - 12f * sc) * 0.5f), 12f * sc,
-                        active ? Theme.Pack(pal.Accent) : col);
-                    tx += 15f * sc;
-                }
-                var badgeReserve = (unread > 0 ? 26f * sc : 6f * sc) + (tell ? 14f * sc : 0f);
-                var name = PrimeTheme.Fit(tab.Name, Math.Max(20f, p1.X - tx - badgeReserve));
-                dl.AddText(new Vector2(tx, p0.Y + (rowH - ImGui.GetTextLineHeight()) * 0.5f), col, name);
-
-                if (unread > 0)
-                {
-                    var bTxt = unread > 99 ? "99" : unread.ToString("D2", CultureInfo.InvariantCulture);
-                    var bSz = ImGui.CalcTextSize(bTxt) * BadgeScale;
-                    var bp = new Vector2(4f, 1f) * sc;
-                    var rxOff = tell ? 18f * sc : 4f * sc;
-                    var b0 = new Vector2(p1.X - bSz.X - bp.X * 2 - rxOff, p0.Y + (rowH - bSz.Y - bp.Y * 2) * 0.5f);
-                    var b1 = b0 + new Vector2(bSz.X + bp.X * 2, bSz.Y + bp.Y * 2);
-                    dl.AddRectFilled(b0, b1, Theme.Pack(tell ? pal.Accent : pal.Unread));
-                    dl.AddText(ImGui.GetFont(), ImGui.GetFontSize() * BadgeScale, b0 + bp, Theme.Pack(pal.BadgeInk), bTxt);
-                }
-                if (tell)
-                    ChatIcons.Draw(dl, ChatIconId.UiClose, pack, new Vector2(p1.X - 13f * sc, p0.Y + (rowH - 10f * sc) * 0.5f), 10f * sc,
-                        Theme.Pack(closeHov ? pal.Bad : pal.TextMuted));
+                ImGui.Spacing();
+                var halfW = Math.Max(28f, (ImGui.GetContentRegionAvail().X - 4f * sc) * 0.5f);
+                if (ui.Theme.SmallButton("+ Add##vadd", halfW)) openAdd = true;
+                ImGui.SameLine(0, 4f * sc);
+                if (ui.Theme.SmallButton("RP##vrp", halfW)) ui.ToggleRpMode();
+                Tip("Switch to RP mode (Storybook) (/pchat rp)");
             }
-
-            ImGui.Spacing();
-            var halfW = Math.Max(28f, (ImGui.GetContentRegionAvail().X - 4f * sc) * 0.5f);
-            if (ui.Theme.SmallButton("+ Add##vadd", halfW)) openAdd = true;
-            ImGui.SameLine(0, 4f * sc);
-            if (ui.Theme.SmallButton("RP##vrp", halfW)) ui.ToggleRpMode();
-            Tip("Switch to RP mode (Storybook) (/pchat rp)");
         }
-        ImGui.EndChild();
-        ImGui.PopStyleVar();
         if (clickedTab != null) shown = clickedTab;
         var current = landing.Frame(shown?.Id, tabs);
         var at = ChatUi.IndexOfTab(tabs, current);
@@ -722,9 +702,8 @@ internal sealed class TabBar
 
     private static bool IconTab(FontAwesomeIcon icon, string id, ImGuiTabItemFlags flags)
     {
-        ImGui.PushFont(UiBuilder.IconFont);
-        try { return ImGui.TabItemButton(icon.ToIconString() + id, flags); }
-        finally { ImGui.PopFont(); }
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            return ImGui.TabItemButton(icon.ToIconString() + id, flags);
     }
 
     private void Tip(string text) => ui.Theme.Tooltip(text);
@@ -740,9 +719,8 @@ internal sealed class TabBar
         padFontSize = fs;
         padFrameX = fx;
         var space = Math.Max(1f, ImGui.CalcTextSize(" ").X);
-        ImGui.PushFont(UiBuilder.IconFont);
-        try { pinIconW = ImGui.CalcTextSize(FontAwesomeIcon.Thumbtack.ToIconString()).X * BadgeScale; }
-        finally { ImGui.PopFont(); }
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            pinIconW = ImGui.CalcTextSize(FontAwesomeIcon.Thumbtack.ToIconString()).X * BadgeScale;
         pinPad = new string(' ', Math.Clamp((int)MathF.Ceiling((pinIconW + 3f * Theme.Scale) / space), 1, 12));
         labels.Clear();
     }
@@ -801,8 +779,7 @@ internal sealed class TabBar
     {
         var pad = ImGui.GetStyle().FramePadding.X * 2 + 1f;
         var w = ImGui.CalcTextSize("+").X + pad + gap + ImGui.CalcTextSize("RP").X + pad + gap;
-        ImGui.PushFont(UiBuilder.IconFont);
-        try
+        using (ImRaii.PushFont(UiBuilder.IconFont))
         {
             w += ImGui.CalcTextSize(FontAwesomeIcon.Filter.ToIconString()).X + pad + gap;
             if (settings.HideTitleBar)
@@ -813,7 +790,6 @@ internal sealed class TabBar
                     w += ImGui.CalcTextSize(actual.ToIconString()).X + pad + gap;
                 }
         }
-        finally { ImGui.PopFont(); }
         return w;
     }
 
@@ -821,10 +797,9 @@ internal sealed class TabBar
     private void MoreButton(int hiddenUnread, bool hiddenTell)
     {
         var text = hiddenUnread > 0 ? "» " + BadgeText(hiddenUnread) + "###pc_more" : "»###pc_more";
-        if (hiddenUnread > 0) ImGui.PushStyleColor(ImGuiCol.Text, hiddenTell ? PrimeColors.Accent : PrimeColors.Orange);
         bool clicked;
-        try { clicked = ImGui.TabItemButton(text, ImGuiTabItemFlags.Trailing | ImGuiTabItemFlags.NoTooltip); }
-        finally { if (hiddenUnread > 0) ImGui.PopStyleColor(); }
+        using (ImRaii.PushColor(ImGuiCol.Text, hiddenTell ? PrimeColors.Accent : PrimeColors.Orange, hiddenUnread > 0))
+            clicked = ImGui.TabItemButton(text, ImGuiTabItemFlags.Trailing | ImGuiTabItemFlags.NoTooltip);
         if (clicked) openMore = true;
         if (!ImGui.IsItemHovered()) return;
         var tip = hiddenTabs.Count == 1 ? "1 more tab" : hiddenTabs.Count.ToString(CultureInfo.InvariantCulture) + " more tabs";
@@ -839,28 +814,21 @@ internal sealed class TabBar
             openMore = false;
             ImGui.OpenPopup(MorePopup);
         }
-        if (!ImGui.BeginPopup(MorePopup)) return;
-        try
+        using var popupScope2 = ImRaii.Popup(MorePopup);
+        if (!popupScope2.Success) return;
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed || hiddenTabs.Count == 0) { ImGui.CloseCurrentPopup(); return; }
+        ImGui.TextColored(PrimeColors.Gold, "More tabs");
+        ImGui.Separator();
+        var store = ui.Host.Store;
+        foreach (var t in hiddenTabs)
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed || hiddenTabs.Count == 0) { ImGui.CloseCurrentPopup(); return; }
-            ImGui.TextColored(PrimeColors.Gold, "More tabs");
-            ImGui.Separator();
-            var store = ui.Host.Store;
-            foreach (var t in hiddenTabs)
-            {
-                var unread = t.CountUnread ? store.UnreadCount(t.Id) : 0;
-                var name = t.TellPartner != null ? "Tells with " + t.TellPartner : t.Name;
-                var text = (unread > 0 ? name + "  (" + BadgeText(unread) + " new)" : name) + "##more" + t.Id;
-                if (unread > 0) ImGui.PushStyleColor(ImGuiCol.Text, t.TellPartner != null ? PrimeColors.Accent : PrimeColors.Orange);
-                bool picked;
-                try { picked = ImGui.Selectable(text); }
-                finally { if (unread > 0) ImGui.PopStyleColor(); }
-                if (picked) { landing.Pick(t.Id); ImGui.CloseCurrentPopup(); }
-            }
-        }
-        finally
-        {
-            ImGui.EndPopup();
+            var unread = t.CountUnread ? store.UnreadCount(t.Id) : 0;
+            var name = t.TellPartner != null ? "Tells with " + t.TellPartner : t.Name;
+            var text = (unread > 0 ? name + "  (" + BadgeText(unread) + " new)" : name) + "##more" + t.Id;
+            bool picked;
+            using (ImRaii.PushColor(ImGuiCol.Text, t.TellPartner != null ? PrimeColors.Accent : PrimeColors.Orange, unread > 0))
+                picked = ImGui.Selectable(text);
+            if (picked) { landing.Pick(t.Id); ImGui.CloseCurrentPopup(); }
         }
     }
 
@@ -995,80 +963,74 @@ internal sealed class TabBar
             renameFocus = false;
             ImGui.OpenPopup(CtxPopup);
         }
-        if (!ImGui.BeginPopup(CtxPopup)) return;
-        try
+        using var popupScope3 = ImRaii.Popup(CtxPopup);
+        if (!popupScope3.Success) return;
+        var tabs = ui.Host.Settings.Tabs;
+        var idx = ChatUi.IndexOfTab(tabs, ctxTabId);
+        if (idx < 0 || ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
+        var tab = tabs[idx];
+
+        ImGui.TextColored(PrimeColors.Gold, tab.Name);
+        ImGui.Separator();
+        if (ImGui.MenuItem("Move left", "", false, idx > 0)) { Move(idx, -1); }
+        if (ImGui.MenuItem("Move right", "", false, idx < tabs.Count - 1)) { Move(idx, +1); }
+        if (ImGui.MenuItem("Mark read")) ui.Host.Store.MarkRead(tab.Id);
+        if (ImGui.MenuItem("Mark all tabs read")) ui.MarkAllRead();
+        if (ImGui.MenuItem("Clear tab")) { ui.ClearTab(tab.Id); ImGui.CloseCurrentPopup(); }
+        if (ImGui.MenuItem("Next tab with unread lines", "Alt+U")) { NextUnread(); ImGui.CloseCurrentPopup(); }
+        if (ImGui.MenuItem("Open in extra chat window")) { ui.OpenExtraWindow(tab.Id); ImGui.CloseCurrentPopup(); }
+
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
+        if (renameFocus) { ImGui.SetKeyboardFocusHere(); renameFocus = false; }
+        var renameEnter = ImGui.InputTextWithHint("##rename", "Tab name", ref renameBuf, 40, ImGuiInputTextFlags.EnterReturnsTrue);
+        if (renameEnter || ImGui.IsItemDeactivatedAfterEdit())
         {
-            var tabs = ui.Host.Settings.Tabs;
-            var idx = ChatUi.IndexOfTab(tabs, ctxTabId);
-            if (idx < 0 || ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
-            var tab = tabs[idx];
+            var n = renameBuf.Trim();
+            if (n.Length > 0 && n != tab.Name) { tab.Name = n; ui.Changed(true); }
+        }
+        if (renameEnter) ImGui.CloseCurrentPopup();
+        ImGui.SameLine();
+        ImGui.TextColored(Theme.Muted, "rename");
 
-            ImGui.TextColored(PrimeColors.Gold, tab.Name);
-            ImGui.Separator();
-            if (ImGui.MenuItem("Move left", "", false, idx > 0)) { Move(idx, -1); }
-            if (ImGui.MenuItem("Move right", "", false, idx < tabs.Count - 1)) { Move(idx, +1); }
-            if (ImGui.MenuItem("Mark read")) ui.Host.Store.MarkRead(tab.Id);
-            if (ImGui.MenuItem("Mark all tabs read")) ui.MarkAllRead();
-            if (ImGui.MenuItem("Clear tab")) { ui.ClearTab(tab.Id); ImGui.CloseCurrentPopup(); }
-            if (ImGui.MenuItem("Next tab with unread lines", "Alt+U")) { NextUnread(); ImGui.CloseCurrentPopup(); }
-            if (ImGui.MenuItem("Open in extra chat window")) { ui.OpenExtraWindow(tab.Id); ImGui.CloseCurrentPopup(); }
+        ImGui.Separator();
+        var fold = tab.FoldSpam;
+        if (ImGui.MenuItem("Fold / hide spam here", "", ref fold)) { tab.FoldSpam = fold; ui.Changed(true); }
+        var unread = tab.CountUnread;
+        if (ImGui.MenuItem("Count unread", "", ref unread)) { tab.CountUnread = unread; ui.Changed(true); }
+        var tag = tab.ShowChannelTag;
+        if (ImGui.MenuItem("Show channel tags", "", ref tag)) { tab.ShowChannelTag = tag; ui.Changed(true); }
+        var settings = ui.Host.Settings;
+        var lockWin = settings.LockWindow;
+        if (ImGui.MenuItem("Lock window", "", ref lockWin)) { settings.LockWindow = lockWin; ui.Changed(false); }
+        var clickThrough = settings.ClickThrough;
+        if (ImGui.MenuItem("Click-through", "", ref clickThrough)) { settings.ClickThrough = clickThrough; ui.Changed(false); }
+        if (tab.Rules.Count > 0 && ImGui.MenuItem("Clear filter rules (" + tab.Rules.Count.ToString(CultureInfo.InvariantCulture) + ")"))
+        {
+            tab.Rules.Clear();
+            ui.Changed(true);
+        }
+        if (ImGui.MenuItem("Edit in settings...")) ui.OpenSettingsAtTab(tab.Id);
 
-            ImGui.SetNextItemWidth(ImGui.GetFontSize() * 10f);
-            if (renameFocus) { ImGui.SetKeyboardFocusHere(); renameFocus = false; }
-            var renameEnter = ImGui.InputTextWithHint("##rename", "Tab name", ref renameBuf, 40, ImGuiInputTextFlags.EnterReturnsTrue);
-            if (renameEnter || ImGui.IsItemDeactivatedAfterEdit())
-            {
-                var n = renameBuf.Trim();
-                if (n.Length > 0 && n != tab.Name) { tab.Name = n; ui.Changed(true); }
-            }
-            if (renameEnter) ImGui.CloseCurrentPopup();
+        ImGui.Separator();
+        if (tab.TellPartner != null)
+        {
+            var pinned = tab.Pinned;
+            if (ImGui.MenuItem(TellTabs.PinItem, "", ref pinned)) ui.SetPinned(tab.Id, pinned);
+            PartnerColour(tab.TellPartner);
+            if (ImGui.MenuItem(TellTabs.CloseItem, "Ctrl+W")) { ui.CloseTellTab(tab.Id); ImGui.CloseCurrentPopup(); }
+        }
+        else if (!confirmRemove)
+        {
+            if (ImGui.Selectable("Remove tab...", false, ImGuiSelectableFlags.DontClosePopups)) confirmRemove = true;
+        }
+        else
+        {
+            ImGui.TextColored(Theme.Warning, "Remove \"" + tab.Name + "\"?");
+            if (PrimeTheme.SmallButton("Remove")) { RemoveTab(tab.Id); ImGui.CloseCurrentPopup(); }
             ImGui.SameLine();
-            ImGui.TextColored(Theme.Muted, "rename");
-
-            ImGui.Separator();
-            var fold = tab.FoldSpam;
-            if (ImGui.MenuItem("Fold / hide spam here", "", ref fold)) { tab.FoldSpam = fold; ui.Changed(true); }
-            var unread = tab.CountUnread;
-            if (ImGui.MenuItem("Count unread", "", ref unread)) { tab.CountUnread = unread; ui.Changed(true); }
-            var tag = tab.ShowChannelTag;
-            if (ImGui.MenuItem("Show channel tags", "", ref tag)) { tab.ShowChannelTag = tag; ui.Changed(true); }
-            var settings = ui.Host.Settings;
-            var lockWin = settings.LockWindow;
-            if (ImGui.MenuItem("Lock window", "", ref lockWin)) { settings.LockWindow = lockWin; ui.Changed(false); }
-            var clickThrough = settings.ClickThrough;
-            if (ImGui.MenuItem("Click-through", "", ref clickThrough)) { settings.ClickThrough = clickThrough; ui.Changed(false); }
-            if (tab.Rules.Count > 0 && ImGui.MenuItem("Clear filter rules (" + tab.Rules.Count.ToString(CultureInfo.InvariantCulture) + ")"))
-            {
-                tab.Rules.Clear();
-                ui.Changed(true);
-            }
-            if (ImGui.MenuItem("Edit in settings...")) ui.OpenSettingsAtTab(tab.Id);
-
-            ImGui.Separator();
-            if (tab.TellPartner != null)
-            {
-                var pinned = tab.Pinned;
-                if (ImGui.MenuItem(TellTabs.PinItem, "", ref pinned)) ui.SetPinned(tab.Id, pinned);
-                PartnerColour(tab.TellPartner);
-                if (ImGui.MenuItem(TellTabs.CloseItem, "Ctrl+W")) { ui.CloseTellTab(tab.Id); ImGui.CloseCurrentPopup(); }
-            }
-            else if (!confirmRemove)
-            {
-                if (ImGui.Selectable("Remove tab...", false, ImGuiSelectableFlags.DontClosePopups)) confirmRemove = true;
-            }
-            else
-            {
-                ImGui.TextColored(Theme.Warning, "Remove \"" + tab.Name + "\"?");
-                if (PrimeTheme.SmallButton("Remove")) { RemoveTab(tab.Id); ImGui.CloseCurrentPopup(); }
-                ImGui.SameLine();
-                if (PrimeTheme.SmallButton("Keep")) confirmRemove = false;
-            }
-            if (ImGui.MenuItem("Close all tell tabs")) { ui.CloseAllTellTabs(); ImGui.CloseCurrentPopup(); }
+            if (PrimeTheme.SmallButton("Keep")) confirmRemove = false;
         }
-        finally
-        {
-            ImGui.EndPopup();
-        }
+        if (ImGui.MenuItem("Close all tell tabs")) { ui.CloseAllTellTabs(); ImGui.CloseCurrentPopup(); }
     }
 
     private void DrawAddMenu()
@@ -1078,38 +1040,32 @@ internal sealed class TabBar
             openAdd = false;
             ImGui.OpenPopup(AddPopup);
         }
-        if (!ImGui.BeginPopup(AddPopup)) return;
-        try
+        using var popupScope4 = ImRaii.Popup(AddPopup);
+        if (!popupScope4.Success) return;
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
+        ImGui.TextColored(PrimeColors.Gold, "Add a tab (one click)");
+        ImGui.Separator();
+        foreach (var (key, name) in TabPresets.All)
+            if (ImGui.Selectable(name)) AddPreset(key);
+        ImGui.Separator();
+        if (ImGui.Selectable("Custom tab..."))
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
-            ImGui.TextColored(PrimeColors.Gold, "Add a tab (one click)");
-            ImGui.Separator();
-            foreach (var (key, name) in TabPresets.All)
-                if (ImGui.Selectable(name)) AddPreset(key);
-            ImGui.Separator();
-            if (ImGui.Selectable("Custom tab..."))
-            {
-                var t = new TabDefinition { Name = "New tab" };
-                ui.Host.Settings.Tabs.Add(t);
-                ui.Changed(true);
-                landing.Pick(t.Id);
-                ui.OpenSettingsAtTab(t.Id);
-            }
-            ImGui.Separator();
-            if (ImGui.Selectable("Mark all tabs read")) ui.MarkAllRead();
-            if (ImGui.Selectable("Next tab with unread lines (Alt+U)")) NextUnread();
-            if (ImGui.Selectable("Close all tell tabs")) ui.CloseAllTellTabs();
-            var paused = ui.Host.HistoryPaused;
-            if (ImGui.MenuItem("Pause history (until restart)", "", ref paused))
-            {
-                ui.Host.HistoryPaused = paused;
-                ui.SetStatus(paused ? "History paused: new lines are not saved until you resume it or restart the game."
-                                    : "History resumed.", StatusKind.Info);
-            }
+            var t = new TabDefinition { Name = "New tab" };
+            ui.Host.Settings.Tabs.Add(t);
+            ui.Changed(true);
+            landing.Pick(t.Id);
+            ui.OpenSettingsAtTab(t.Id);
         }
-        finally
+        ImGui.Separator();
+        if (ImGui.Selectable("Mark all tabs read")) ui.MarkAllRead();
+        if (ImGui.Selectable("Next tab with unread lines (Alt+U)")) NextUnread();
+        if (ImGui.Selectable("Close all tell tabs")) ui.CloseAllTellTabs();
+        var paused = ui.Host.HistoryPaused;
+        if (ImGui.MenuItem("Pause history (until restart)", "", ref paused))
         {
-            ImGui.EndPopup();
+            ui.Host.HistoryPaused = paused;
+            ui.SetStatus(paused ? "History paused: new lines are not saved until you resume it or restart the game."
+                                : "History resumed.", StatusKind.Info);
         }
     }
 

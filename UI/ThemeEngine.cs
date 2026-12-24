@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using PrimeChat.Core;
 using PrimeShared;
 
@@ -11,8 +12,6 @@ namespace PrimeChat.UI;
 
 internal sealed class ThemeEngine
 {
-    private readonly Stack<(bool Legacy, int Colors, int Vars)> stack = new();
-
     private ChatAesthetic cachedAesthetic = (ChatAesthetic)255;
     private RpStyle cachedRpStyle = (RpStyle)255;
     private uint cachedAccent;
@@ -50,25 +49,36 @@ internal sealed class ThemeEngine
         ResolvedIcons = ChatThemes.ResolveIconPack(s.IconPack, s.Aesthetic, s.UseCustomIcons);
     }
 
-    public void PushWindow(ChatSettings s, float bgAlpha, bool isChatWindow, bool noBorder = false)
+    // The WindowSystem calls PostDraw even for collapsed windows. Until PreDraw succeeds,
+    // a partially applied palette belongs here and must be released here.
+    public IDisposable Window(ChatSettings s, float bgAlpha, bool isChatWindow, bool noBorder = false)
     {
         Sync(s);
         if (isChatWindow) suppressOuterFrame = noBorder;
-        if (s.Aesthetic == ChatAesthetic.Legacy)
+        var scope = new WindowStyle();
+        try
         {
-            PrimeTheme.PushWindow(compact: s.CompactMode, bgAlpha: bgAlpha);
-            if (noBorder) ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
-            stack.Push((true, 0, noBorder ? 1 : 0));
-            return;
+            if (s.Aesthetic == ChatAesthetic.Legacy)
+                PrimeTheme.ApplyLegacy(scope, s.CompactMode, bgAlpha, noBorder);
+            else
+                ApplyPalette(scope, s, bgAlpha, isChatWindow);
+            return scope;
         }
+        catch
+        {
+            scope.Dispose();
+            throw;
+        }
+    }
 
+    private void ApplyPalette(WindowStyle scope, ChatSettings s, float bgAlpha, bool isChatWindow)
+    {
         var pal = Palette;
         var sc = Theme.Scale;
         var compact = isChatWindow && s.CompactMode;
-        int v = 0, c = 0;
-        void Var(ImGuiStyleVar k, float x) { ImGui.PushStyleVar(k, x); v++; }
-        void Var2(ImGuiStyleVar k, Vector2 x) { ImGui.PushStyleVar(k, x * sc); v++; }
-        void Col(ImGuiCol k, Vector4 x) { ImGui.PushStyleColor(k, x); c++; }
+        void Var(ImGuiStyleVar k, float x) => scope.Variables.Push(k, x);
+        void Var2(ImGuiStyleVar k, Vector2 x) => scope.Variables.Push(k, x * sc);
+        void Col(ImGuiCol k, Vector4 x) => scope.Colors.Push(k, x);
 
         var winRound = s.Aesthetic switch
         {
@@ -183,22 +193,6 @@ internal sealed class ThemeEngine
         Col(ImGuiCol.PlotLines, pal.Accent);
         Col(ImGuiCol.NavHighlight, pal.Accent);
         Col(ImGuiCol.DragDropTarget, pal.Accent);
-
-        stack.Push((false, c, v));
-    }
-
-    public void PopWindow()
-    {
-        if (stack.Count == 0) return;
-        var (legacy, c, v) = stack.Pop();
-        if (legacy)
-        {
-            if (v > 0) ImGui.PopStyleVar(v);
-            PrimeTheme.PopWindow();
-            return;
-        }
-        if (c > 0) ImGui.PopStyleColor(c);
-        if (v > 0) ImGui.PopStyleVar(v);
     }
 
     /// <summary>Draws the translucent custom background behind the main chat window's contents.</summary>
@@ -433,11 +427,11 @@ internal sealed class ThemeEngine
     {
         if (Palette.Aesthetic == ChatAesthetic.Legacy) { PrimeTheme.Muted(text, wrap); return; }
         if (!wrap) { ImGui.TextColored(Palette.TextMuted, text); return; }
-        ImGui.PushStyleColor(ImGuiCol.Text, Palette.TextMuted);
-        ImGui.PushTextWrapPos(0f);
+        using var textColour = ImRaii.PushColor(ImGuiCol.Text, Palette.TextMuted);
+        using (ImRaii.TextWrapPos(0f))
+        {
         ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
-        ImGui.PopStyleColor();
+        }
     }
 
     public void Divider(float spacing = 4f)
@@ -459,34 +453,18 @@ internal sealed class ThemeEngine
         var sc = Theme.Scale;
         var small = kind == ButtonKind.Small;
         var primary = kind == ButtonKind.Primary;
-        int c = 0, v = 0;
-
-        if (disabled) ImGui.BeginDisabled(true);
-        if (small) { ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6, 2) * sc); v++; }
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f); v++;
-        if (primary)
-        {
-            ImGui.PushStyleColor(ImGuiCol.Button, pal.Accent); c++;
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ChatThemes.Mix(pal.Accent, new Vector4(1, 1, 1, 1), 0.14f)); c++;
-            ImGui.PushStyleColor(ImGuiCol.ButtonActive, ChatThemes.Mix(pal.Accent, new Vector4(0, 0, 0, 1), 0.14f)); c++;
-            ImGui.PushStyleColor(ImGuiCol.Text, pal.BadgeInk); c++;
-            ImGui.PushStyleColor(ImGuiCol.Border, pal.AccentBorder); c++;
-        }
-        else
-        {
-            ImGui.PushStyleColor(ImGuiCol.Button, pal.BgRaised); c++;
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, pal.BgHover); c++;
-            ImGui.PushStyleColor(ImGuiCol.ButtonActive, pal.AccentMed); c++;
-            ImGui.PushStyleColor(ImGuiCol.Text, pal.TextPrimary); c++;
-            ImGui.PushStyleColor(ImGuiCol.Border, pal.BorderStrong); c++;
-        }
+        using var disabledScope = ImRaii.Disabled(disabled);
+        using var padding = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(6, 2) * sc, small);
+        using var border = ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 1f);
+        using var buttonColor = ImRaii.PushColor(ImGuiCol.Button, primary ? pal.Accent : pal.BgRaised);
+        using var buttonHoveredColor = ImRaii.PushColor(ImGuiCol.ButtonHovered, primary ? ChatThemes.Mix(pal.Accent, new Vector4(1, 1, 1, 1), 0.14f) : pal.BgHover);
+        using var buttonActiveColor = ImRaii.PushColor(ImGuiCol.ButtonActive, primary ? ChatThemes.Mix(pal.Accent, new Vector4(0, 0, 0, 1), 0.14f) : pal.AccentMed);
+        using var textColor = ImRaii.PushColor(ImGuiCol.Text, primary ? pal.BadgeInk : pal.TextPrimary);
+        using var borderColor = ImRaii.PushColor(ImGuiCol.Border, primary ? pal.AccentBorder : pal.BorderStrong);
 
         var size = PrimeTheme.ButtonSize(label, kind, width);
         var pressed = ImGui.Button(label, size);
         var hovered = ImGui.IsItemHovered();
-        ImGui.PopStyleColor(c);
-        ImGui.PopStyleVar(v);
-        if (disabled) ImGui.EndDisabled();
 
         if (hovered && !disabled)
         {
@@ -503,49 +481,9 @@ internal sealed class ThemeEngine
     public void Tooltip(string text, float wrapEm = 22f)
     {
         if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
-        BeginTooltip();
-        ImGui.PushTextWrapPos(ImGui.GetFontSize() * wrapEm);
+        using var tooltip = ImRaii.Tooltip();
+        using var wrap = ImRaii.TextWrapPos(ImGui.GetFontSize() * wrapEm);
         ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
-        EndTooltip();
-    }
-
-    public void BeginTooltip()
-    {
-        if (Palette.Aesthetic == ChatAesthetic.Legacy) { PrimeTheme.BeginTooltip(); return; }
-        ImGui.PushStyleColor(ImGuiCol.PopupBg, Palette.BgPopup);
-        ImGui.PushStyleColor(ImGuiCol.Border, Palette.AccentBorder);
-        ImGui.PushStyleColor(ImGuiCol.Text, Palette.TextPrimary);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 6) * Theme.Scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 1f);
-        ImGui.BeginTooltip();
-    }
-
-    public void EndTooltip()
-    {
-        if (Palette.Aesthetic == ChatAesthetic.Legacy) { PrimeTheme.EndTooltip(); return; }
-        ImGui.EndTooltip();
-        ImGui.PopStyleVar(2);
-        ImGui.PopStyleColor(3);
-    }
-
-    public bool BeginCard(string id, float height = 0f)
-    {
-        var pal = Palette;
-        var sc = Theme.Scale;
-        var isLeg = pal.Aesthetic == ChatAesthetic.Legacy;
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, isLeg ? PrimeColors.PanelRaised : ChatThemes.WithAlpha(pal.BgRaised, 0.78f));
-        ImGui.PushStyleColor(ImGuiCol.Border, isLeg ? PrimeColors.PanelBorder : pal.Border);
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, pal.Aesthetic == ChatAesthetic.AetherGlass ? 10f * sc : 5f * sc);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 10) * sc);
-        return ImGui.BeginChild(id, new Vector2(0, height), true, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NavFlattened);
-    }
-
-    public void EndCard()
-    {
-        ImGui.EndChild();
-        ImGui.PopStyleVar(2);
-        ImGui.PopStyleColor(2);
     }
 
     public void StatTile(string label, string value, Vector4? valueColor = null, float width = 0f)

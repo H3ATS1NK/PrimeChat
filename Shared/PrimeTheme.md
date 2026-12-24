@@ -17,23 +17,13 @@ Then `using PrimeShared;`. The file depends only on Dalamud (`Dalamud.Bindings.I
 `Dalamud.Interface.*`) and `System.Numerics`. Each plugin gets its own copy of the statics, so one plugin's
 fonts or pushes never affect another.
 
-## Using it in a window
+## Using it in Prime Chat
 
-```csharp
-public override void PreDraw()  => PrimeTheme.PushWindow();          // or PushWindow(compact: true, bgAlpha: 0.8f)
-public override void PostDraw() => PrimeTheme.PopWindow();
-
-public override void Draw()
-{
-    PrimeTheme.GameHeader("Prime Guide", "Lv 42 · Coerthas");
-    PrimeTheme.Section("Next step");
-    ImGui.TextUnformatted("Talk to Haurchefant.");
-    PrimeTheme.Muted("Camp Dragonhead, X 23 Y 18");
-    if (PrimeTheme.Button("Open map", ButtonKind.Primary)) { /* the player pressed it */ }
-}
-```
-
-Inside a draw you can also scope it: `using (PrimeTheme.Window()) { ... }`.
+Prime Chat adapts the Legacy palette locally. `ThemeEngine.Window` creates one scope for each
+window and passes it to `PrimeTheme.ApplyLegacy` for the Legacy layout. Both style variables
+and colours use ImRaii. Release the scope in `PostDraw`, including when the window was collapsed.
+For a control inside a window, use a local ImRaii scope. Settings and setup opt into the palette
+independently of chat. See [ConfigurationWindow](../UI/ConfigurationWindow.cs).
 
 ### Game fonts (optional)
 
@@ -125,8 +115,8 @@ and nothing else.
 | PrimeGuide `Theme.Ink` | `PrimeColors.Ink` |
 | PrimeGuide `Theme.Surface` | `PrimeColors.Panel` |
 | PrimeGuide `Theme.Primary` / `PrimaryButton` | `PrimeColors.Primary` / `PrimeTheme.PrimaryButton` |
-| PrimeGuide `PushCard(compact)` / `PopCard` | `PrimeTheme.PushWindow(compact)` / `PopWindow` |
-| PrimeGuide `Pill`, `Section`, `Small`, `BeginAccent`/`EndAccent`, `AlignRight`, `Fit` | same names on `PrimeTheme` |
+| PrimeGuide `PushCard(compact)` / `PopCard` | `ThemeEngine.Window` scope |
+| PrimeGuide `Pill`, `Section`, `Small`, `AlignRight`, `Fit` | same names on `PrimeTheme` |
 | PrimeGuide `ButtonWidth(label)` | `PrimeTheme.ButtonSize(label, kind).X` |
 | PrimeChat `Theme.Muted` / `Faint` | `PrimeColors.Muted` / `Faint` |
 | PrimeChat `Theme.Error` / `Warning` / `Good` / `Accent` | `PrimeColors.Bad` / `Warn` / `Good` / `Accent` |
@@ -158,8 +148,6 @@ static class PrimeTheme {
   const float MinButtonHeight = 26, MinButtonWidth = 72, MinSmallHeight = 22, MinGrab = 14, GaugeHeight = 6;
   PrimeFonts? Fonts { get; set; }  float Scale { get; }  float Px(float);  uint U32(Vector4);
   IDisposable Font(PrimeFont role);
-  void PushWindow(bool compact = false, float? bgAlpha = null); void PopWindow();
-  IDisposable Window(bool compact = false, float? bgAlpha = null);
   void GameHeader(string title, string? subtitle = null);
   void Section(string label, bool rule = true);
   void Muted(string text, bool wrap = true); void Wrapped(string text, Vector4? color = null);
@@ -170,11 +158,8 @@ static class PrimeTheme {
   bool Button(string label, ButtonKind kind = ButtonKind.Secondary, float width = 0f, bool disabled = false);
   bool PrimaryButton(...); bool SecondaryButton(...); bool SmallButton(...);   // (label, width = 0, disabled = false)
   Vector2 ButtonSize(string label, ButtonKind kind = ButtonKind.Secondary, float width = 0f);
-  bool TabItem(string label, ImGuiTabItemFlags flags = None);   // then ImGui.EndTabItem() as usual
-  bool TabItem(string label, ref bool open, ImGuiTabItemFlags flags = None);   // closable tab, same glow
   void TableHeadersRow(); void Tooltip(string text, float wrapEm = 22f); void Help(string text);
-  void BeginTooltip(); void EndTooltip();   // game-styled tooltip for custom content (icons, colours)
-  void BeginAccent(); void EndAccent(Vector4 color); void AlignRight(float width);
+  void AlignRight(float width);
   string Fit(string text, float maxW); string VisibleLabel(string label);
   void FadeRule(Vector2 start, float width, Vector4 color, float alpha = 0.6f, float thickness = 1f);
 }
@@ -205,7 +190,7 @@ static class PrimeTheme {
 
 ## Do
 
-- Push the window style in `PreDraw` and pop it in `PostDraw` (or use the `Window()` scope).
+- Acquire the window style in `PreDraw` and dispose it in `PostDraw`.
 - Let ImGui's nav highlight (blue `Focus`) show controller focus; `Button` adds the gold hover rim, which ImGui
   also shows for the focused item while navigating with a pad.
 - Keep exactly one Primary button per view: the action the player is most likely to want next.

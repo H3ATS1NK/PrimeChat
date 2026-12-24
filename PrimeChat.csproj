@@ -41,8 +41,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\Icons\*.png" />
   </ItemGroup>
-  <!-- the shared base-game look: Shared\PrimeTheme.cs is this repository's own copy (compiled like any other file here),
-       kept in step with the Prime plugins' master copy by tools/sync-theme.ps1 in the workspace. Do not edit it here. -->
+  <!-- The Legacy palette in Shared\PrimeTheme.cs is a local ImRaii adaptation.
+       Keep the disposable scopes when importing changes from the shared theme. -->
   <!-- Shared\WarmupWalker.cs (compiles the update and draw call graphs off the game thread, see Game/Warmup.cs) is this
        repository's own copy of the workspace master in the same way: a public build must not reach outside this folder. -->
   <!-- Plogon's offline net10.0 feed provides Microsoft.WindowsDesktop.App.Ref 10.0.0.

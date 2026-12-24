@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.GameFonts;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Utility;
@@ -203,20 +204,20 @@ public sealed class PrimeFonts : IDisposable
     }
 }
 
-/// <summary>
-/// Game-styled ImGui helpers. Typical window:
-/// <code>
-/// public override void PreDraw()  => PrimeTheme.PushWindow();
-/// public override void PostDraw() => PrimeTheme.PopWindow();
-/// public override void Draw()
-/// {
-///     PrimeTheme.GameHeader("Prime Guide", "Lv 42 · Coerthas");
-///     PrimeTheme.Section("Next step");
-///     if (PrimeTheme.Button("Teleport", ButtonKind.Primary)) { ... }
-/// }
-/// </code>
-/// or, inside a Draw: <c>using (PrimeTheme.Window()) { ImGui.Begin(...) ... }</c>.
-/// </summary>
+// A window spans two Dalamud callbacks. Its two ImRaii scopes have the same lifetime.
+internal sealed class WindowStyle : IDisposable
+{
+    internal readonly ImRaii.ColorDisposable Colors = new();
+    internal readonly ImRaii.StyleDisposable Variables = new();
+
+    public void Dispose()
+    {
+        try { Colors.Dispose(); }
+        finally { Variables.Dispose(); }
+    }
+}
+
+/// <summary>Game-styled controls for the Legacy layout.</summary>
 public static class PrimeTheme
 {
     // ---------------------------------------------------------------- sizes (unscaled px; multiply by Scale or use Px)
@@ -243,24 +244,16 @@ public static class PrimeTheme
 
     // ================================================================ window style
 
-    private static readonly Stack<(int Colors, int Vars)> Pushed = new();
-
-    /// <summary>
-    /// Pushes the full game look (vars + colours) for the next window(s). Pair with <see cref="PopWindow"/>
-    /// (Dalamud Window: PreDraw / PostDraw). Compact: tighter padding and spacing, same colours.
-    /// bgAlpha overrides the panel opacity (overlays that sit on the game all the time can go lower).
-    /// </summary>
-    public static void PushWindow(bool compact = false, float? bgAlpha = null)
+    internal static void ApplyLegacy(WindowStyle scope, bool compact, float? bgAlpha, bool noBorder)
     {
         var s = Scale;
-        int v = 0, c = 0;
-        void Var(ImGuiStyleVar k, float x) { ImGui.PushStyleVar(k, x); v++; }
-        void Var2(ImGuiStyleVar k, Vector2 x) { ImGui.PushStyleVar(k, x * s); v++; }
-        void Col(ImGuiCol k, Vector4 x) { ImGui.PushStyleColor(k, x); c++; }
+        void Var(ImGuiStyleVar k, float x) => scope.Variables.Push(k, x);
+        void Var2(ImGuiStyleVar k, Vector2 x) => scope.Variables.Push(k, x * s);
+        void Col(ImGuiCol k, Vector4 x) => scope.Colors.Push(k, x);
 
         Var(ImGuiStyleVar.WindowRounding, (compact ? 5 : 6) * s);
         Var2(ImGuiStyleVar.WindowPadding, compact ? new Vector2(8, 6) : new Vector2(12, 10));
-        Var(ImGuiStyleVar.WindowBorderSize, 1f);
+        Var(ImGuiStyleVar.WindowBorderSize, noBorder ? 0f : 1f);
         Var(ImGuiStyleVar.ChildRounding, 5 * s);
         Var(ImGuiStyleVar.ChildBorderSize, 1f);
         Var(ImGuiStyleVar.PopupRounding, 5 * s);
@@ -341,35 +334,6 @@ public static class PrimeTheme
         // focus
         Col(ImGuiCol.NavHighlight, PrimeColors.Focus);
         Col(ImGuiCol.DragDropTarget, PrimeColors.GoldBright);
-
-        Pushed.Push((c, v));
-    }
-
-    /// <summary>Pops what the matching <see cref="PushWindow"/> pushed. Safe to call when nothing is pushed.</summary>
-    public static void PopWindow()
-    {
-        if (Pushed.Count == 0) return;
-        var (c, v) = Pushed.Pop();
-        ImGui.PopStyleColor(c);
-        ImGui.PopStyleVar(v);
-    }
-
-    /// <summary><see cref="PushWindow"/> as a scope: <c>using (PrimeTheme.Window()) { ... }</c>.</summary>
-    public static IDisposable Window(bool compact = false, float? bgAlpha = null)
-    {
-        PushWindow(compact, bgAlpha);
-        return new WindowScope();
-    }
-
-    private sealed class WindowScope : IDisposable
-    {
-        private bool done;
-        public void Dispose()
-        {
-            if (done) return;
-            done = true;
-            PopWindow();
-        }
     }
 
     // ================================================================ headers and text
@@ -427,21 +391,21 @@ public static class PrimeTheme
     public static void Muted(string text, bool wrap = true)
     {
         if (!wrap) { ImGui.TextColored(PrimeColors.Muted, text); return; }
-        ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.Muted);
-        ImGui.PushTextWrapPos(0f);
+        using var textColour = ImRaii.PushColor(ImGuiCol.Text, PrimeColors.Muted);
+        using (ImRaii.TextWrapPos(0f))
+        {
         ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
-        ImGui.PopStyleColor();
+        }
     }
 
     /// <summary>Wrapped text in a colour (warnings and notes that must not be cut).</summary>
     public static void Wrapped(string text, Vector4? color = null)
     {
-        ImGui.PushStyleColor(ImGuiCol.Text, color ?? PrimeColors.Text);
-        ImGui.PushTextWrapPos(0f);
+        using var textColour = ImRaii.PushColor(ImGuiCol.Text, color ?? PrimeColors.Text);
+        using (ImRaii.TextWrapPos(0f))
+        {
         ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
-        ImGui.PopStyleColor();
+        }
     }
 
     /// <summary>Small text (the Small game font, or 0.9 scale), muted by default.</summary>
@@ -586,33 +550,18 @@ public static class PrimeTheme
         var s = Scale;
         var small = kind == ButtonKind.Small;
         var primary = kind == ButtonKind.Primary;
-        int c = 0, v = 0;
-
-        if (disabled) ImGui.BeginDisabled(true);
-        if (small) { ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6, 2) * s); v++; }
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f); v++;
-        if (primary)
-        {
-            ImGui.PushStyleColor(ImGuiCol.Button, PrimeColors.Primary); c++;
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, PrimeColors.Shade(PrimeColors.Primary, 0.15f)); c++;
-            ImGui.PushStyleColor(ImGuiCol.ButtonActive, PrimeColors.Shade(PrimeColors.Primary, -0.2f)); c++;
-            ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.TextBright); c++;
-            ImGui.PushStyleColor(ImGuiCol.Border, PrimeColors.WithAlpha(PrimeColors.Gold, 0.55f)); c++;
-        }
-        else
-        {
-            ImGui.PushStyleColor(ImGuiCol.Button, PrimeColors.Button); c++;
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, PrimeColors.ButtonHovered); c++;
-            ImGui.PushStyleColor(ImGuiCol.ButtonActive, PrimeColors.ButtonActive); c++;
-            ImGui.PushStyleColor(ImGuiCol.Border, PrimeColors.Rgb(0xFFFFFF, 0.22f)); c++;
-        }
+        using var disabledScope = ImRaii.Disabled(disabled);
+        using var padding = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(6, 2) * s, small);
+        using var border = ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 1f);
+        using var buttonColor = ImRaii.PushColor(ImGuiCol.Button, primary ? PrimeColors.Primary : PrimeColors.Button);
+        using var buttonHoveredColor = ImRaii.PushColor(ImGuiCol.ButtonHovered, primary ? PrimeColors.Shade(PrimeColors.Primary, 0.15f) : PrimeColors.ButtonHovered);
+        using var buttonActiveColor = ImRaii.PushColor(ImGuiCol.ButtonActive, primary ? PrimeColors.Shade(PrimeColors.Primary, -0.2f) : PrimeColors.ButtonActive);
+        using var textColor = ImRaii.PushColor(ImGuiCol.Text, PrimeColors.TextBright, primary);
+        using var borderColor = ImRaii.PushColor(ImGuiCol.Border, primary ? PrimeColors.WithAlpha(PrimeColors.Gold, 0.55f) : PrimeColors.Rgb(0xFFFFFF, 0.22f));
 
         var size = ButtonSize(label, kind, width);
         var pressed = ImGui.Button(label, size);
         var hovered = ImGui.IsItemHovered();
-        ImGui.PopStyleColor(c);
-        ImGui.PopStyleVar(v);
-        if (disabled) ImGui.EndDisabled();
 
         if (hovered && !disabled)
         {
@@ -641,30 +590,8 @@ public static class PrimeTheme
 
     // ================================================================ tabs, tables, tooltips
 
-    /// <summary>
-    /// <c>ImGui.BeginTabItem</c> plus the game's amber glow under the selected tab. Call <c>ImGui.EndTabItem()</c> when
-    /// it returns true, as usual.
-    /// </summary>
-    public static bool TabItem(string label, ImGuiTabItemFlags flags = ImGuiTabItemFlags.None)
-    {
-        var open = ImGui.BeginTabItem(label, flags);
-        if (open) TabGlow();
-        return open;
-    }
-
-    /// <summary>
-    /// The closable variant of <see cref="TabItem(string, ImGuiTabItemFlags)"/> (the tab shows a close button; open turns
-    /// false when it is clicked). Same amber glow under the selected tab; call <c>ImGui.EndTabItem()</c> when it returns true.
-    /// </summary>
-    public static bool TabItem(string label, ref bool open, ImGuiTabItemFlags flags = ImGuiTabItemFlags.None)
-    {
-        var selected = ImGui.BeginTabItem(label, ref open, flags);
-        if (selected) TabGlow();
-        return selected;
-    }
-
     /// <summary>The amber underline and glow under the last item (the selected tab).</summary>
-    private static void TabGlow()
+    internal static void TabGlow()
     {
         var s = Scale;
         var min = ImGui.GetItemRectMin();
@@ -680,49 +607,17 @@ public static class PrimeTheme
     /// <summary><c>ImGui.TableHeadersRow()</c> with gold header text, like the game's list headers.</summary>
     public static void TableHeadersRow()
     {
-        ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.Gold);
+        using var textColour = ImRaii.PushColor(ImGuiCol.Text, PrimeColors.Gold);
         ImGui.TableHeadersRow();
-        ImGui.PopStyleColor();
     }
 
     /// <summary>A wrapped tooltip on the last item; shows on mouse hover and on controller / keyboard focus.</summary>
     public static void Tooltip(string text, float wrapEm = 22f)
     {
         if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
-        ImGui.PushStyleColor(ImGuiCol.PopupBg, PrimeColors.PanelPopup);
-        ImGui.PushStyleColor(ImGuiCol.Border, PrimeColors.WithAlpha(PrimeColors.Bronze, 0.8f));
-        ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.Text);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 6) * Scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 1f);
-        ImGui.BeginTooltip();
-        ImGui.PushTextWrapPos(ImGui.GetFontSize() * wrapEm);
+        using var tooltip = ImRaii.Tooltip();
+        using var wrap = ImRaii.TextWrapPos(ImGui.GetFontSize() * wrapEm);
         ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
-        ImGui.EndTooltip();
-        ImGui.PopStyleVar(2);
-        ImGui.PopStyleColor(3);
-    }
-
-    /// <summary>
-    /// Starts a game-styled tooltip for custom content (icons, several colours): <c>PanelPopup</c> background, bronze
-    /// rim, cream text. Always pair with <see cref="EndTooltip"/> (also when nothing was drawn in between).
-    /// </summary>
-    public static void BeginTooltip()
-    {
-        ImGui.PushStyleColor(ImGuiCol.PopupBg, PrimeColors.PanelPopup);
-        ImGui.PushStyleColor(ImGuiCol.Border, PrimeColors.WithAlpha(PrimeColors.Bronze, 0.8f));
-        ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.Text);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 6) * Scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 1f);
-        ImGui.BeginTooltip();
-    }
-
-    /// <summary>Ends what <see cref="BeginTooltip"/> started.</summary>
-    public static void EndTooltip()
-    {
-        ImGui.EndTooltip();
-        ImGui.PopStyleVar(2);
-        ImGui.PopStyleColor(3);
     }
 
     /// <summary>A muted "(?)" that shows a tooltip; for settings that need a sentence of explanation.</summary>
@@ -734,24 +629,6 @@ public static class PrimeTheme
     }
 
     // ================================================================ layout helpers
-
-    /// <summary>Starts a block with a thin coloured bar on its left (notes, detours). End with <see cref="EndAccent"/>.</summary>
-    public static void BeginAccent()
-    {
-        ImGui.Indent(9 * Scale);
-        ImGui.BeginGroup();
-    }
-
-    public static void EndAccent(Vector4 color)
-    {
-        ImGui.EndGroup();
-        var s = Scale;
-        var min = ImGui.GetItemRectMin();
-        var max = ImGui.GetItemRectMax();
-        var x = min.X - 8 * s;
-        ImGui.GetWindowDrawList().AddRectFilled(new Vector2(x, min.Y), new Vector2(x + 2 * s, max.Y), U32(color), 1f);
-        ImGui.Unindent(9 * s);
-    }
 
     /// <summary>Moves the cursor so the next item(s) of the given width end at the right edge of the content area.</summary>
     public static void AlignRight(float width)

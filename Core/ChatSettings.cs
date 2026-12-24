@@ -181,7 +181,9 @@ public sealed class ChatSettings
     public bool GameFontForUi { get; set; } = true;
 
     // ---- visual style, recolour & custom icons ----
-    /// <summary>Chat window layout &amp; visual aesthetic. Defaults to AetherGlass; Legacy keeps the original look.</summary>
+    /// <summary>Opt in to the chat palette in configuration windows. Off inherits the Dalamud style.</summary>
+    public bool StyleSettingsLikeChat { get; set; }
+    /// <summary>Chat window layout and visual aesthetic.</summary>
     public ChatAesthetic Aesthetic { get; set; } = ChatAesthetic.AetherGlass;
     /// <summary>Primary accent colour (0xRRGGBBAA) used by the active aesthetic.</summary>
     public uint AccentColor { get; set; } = 0x56CCF2FF;

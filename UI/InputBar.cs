@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Text;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using PrimeChat.Core;
 using PrimeShared;
 
@@ -392,12 +393,11 @@ internal sealed class InputBar
 
         // the typed text in the channel's colour, like the game's input line ('/' commands stay plain)
         var tint = !text.StartsWith('/') && text.Length > 0;
-        if (tint) ImGui.PushStyleColor(ImGuiCol.Text, ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)), pal.IsLight));
-        var noFrame = aes != ChatAesthetic.Legacy;
-        if (noFrame) ImGui.PushStyleColor(ImGuiCol.FrameBg, new Vector4(0, 0, 0, 0));
-        var enter = ImGui.InputTextWithHint("##pc_input", hint, ref text, MaxInputBytes, flags, callback);
-        if (noFrame) ImGui.PopStyleColor();
-        if (tint) ImGui.PopStyleColor();
+        bool enter;
+        using (ImRaii.PushColor(ImGuiCol.Text, tint ? ChatThemes.AdaptChannelColor(
+            ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)), pal.IsLight) : default, tint))
+        using (ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero, aes != ChatAesthetic.Legacy))
+            enter = ImGui.InputTextWithHint("##pc_input", hint, ref text, MaxInputBytes, flags, callback);
         compAnchorMin = ImGui.GetItemRectMin();
         compAnchorMax = ImGui.GetItemRectMax();
         PruneMissingAutoTranslates();
@@ -667,17 +667,15 @@ internal sealed class InputBar
         for (var i = 0; i < pending.Count; i++)
         {
             ImGui.SameLine();
-            ImGui.PushID((nint)i);
+            using var idScope = ImRaii.PushId((nint)i);
             var label = pending[i].Token + "  x";
             if (PrimeTheme.SmallButton(label))
             {
                 pending.RemoveAt(i);
-                ImGui.PopID();
                 ui.SetStatus("Link removed; the text stays as typed.", StatusKind.Info);
                 break;
             }
             PrimeTheme.Tooltip("Sent as a real item link when this exact text is in the line. Click to drop the link.");
-            ImGui.PopID();
         }
     }
 
@@ -741,10 +739,9 @@ internal sealed class InputBar
         var pal = ui.Theme.Palette;
         var col = ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)), pal.IsLight);
         var w = WidestTag() + ImGui.GetStyle().FramePadding.X * 2;
-        ImGui.PushStyleColor(ImGuiCol.Text, col);
         bool clicked;
-        try { clicked = ImGui.Button(ChannelTray.CompactLabel(channel), new Vector2(w, 0)); }
-        finally { ImGui.PopStyleColor(); }
+        using (ImRaii.PushColor(ImGuiCol.Text, col))
+            clicked = ImGui.Button(ChannelTray.CompactLabel(channel), new Vector2(w, 0));
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
         if (clicked)
@@ -769,39 +766,27 @@ internal sealed class InputBar
         // ImGui drops this when the tray is not open, so nothing carries over to the next window
         if (trayUp) ImGui.SetNextWindowPos(new Vector2(min.X, min.Y - gap), ImGuiCond.Always, new Vector2(0f, 1f));
         else ImGui.SetNextWindowPos(new Vector2(min.X, max.Y + gap), ImGuiCond.Always, Vector2.Zero);
-        if (!ImGui.BeginPopup(TrayPopup)) return;
-        try
+        using var popupScope = ImRaii.Popup(TrayPopup);
+        if (!popupScope.Success) return;
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
+        var columns = ChannelTray.Columns;
+        using var tableScope = ImRaii.Table("##pc_traytable", columns.Count, ImGuiTableFlags.SizingFixedFit);
+        if (!tableScope.Success) return;
+        ImGui.TableNextRow();
+        for (var i = 0; i < columns.Count; i++)
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape) || ui.PadBackPressed) { ImGui.CloseCurrentPopup(); return; }
-            var columns = ChannelTray.Columns;
-            if (!ImGui.BeginTable("##pc_traytable", columns.Count, ImGuiTableFlags.SizingFixedFit)) return;
-            try
-            {
-                ImGui.TableNextRow();
-                for (var i = 0; i < columns.Count; i++)
-                {
-                    ImGui.TableNextColumn();
-                    ImGui.TextColored(Theme.Muted, ChannelTray.Headings[i]);
-                }
-                for (var r = 0; r < ChannelTray.Rows; r++)
-                {
-                    ImGui.TableNextRow();
-                    for (var i = 0; i < columns.Count; i++)
-                    {
-                        ImGui.TableNextColumn();
-                        var column = columns[i];
-                        if (r < column.Length) TrayEntry(column[r]);
-                    }
-                }
-            }
-            finally
-            {
-                ImGui.EndTable();
-            }
+            ImGui.TableNextColumn();
+            ImGui.TextColored(Theme.Muted, ChannelTray.Headings[i]);
         }
-        finally
+        for (var r = 0; r < ChannelTray.Rows; r++)
         {
-            ImGui.EndPopup();
+            ImGui.TableNextRow();
+            for (var i = 0; i < columns.Count; i++)
+            {
+                ImGui.TableNextColumn();
+                var column = columns[i];
+                if (r < column.Length) TrayEntry(column[r]);
+            }
         }
     }
 
@@ -812,10 +797,9 @@ internal sealed class InputBar
         var label = string.IsNullOrEmpty(custom)
             ? ChannelTray.TrayLabel(c)
             : ChannelTray.Tag(c) + ": " + custom + "###tray_" + (int)c;
-        ImGui.PushStyleColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(c)));
         bool picked;
-        try { picked = ImGui.Selectable(label, selected); }
-        finally { ImGui.PopStyleColor(); }
+        using (ImRaii.PushColor(ImGuiCol.Text, ui.Host.ChannelColour(SendChannels.ToChatChannel(c))))
+            picked = ImGui.Selectable(label, selected);
         if (selected) ImGui.SetItemDefaultFocus();
         if (!picked) return;
         PickFromPicker(c);
@@ -831,27 +815,18 @@ internal sealed class InputBar
         var col = ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(channel)), pal.IsLight);
         var compactRp = ShowRpBar && channel is SendChannel.Emote or SendChannel.Say or SendChannel.Party or SendChannel.Tell;
         ImGui.SetNextItemWidth(compactRp ? ImGui.GetFrameHeight() : WidestChannelLabel() + ImGui.GetFrameHeight() + ImGui.GetStyle().FramePadding.X * 2);
-        ImGui.PushStyleColor(ImGuiCol.Text, col);
-        var open = ImGui.BeginCombo("##pc_chan", label, compactRp ? ImGuiComboFlags.NoPreview | ImGuiComboFlags.HeightLarge : ImGuiComboFlags.HeightLarge);
-        ImGui.PopStyleColor();
-        if (!open) PrimeTheme.Tooltip("Channel for lines that don't start with /\nCtrl+Up / Ctrl+Down in the input box switches it.");
-        if (!open) return;
-        try
+        using var previewColour = ImRaii.PushColor(ImGuiCol.Text, col);
+        using var open = ImRaii.Combo("##pc_chan", label, compactRp ? ImGuiComboFlags.NoPreview | ImGuiComboFlags.HeightLarge : ImGuiComboFlags.HeightLarge);
+        if (!open.Success) PrimeTheme.Tooltip("Channel for lines that don't start with /\nCtrl+Up / Ctrl+Down in the input box switches it.");
+        if (!open.Success) return;
+        foreach (var c in AllChannels)
         {
-            foreach (var c in AllChannels)
-            {
-                var cn = ui.Host.SendChannelName(c);
-                ImGui.PushStyleColor(ImGuiCol.Text, ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(c)), pal.IsLight));
-                var selected = c == channel;
-                if (ImGui.Selectable(SendChannels.Label(c), selected)) PickFromPicker(c);
-                ImGui.PopStyleColor();
-                if (!string.IsNullOrEmpty(cn)) PrimeTheme.Tooltip(cn);
-                if (selected) ImGui.SetItemDefaultFocus();
-            }
-        }
-        finally
-        {
-            ImGui.EndCombo();
+            var cn = ui.Host.SendChannelName(c);
+            using var channelColour = ImRaii.PushColor(ImGuiCol.Text, ChatThemes.AdaptChannelColor(ui.Host.ChannelColour(SendChannels.ToChatChannel(c)), pal.IsLight));
+            var selected = c == channel;
+            if (ImGui.Selectable(SendChannels.Label(c), selected)) PickFromPicker(c);
+            if (!string.IsNullOrEmpty(cn)) PrimeTheme.Tooltip(cn);
+            if (selected) ImGui.SetItemDefaultFocus();
         }
     }
 
@@ -861,29 +836,26 @@ internal sealed class InputBar
         if (ImGui.InputTextWithHint("##pc_tell", "First Last@World", ref tellTarget, 64, ImGuiInputTextFlags.EnterReturnsTrue))
         { focusRequested = true; moveCursorToEnd = true; }
         if (ImGui.IsItemEdited()) keep.HandPick(); // the player's own person: the keep ends, nothing re-aims
-        // Shown = sent: a "First Last" without a world gets, visibly and before Enter, the world it would be sent to
-        // (the sender's home world when Prime Chat saw them, else the world you are on). Change it here if it is wrong.
-        if (!ImGui.IsItemActive() && tellTarget.Length > 0 && tellTarget.IndexOf('@') < 0)
-        {
-            // the shown tab's own partner wins over a guess from other lines (a namesake may have been seen)
-            var partner = tabPartner;
-            Func<string, string?> known = n => partner is { } p && p.IndexOf('@') > 0
-                && string.Equals(n.Trim(), p.Substring(0, p.IndexOf('@')).Trim(), StringComparison.OrdinalIgnoreCase)
-                ? p.Substring(p.IndexOf('@') + 1)
-                : ui.Host.KnownWorld(n);
-            var completed = TellTarget.WithWorld(tellTarget, known, ui.Host.LocalWorldName);
-            if (completed.IndexOf('@') > 0) tellTarget = completed;
-        }
         if (ImGui.IsItemDeactivatedAfterEdit()) RememberChannel();
-        PrimeTheme.Tooltip("Who the tell goes to: First Last, or First Last@World for other worlds. Ctrl+R: reply to the last tell.");
+        PrimeTheme.Tooltip("Who the tell goes to: First Last@World, including your own world. Ctrl+R: reply to the last tell.");
         ImGui.SameLine(0, 2f * Theme.Scale);
         if (ImGui.ArrowButton("##pc_tellpick", ImGuiDir.Down)) ImGui.OpenPopup("##pc_tellpop");
         PrimeTheme.Tooltip("Recent tell partners (newest first)");
-        if (ImGui.BeginPopup("##pc_tellpop"))
+        using (var popupScope2 = ImRaii.Popup("##pc_tellpop"))
         {
-            try
+            if (popupScope2.Success)
             {
                 var any = false;
+                if (TellTarget.TryParse(tellTarget, out var name, out var world) && world.Length == 0)
+                {
+                    var known = ui.Host.KnownWorld(name);
+                    if (!string.IsNullOrEmpty(known))
+                    {
+                        var suggestion = TellTarget.Format(name, known);
+                        any = true;
+                        if (ImGui.Selectable("Use " + suggestion)) StartTell(suggestion);
+                    }
+                }
                 foreach (var partner in ui.RecentTellPartners())
                 {
                     any = true;
@@ -898,10 +870,6 @@ internal sealed class InputBar
                     }
                 }
                 if (!any) ImGui.TextColored(Theme.Muted, "No tells yet.");
-            }
-            finally
-            {
-                ImGui.EndPopup();
             }
         }
     }
@@ -1254,71 +1222,72 @@ internal sealed class InputBar
         if (up) ImGui.SetNextWindowPos(new Vector2(compAnchorMin.X, compAnchorMin.Y - gap), ImGuiCond.Always, new Vector2(0f, 1f));
         else ImGui.SetNextWindowPos(new Vector2(compAnchorMin.X, compAnchorMax.Y + gap), ImGuiCond.Always, Vector2.Zero);
         ImGui.SetNextWindowSizeConstraints(new Vector2(300f * Theme.Scale, 0f), new Vector2(520f * Theme.Scale, 280f * Theme.Scale));
-        if (!ImGui.BeginPopup(popupId)) return;
-        try
+        using var popupScope3 = ImRaii.Popup(popupId);
+        if (!popupScope3.Success) return;
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) || ui.PadBackPressed)
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.Escape, false) || ui.PadBackPressed)
+            ImGui.CloseCurrentPopup();
+            focusRequested = true;
+            return;
+        }
+        if (compFocusSearch) { ImGui.SetKeyboardFocusHere(); compFocusSearch = false; }
+        var groups = ui.Host.CompletionGroups;
+        var queryWasEmpty = compQuery.Length == 0; // before this frame's typing: Backspace that empties the search is not "back"
+        ImGui.SetNextItemWidth(-1f);
+        var searchHint = compIsCommand ? "Filter /commands..." : compGroup != null ? "Search this category..." : "Search phrases or pick a category...";
+        ImGui.InputTextWithHint("##pc_atcomp_q", searchHint, ref compQuery, 100);
+        if (!string.Equals(compQuery, compLastQuery, StringComparison.Ordinal))
+        {
+            compLastQuery = compQuery;
+            compSelected = 0;
+            compScrollToSelected = true;
+            SearchPopupEntries();
+        }
+
+        var browsingCategories = !compIsCommand && string.IsNullOrWhiteSpace(compQuery) && compGroup == null && groups.Count > 0;
+        if (!compIsCommand && compGroup != null)
+        {
+            if (PrimeTheme.SmallButton("< All categories") || (queryWasEmpty && compQuery.Length == 0 && ImGui.IsKeyPressed(ImGuiKey.Backspace, false)))
             {
-                ImGui.CloseCurrentPopup();
-                focusRequested = true;
+                // back to the categories, on the one that was open
+                var was = compGroup;
+                compGroup = null;
+                compQuery = "";
+                compLastQuery = "";
+                compSelected = 0;
+                for (var i = 0; i < groups.Count; i++)
+                    if (groups[i].Group == was) { compSelected = i; break; }
+                compScrollToSelected = true;
                 return;
             }
-            if (compFocusSearch) { ImGui.SetKeyboardFocusHere(); compFocusSearch = false; }
-            var groups = ui.Host.CompletionGroups;
-            var queryWasEmpty = compQuery.Length == 0; // before this frame's typing: Backspace that empties the search is not "back"
-            ImGui.SetNextItemWidth(-1f);
-            var searchHint = compIsCommand ? "Filter /commands..." : compGroup != null ? "Search this category..." : "Search phrases or pick a category...";
-            ImGui.InputTextWithHint("##pc_atcomp_q", searchHint, ref compQuery, 100);
-            if (!string.Equals(compQuery, compLastQuery, StringComparison.Ordinal))
+            ImGui.SameLine();
+            foreach (var g in groups)
             {
-                compLastQuery = compQuery;
+                if (g.Group == compGroup)
+                {
+                    ImGui.TextColored(Theme.Muted, g.Title);
+                    break;
+                }
+            }
+        }
+
+        if (browsingCategories)
+        {
+            var gCount = groups.Count;
+            if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) { compSelected = Math.Min(gCount - 1, compSelected + 1); compScrollToSelected = true; }
+            if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) { compSelected = Math.Max(0, compSelected - 1); compScrollToSelected = true; }
+            var acceptCat = ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
+            if (acceptCat && compSelected >= 0 && compSelected < gCount)
+            {
+                compGroup = groups[compSelected].Group;
                 compSelected = 0;
                 compScrollToSelected = true;
                 SearchPopupEntries();
+                return;
             }
-
-            var browsingCategories = !compIsCommand && string.IsNullOrWhiteSpace(compQuery) && compGroup == null && groups.Count > 0;
-            if (!compIsCommand && compGroup != null)
+            using (var childScope = ImRaii.Child("##pc_atcomp_cats", new Vector2(0f, Math.Min(gCount, 9) * ImGui.GetTextLineHeightWithSpacing() + 6f), false))
             {
-                if (PrimeTheme.SmallButton("< All categories") || (queryWasEmpty && compQuery.Length == 0 && ImGui.IsKeyPressed(ImGuiKey.Backspace, false)))
-                {
-                    // back to the categories, on the one that was open
-                    var was = compGroup;
-                    compGroup = null;
-                    compQuery = "";
-                    compLastQuery = "";
-                    compSelected = 0;
-                    for (var i = 0; i < groups.Count; i++)
-                        if (groups[i].Group == was) { compSelected = i; break; }
-                    compScrollToSelected = true;
-                    return;
-                }
-                ImGui.SameLine();
-                foreach (var g in groups)
-                {
-                    if (g.Group == compGroup)
-                    {
-                        ImGui.TextColored(Theme.Muted, g.Title);
-                        break;
-                    }
-                }
-            }
-
-            if (browsingCategories)
-            {
-                var gCount = groups.Count;
-                if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) { compSelected = Math.Min(gCount - 1, compSelected + 1); compScrollToSelected = true; }
-                if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) { compSelected = Math.Max(0, compSelected - 1); compScrollToSelected = true; }
-                var acceptCat = ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
-                if (acceptCat && compSelected >= 0 && compSelected < gCount)
-                {
-                    compGroup = groups[compSelected].Group;
-                    compSelected = 0;
-                    compScrollToSelected = true;
-                    SearchPopupEntries();
-                    return;
-                }
-                if (ImGui.BeginChild("##pc_atcomp_cats", new Vector2(0f, Math.Min(gCount, 9) * ImGui.GetTextLineHeightWithSpacing() + 6f), false))
+                if (childScope.Success)
                 {
                     for (var i = 0; i < gCount; i++)
                     {
@@ -1334,31 +1303,33 @@ internal sealed class InputBar
                         if (i == compSelected && compScrollToSelected) { ImGui.SetScrollHereY(0.5f); compScrollToSelected = false; }
                     }
                 }
-                ImGui.EndChild();
-                return;
             }
+            return;
+        }
 
-            var count = compIsCommand ? cmdResults.Count : compResults.Count;
-            if (count == 0)
-            {
-                ImGui.TextColored(Theme.Muted, compIsCommand ? "No matching commands."
-                    : groups.Count == 0 ? "Auto-translate phrases are still loading. Try again in a moment."
-                    : compGroup != null ? "No matching phrases in this category."
-                    : "No matching phrases.");
-                return;
-            }
-            if (compSelected >= count) compSelected = count - 1;
-            if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) { compSelected = Math.Min(count - 1, compSelected + 1); compScrollToSelected = true; }
-            if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) { compSelected = Math.Max(0, compSelected - 1); compScrollToSelected = true; }
-            var acceptKey = ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
-            if (acceptKey && compSelected >= 0 && compSelected < count)
-            {
-                if (compIsCommand) AcceptCommandCompletion(cmdResults[compSelected]);
-                else AcceptCompletion(compResults[compSelected]);
-                ImGui.CloseCurrentPopup();
-                return;
-            }
-            if (ImGui.BeginChild("##pc_atcomp_list", new Vector2(0f, Math.Min(count, 8) * ImGui.GetTextLineHeightWithSpacing() + 6f), false))
+        var count = compIsCommand ? cmdResults.Count : compResults.Count;
+        if (count == 0)
+        {
+            ImGui.TextColored(Theme.Muted, compIsCommand ? "No matching commands."
+                : groups.Count == 0 ? "Auto-translate phrases are still loading. Try again in a moment."
+                : compGroup != null ? "No matching phrases in this category."
+                : "No matching phrases.");
+            return;
+        }
+        if (compSelected >= count) compSelected = count - 1;
+        if (ImGui.IsKeyPressed(ImGuiKey.DownArrow, true)) { compSelected = Math.Min(count - 1, compSelected + 1); compScrollToSelected = true; }
+        if (ImGui.IsKeyPressed(ImGuiKey.UpArrow, true)) { compSelected = Math.Max(0, compSelected - 1); compScrollToSelected = true; }
+        var acceptKey = ImGui.IsKeyPressed(ImGuiKey.Enter, false) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter, false);
+        if (acceptKey && compSelected >= 0 && compSelected < count)
+        {
+            if (compIsCommand) AcceptCommandCompletion(cmdResults[compSelected]);
+            else AcceptCompletion(compResults[compSelected]);
+            ImGui.CloseCurrentPopup();
+            return;
+        }
+        using (var childScope2 = ImRaii.Child("##pc_atcomp_list", new Vector2(0f, Math.Min(count, 8) * ImGui.GetTextLineHeightWithSpacing() + 6f), false))
+        {
+            if (childScope2.Success)
             {
                 for (var i = 0; i < count; i++)
                 {
@@ -1391,11 +1362,6 @@ internal sealed class InputBar
                     }
                 }
             }
-            ImGui.EndChild();
-        }
-        finally
-        {
-            ImGui.EndPopup();
         }
     }
 

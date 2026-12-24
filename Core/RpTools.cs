@@ -449,6 +449,11 @@ public sealed class RpSceneTracker
     public bool IsPartnerMessage(ChatMessage m) =>
         m != null && !m.FromLocalPlayer && m.SenderName.Length > 0 && IsPinned(m.SenderName);
 
+    // A tell stays visible while reading so it is never missed. Exporting is separate:
+    // on outgoing tells SenderName identifies the partner even when FromLocalPlayer is true.
+    public bool MatchesPinnedExport(ChatMessage m) =>
+        (m.FromLocalPlayer && !Channels.IsTell(m.Channel)) || IsPinned(m.SenderName);
+
     public bool MatchesScene(ChatMessage m)
     {
         if (m == null) return false;
@@ -478,7 +483,8 @@ public static class RpSceneExporter
         bool IncludeTimestamps,
         bool IncludeOoc,
         bool Use24HourClock,
-        string? SceneTitle = null);
+        string? SceneTitle = null,
+        bool IncludeTells = false);
 
     public static (string Text, int LineCount) Format(
         IReadOnlyList<ChatMessage> messages,
@@ -497,6 +503,7 @@ public static class RpSceneExporter
             if (!RpTextParser.IsRpProseChannel(m.Channel)
                 && m.Channel is not (ChatChannel.StandardEmote or ChatChannel.RandomNumber))
                 continue;
+            if (!opts.IncludeTells && Channels.IsTell(m.Channel)) continue;
             if (filter != null && !filter(m)) continue;
 
             var body = CleanGlyphs(m.PlainText).Trim();

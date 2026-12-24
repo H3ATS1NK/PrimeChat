@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using PrimeChat.Contracts;
 using PrimeChat.Core;
 using PrimeShared;
@@ -172,10 +173,9 @@ internal sealed class LinePainter
 
             case LineKind.Fold:
             {
-                ImGui.PushID((nint)(line.FoldKey != 0 ? line.FoldKey : -(i + 1)));
+                using var idScope = ImRaii.PushId((nint)(line.FoldKey != 0 ? line.FoldKey : -(i + 1)));
                 if (ImGui.InvisibleButton("##fold", new Vector2(w, lineH))) ClickedFold = line.FoldKey;
                 var hovered = ImGui.IsItemHovered() || ImGui.IsItemFocused();
-                ImGui.PopID();
                 if (pal.Aesthetic == ChatAesthetic.TomestoneHud)
                 {
                     var bg = hovered ? Theme.Pack(pal.BgHover) : Theme.Pack(pal.BgInset);
@@ -548,8 +548,7 @@ internal sealed class LinePainter
             }
         }
 
-        ImGui.PushID((nint)(key * 1024 + Math.Min(line.Line, 1023)));
-        try
+        using var idScope = ImRaii.PushId((nint)(key * 1024 + Math.Min(line.Line, 1023)));
         {
             if (showQuick)
             {
@@ -596,7 +595,7 @@ internal sealed class LinePainter
                 while (r + 1 < to && ReferenceEquals(L.Runs[r + 1].Link, link)) { r++; x1 = L.Runs[r].X + L.Runs[r].W; }
                 r++;
                 ImGui.SetCursorScreenPos(new Vector2(p.X + x0, p.Y));
-                ImGui.PushID((nint)start);
+                using var segmentId = ImRaii.PushId((nint)start);
                 var clicked = ImGui.InvisibleButton("##l", new Vector2(Math.Max(1f, x1 - x0), lineH));
                 var hovered = ImGui.IsItemHovered();
                 var focused = ImGui.IsItemFocused();
@@ -605,7 +604,6 @@ internal sealed class LinePainter
                 if (hovered || (focused && ui.NavVisible && ui.PadMode)) links.Tooltip(link, m, fromPad: !hovered);
                 if (clicked) links.Click(link, m);
                 else if (ImGui.IsItemClicked(ImGuiMouseButton.Right) || (focused && ui.ContextPressed)) links.Context(link, m);
-                ImGui.PopID();
             }
 
             // the line itself (message menu); only the first line of a message is a nav stop
@@ -636,10 +634,6 @@ internal sealed class LinePainter
             if (ImGui.IsItemClicked(ImGuiMouseButton.Right) || (lineFocused && ui.ContextPressed) || (lineClicked && ui.PadMode))
                 links.Context(null, m, selection.HasSelection ? SelectedText(allLines) : null);
             else if (lineClicked && !dragMoved) ClickedMessage = m;
-        }
-        finally
-        {
-            ImGui.PopID();
         }
     }
 
@@ -724,10 +718,10 @@ internal sealed class LinePainter
 
     private void FoldTooltip(IReadOnlyList<ChatMessage> messages, in VisualLine line)
     {
-        PrimeTheme.BeginTooltip();
-        try
+        using var tooltip = ImRaii.Tooltip();
         {
-            ImGui.PushTextWrapPos(ImGui.GetFontSize() * 28f);
+            using (ImRaii.TextWrapPos(ImGui.GetFontSize() * 28f))
+            {
             var n = Math.Min(3, line.Count);
             RowBuilder.FoldMembers(messages, Options ?? new DisplayOptions(),
                 new DisplayRow(RowKind.FoldSummary, line.First, n, false, line.Category, default), foldScratch);
@@ -747,11 +741,7 @@ internal sealed class LinePainter
             }
             if (line.Count > n) ImGui.TextColored(Theme.Muted, $"... and {line.Count - n} more. Click to show them.");
             else ImGui.TextColored(Theme.Muted, "Click to show them.");
-            ImGui.PopTextWrapPos();
-        }
-        finally
-        {
-            PrimeTheme.EndTooltip();
+            }
         }
     }
 }
@@ -915,18 +905,12 @@ internal sealed class FeedView
     {
         if (tab.Id != tabId) BeginVisit(tab.Id, ui.Host.Store.FirstUnreadId(tab.Id));
 
-        var visible = ImGui.BeginChild("##feed", size, false, ImGuiWindowFlags.AlwaysVerticalScrollbar | ImGuiWindowFlags.NavFlattened);
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
-        try
+        using var child = ImRaii.Child("##feed", size, false, ImGuiWindowFlags.AlwaysVerticalScrollbar | ImGuiWindowFlags.NavFlattened);
+        using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
         {
-            if (!visible) return;
+            if (!child.Success) return;
             var effFonts = tab.FontSizePx >= 12f ? fonts.ScaledTo(tab.FontSizePx) : fonts;
             DrawInner(tab, effFonts, alpha);
-        }
-        finally
-        {
-            ImGui.PopStyleVar();
-            ImGui.EndChild();
         }
     }
 
@@ -1087,11 +1071,10 @@ internal sealed class FeedView
         var txtCol = pal.Aesthetic == ChatAesthetic.Legacy
             ? (newCount > 0 ? PrimeColors.TextBright : PrimeColors.Text)
             : (newCount > 0 ? pal.BadgeInk : pal.TextPrimary);
-        ImGui.PushStyleColor(ImGuiCol.Text, txtCol);
+        using var textColour = ImRaii.PushColor(ImGuiCol.Text, txtCol);
         var clicked = newCount > 0 && pal.Aesthetic != ChatAesthetic.Legacy
             ? ui.Theme.PrimaryButton(label, size.X)
             : ui.Theme.SmallButton(label);
-        ImGui.PopStyleColor();
         var dl = ImGui.GetWindowDrawList();
         var col = Theme.Pack(newCount > 0 ? txtCol : ui.Theme.TextMuted);
         var arrow = Math.Min(size.Y * 0.5f, fonts.RegularSize * 0.65f);

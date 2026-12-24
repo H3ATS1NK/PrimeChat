@@ -37,13 +37,49 @@ public unsafe partial class OffscreenTests
         finally { File.Delete(path); }
     }
 
+    [Theory]
+    [InlineData("SettingsWin")]
+    [InlineData("SetupWin")]
+    public void ConfigurationInheritsStyleAndCanRecoverFromCustomColours(string field)
+    {
+        host.Settings.Aesthetic = ChatAesthetic.Storybook;
+        Frames(2);
+        var window = (IWindow)Read(ui, field)!;
+        var style = ImGui.GetStyle();
+        var original = style.WindowPadding;
+        var sentinel = new System.Numerics.Vector2(17, 25);
+        style.WindowPadding = sentinel;
+        try
+        {
+            foreach (bool themed in new[] { false, true })
+            {
+                host.Settings.StyleSettingsLikeChat = themed;
+                ImGui.NewFrame();
+                window.PreDraw();
+                var during = style.WindowPadding;
+                host.Settings.StyleSettingsLikeChat = !themed;
+                window.PostDraw();
+                ImGui.Render();
+                Assert.Equal(!themed, during == sentinel);
+                Assert.Equal(sentinel, style.WindowPadding);
+            }
+            host.Settings.StyleSettingsLikeChat = true;
+            Assert.Contains("Use chat theme in settings", CaptureUtility(window));
+            ui.UseDalamudSettings();
+            Assert.False(host.Settings.StyleSettingsLikeChat);
+            Assert.Equal(ChatAesthetic.Storybook, host.Settings.Aesthetic);
+            Assert.Empty(host.Calls);
+        }
+        finally { style.WindowPadding = original; }
+    }
+
     [Fact]
     public void SetupOpensOnceAndCanBeReopenedManually()
     {
         Frames(2);
         var wizard = (IWindow)Read(ui, "SetupWin")!;
         Assert.True(wizard.IsOpen);
-        Assert.Contains("Choose Your Chat Aesthetic", CaptureUtility(wizard));
+        Assert.Contains("Choose your chat layout", CaptureUtility(wizard));
         wizard.IsOpen = false;
         wizard.OnClose();
         Assert.True(host.Settings.SetupCompleted);

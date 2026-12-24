@@ -3,6 +3,7 @@
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Game.ClientState.GamePad;
 using PrimeChat.Contracts;
 using PrimeChat.Core;
@@ -78,17 +79,10 @@ internal sealed class PadKeyboardView
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove
             | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.AlwaysAutoResize
             | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoNavInputs | ImGuiWindowFlags.NoDocking;
-        var began = ImGui.Begin("##pc_padkb", flags);
-        try
-        {
-            focused = began && ImGui.IsWindowFocused();
-            if (began) DrawInner();
-            lastSize = ImGui.GetWindowSize();
-        }
-        finally
-        {
-            ImGui.End();
-        }
+        using var window = new OverlayWindow("##pc_padkb", flags);
+        focused = window.Visible && ImGui.IsWindowFocused();
+        if (window.Visible) DrawInner();
+        lastSize = ImGui.GetWindowSize();
     }
 
     private void DrawInner()
@@ -104,7 +98,8 @@ internal sealed class PadKeyboardView
 
         // where the line goes and what is typed so far (the end of it, when long)
         ImGui.TextColored(Theme.Muted, ui.Input.PadTarget + ":");
-        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + gridW);
+        using (ImRaii.TextWrapPos(ImGui.GetCursorPosX() + gridW))
+        {
         var draft = ui.Input.Draft;
         if (draft.Length > 160)
         {
@@ -113,7 +108,7 @@ internal sealed class PadKeyboardView
             draft = "..." + draft[cut..];
         }
         ImGui.TextUnformatted(draft + "_");
-        ImGui.PopTextWrapPos();
+        }
         ImGui.Spacing();
 
         var origin = ImGui.GetCursorPos();
@@ -124,23 +119,12 @@ internal sealed class PadKeyboardView
             ImGui.SetCursorPos(new Vector2(origin.X + k.Col * (cellW + gap), origin.Y + k.Row * (cellH + gap)));
             var selected = i == Kb.Selected;
             var lit = (k.Kind == PadKeyKind.Shift && Kb.ShiftOn) || (k.Kind == PadKeyKind.Caps && Kb.CapsOn);
-            var colours = 0;
-            if (selected)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Button, PrimeColors.WithAlpha(PrimeColors.Focus, 0.55f));
-                ImGui.PushStyleColor(ImGuiCol.Text, PrimeColors.TextBright);
-                colours = 2;
-            }
-            else if (lit)
-            {
-                ImGui.PushStyleColor(ImGuiCol.Button, PrimeColors.Primary);
-                colours = 1;
-            }
+            using var background = ImRaii.PushColor(ImGuiCol.Button,
+                selected ? PrimeColors.WithAlpha(PrimeColors.Focus, 0.55f) : PrimeColors.Primary, selected || lit);
+            using var foreground = ImRaii.PushColor(ImGuiCol.Text, PrimeColors.TextBright, selected);
             var size = new Vector2(cellW * k.Span + gap * (k.Span - 1), cellH);
-            ImGui.PushID(i);
+            using var idScope = ImRaii.PushId(i);
             var clicked = ImGui.Button(k.Label(upper), size);
-            ImGui.PopID();
-            if (colours > 0) ImGui.PopStyleColor(colours);
             if (selected)
             {
                 var min = ImGui.GetItemRectMin();
@@ -150,9 +134,10 @@ internal sealed class PadKeyboardView
             if (clicked) Apply(Kb.Press(i)); // the mouse works too
         }
         ImGui.SetCursorPos(new Vector2(origin.X, origin.Y + PadKeyboard.Rows * (cellH + gap)));
-        ImGui.PushTextWrapPos(origin.X + gridW);
+        using (ImRaii.TextWrapPos(origin.X + gridW))
+        {
         using (ui.Host.PushFont(FontRole.Small))
             ImGui.TextColored(Theme.Accent, Hints);
-        ImGui.PopTextWrapPos();
+        }
     }
 }

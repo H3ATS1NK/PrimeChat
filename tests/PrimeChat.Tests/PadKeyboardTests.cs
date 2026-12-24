@@ -320,7 +320,7 @@ public sealed class PadKeyboardTests
         Assert.Single(Regex.Matches(draw, @"SetNextWindowFocus\("));
         // a pad press while another window has the focus (a mouse click there) takes it back (final review, item 3)
         Assert.True(draw.IndexOf("padPressed = false;", StringComparison.Ordinal) > draw.IndexOf("SetNextWindowFocus();", StringComparison.Ordinal));
-        Assert.True(draw.IndexOf("focused = began && ImGui.IsWindowFocused();", StringComparison.Ordinal) > draw.IndexOf("ImGui.Begin(\"##pc_padkb\"", StringComparison.Ordinal));
+        Assert.True(draw.IndexOf("focused = window.Visible && ImGui.IsWindowFocused();", StringComparison.Ordinal) > draw.IndexOf("new OverlayWindow(\"##pc_padkb\"", StringComparison.Ordinal));
         var step = TestSource.Body(Src("UI", "PadKeyboardView.cs"), "public void Step(PadFrame pad, float dt)");
         Assert.True(step.IndexOf("if (held != 0) padPressed = true;", StringComparison.Ordinal) is var p && p > 0 && p < step.IndexOf("Apply(Kb.Update(held, dt));", StringComparison.Ordinal));
     }

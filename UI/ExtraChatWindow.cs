@@ -2,6 +2,7 @@
 using System;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using PrimeChat.Contracts;
@@ -18,7 +19,7 @@ internal sealed class ExtraChatWindow : Window
     private readonly ExtraWindowConfig cfg;
     private readonly LinkInteraction links;
     private readonly FeedView feed;
-    private bool pushed;
+    private IDisposable? windowStyle;
     private string lastTabName = "";
     private volatile object? inGameHudRect;
 
@@ -64,8 +65,7 @@ internal sealed class ExtraChatWindow : Window
                     | (s.HideTitleBar ? ImGuiWindowFlags.NoTitleBar : ImGuiWindowFlags.None)
                     | (cfg.LockWindow || s.LockWindow ? (ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize) : ImGuiWindowFlags.None)
                     | (cfg.ClickThrough || s.ClickThrough ? ImGuiWindowFlags.NoMouseInputs : ImGuiWindowFlags.None);
-            ui.Theme.PushWindow(s, BgAlpha ?? Math.Clamp(s.WindowOpacity, 0.2f, 1f), isChatWindow: true, noBorder: s.NoBorder);
-            pushed = true;
+            windowStyle = ui.Theme.Window(s, BgAlpha ?? Math.Clamp(s.WindowOpacity, 0.2f, 1f), isChatWindow: true, noBorder: s.NoBorder);
         }
         catch (Exception ex)
         {
@@ -75,9 +75,9 @@ internal sealed class ExtraChatWindow : Window
 
     public override void PostDraw()
     {
-        if (!pushed) return;
-        pushed = false;
-        try { ui.Theme.PopWindow(); }
+        var release = windowStyle;
+        windowStyle = null;
+        try { release?.Dispose(); }
         catch (Exception ex) { ui.ReportError(ex, "extra window post-draw"); }
     }
 
@@ -126,10 +126,12 @@ internal sealed class ExtraChatWindow : Window
                 DrawSlimHeader(tab);
                 PrimeTheme.Divider(2f);
             }
-            else if (ImGui.BeginPopupContextItem("##pc_extratitle"))
+            else using (var titleMenu = ImRaii.ContextPopupItem("##pc_extratitle"))
             {
-                DrawWindowMenu();
-                ImGui.EndPopup();
+            if (titleMenu.Success)
+                {
+                    DrawWindowMenu();
+                }
             }
 
             var avail = new Vector2(0, Math.Max(ui.Fonts.LineHeight * 2, ImGui.GetContentRegionAvail().Y));
@@ -160,24 +162,26 @@ internal sealed class ExtraChatWindow : Window
     {
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(PrimeColors.Gold, tab.Name);
-        if (ImGui.BeginPopupContextItem("##pc_extraheader"))
+        using (var contextMenu = ImRaii.ContextPopupItem("##pc_extraheader"))
         {
-            DrawWindowMenu();
-            ImGui.EndPopup();
+            if (contextMenu.Success)
+            {
+                DrawWindowMenu();
+            }
         }
         var btnW = ImGui.GetFrameHeight();
         var right = ImGui.GetWindowContentRegionMax().X;
         ImGui.SameLine(Math.Max(0f, right - btnW * 2f - ImGui.GetStyle().ItemSpacing.X));
-        ImGui.PushFont(UiBuilder.IconFont);
-        var lockClicked = ImGui.Button((cfg.LockWindow ? FontAwesomeIcon.Lock : FontAwesomeIcon.LockOpen).ToIconString() + "##extralock", new Vector2(btnW, btnW));
-        ImGui.PopFont();
+        bool lockClicked;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            lockClicked = ImGui.Button((cfg.LockWindow ? FontAwesomeIcon.Lock : FontAwesomeIcon.LockOpen).ToIconString() + "##extralock", new Vector2(btnW, btnW));
         PrimeTheme.Tooltip(cfg.LockWindow ? "Unlock window" : "Lock window");
         if (lockClicked) { cfg.LockWindow = !cfg.LockWindow; ui.Changed(false, layout: false); }
 
         ImGui.SameLine();
-        ImGui.PushFont(UiBuilder.IconFont);
-        var closeClicked = ImGui.Button(FontAwesomeIcon.Times.ToIconString() + "##extraclose", new Vector2(btnW, btnW));
-        ImGui.PopFont();
+        bool closeClicked;
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+            closeClicked = ImGui.Button(FontAwesomeIcon.Times.ToIconString() + "##extraclose", new Vector2(btnW, btnW));
         PrimeTheme.Tooltip("Close extra window");
         if (closeClicked) ui.CloseExtraWindow(cfg.Id);
     }

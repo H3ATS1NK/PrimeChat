@@ -243,19 +243,17 @@ public class NoBorderTests
     }
 
     [Fact]
-    public void The_border_style_is_pushed_after_the_theme_and_popped_before_it()
+    public void The_border_follows_the_window_scope_including_legacy()
     {
         var win = TestSource.Read("UI", "ChatWindow.cs");
         var pre = TestSource.Body(win, "public override void PreDraw()");
-        Assert.Contains("if (s.NoBorder)", pre);
-        Assert.Contains("ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);", pre);
-        // after the theme (so it wins over the theme's 1 px) ...
-        Assert.True(pre.IndexOf("PrimeTheme.PushWindow(", StringComparison.Ordinal) < pre.IndexOf("WindowBorderSize, 0f", StringComparison.Ordinal));
-        // ... and popped in PostDraw (which Dalamud also calls for a collapsed window) before the theme: the stack stays balanced
+        Assert.Contains("windowStyle = ui.Theme.Window(", pre);
+        Assert.Contains("noBorder: s.NoBorder", pre);
+        Assert.Contains("PrimeTheme.ApplyLegacy(scope, s.CompactMode, bgAlpha, noBorder)", TestSource.Read("UI", "ThemeEngine.cs"));
+        Assert.Contains("Var(ImGuiStyleVar.WindowBorderSize, noBorder ? 0f : 1f);", TestSource.Read("Shared", "PrimeTheme.cs"));
         var post = TestSource.Body(win, "public override void PostDraw()");
-        Assert.True(post.IndexOf("PopBorder();", StringComparison.Ordinal) < post.IndexOf("PrimeTheme.PopWindow();", StringComparison.Ordinal));
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(win, @"PopBorder\(\);"));
-        Assert.Contains("if (!borderPushed) return;", TestSource.Body(win, "private void PopBorder()"));
+        Assert.Contains("using var release = windowStyle;", post);
+        Assert.Contains("windowStyle = null;", post);
         Assert.Contains("s.NoBorder", TestSource.Read("UI", "SettingsWindow.cs"));
     }
 }

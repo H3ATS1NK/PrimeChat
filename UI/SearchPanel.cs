@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using PrimeChat.Contracts;
 using PrimeChat.Core;
 using PrimeShared;
@@ -167,11 +168,13 @@ internal sealed class SearchPanel : IDisposable
         ChannelPopup(tab, ref changed);
         ImGui.SameLine();
         ImGui.SetNextItemWidth(frame * 4.5f);
-        if (ImGui.BeginCombo("##pc_qrange", RangeLabel(range)))
+        using (var comboScope = ImRaii.Combo("##pc_qrange", RangeLabel(range)))
         {
-            foreach (Range r in Enum.GetValues(typeof(Range)))
-                if (ImGui.Selectable(RangeLabel(r), r == range)) { range = r; changed = true; }
-            ImGui.EndCombo();
+            if (comboScope.Success)
+            {
+                foreach (Range r in Enum.GetValues(typeof(Range)))
+                    if (ImGui.Selectable(RangeLabel(r), r == range)) { range = r; changed = true; }
+            }
         }
         if (range == Range.Custom)
         {
@@ -222,30 +225,31 @@ internal sealed class SearchPanel : IDisposable
 
     private void ChannelPopup(TabDefinition? tab, ref bool changed)
     {
-        if (!ImGui.BeginPopup("##pc_qchpop")) return;
-        try
+        using var popupScope = ImRaii.Popup("##pc_qchpop");
+        if (!popupScope.Success) return;
+        if (PrimeTheme.SmallButton("All channels")) { channels.Clear(); changed = true; }
+        ImGui.SameLine();
+        if (PrimeTheme.SmallButton("Player chat only"))
         {
-            if (PrimeTheme.SmallButton("All channels")) { channels.Clear(); changed = true; }
+            channels.Clear();
+            foreach (var c in Channels.All) if (Channels.IsPlayerChat(c)) channels.Add(c);
+            changed = true;
+        }
+        if (tab != null && tab.Channels.Count > 0)
+        {
             ImGui.SameLine();
-            if (PrimeTheme.SmallButton("Player chat only"))
+            if (PrimeTheme.SmallButton("This tab's channels"))
             {
                 channels.Clear();
-                foreach (var c in Channels.All) if (Channels.IsPlayerChat(c)) channels.Add(c);
+                foreach (var c in tab.Channels) channels.Add(c);
                 changed = true;
             }
-            if (tab != null && tab.Channels.Count > 0)
-            {
-                ImGui.SameLine();
-                if (PrimeTheme.SmallButton("This tab's channels"))
-                {
-                    channels.Clear();
-                    foreach (var c in tab.Channels) channels.Add(c);
-                    changed = true;
-                }
-                PrimeTheme.Tooltip("The channels the \"" + tab.Name + "\" tab shows");
-            }
-            PrimeTheme.Divider(2f);
-            if (ImGui.BeginChild("##pc_qchlist", new Vector2(ImGui.GetFontSize() * 18f, ImGui.GetFontSize() * 20f)))
+            PrimeTheme.Tooltip("The channels the \"" + tab.Name + "\" tab shows");
+        }
+        PrimeTheme.Divider(2f);
+        using (var childScope = ImRaii.Child("##pc_qchlist", new Vector2(ImGui.GetFontSize() * 18f, ImGui.GetFontSize() * 20f)))
+        {
+            if (childScope.Success)
             {
                 ChannelGroup? last = null;
                 foreach (var c in Channels.All)
@@ -258,20 +262,14 @@ internal sealed class SearchPanel : IDisposable
                         ImGui.TextColored(PrimeColors.Gold, Channels.GroupName(g));
                     }
                     var on = channels.Contains(c);
-                    ImGui.PushID((nint)(ushort)c);
+                    using var idScope = ImRaii.PushId((nint)(ushort)c);
                     if (ImGui.Checkbox(Channels.DisplayName(c), ref on))
                     {
                         if (on) channels.Add(c); else channels.Remove(c);
                         changed = true;
                     }
-                    ImGui.PopID();
                 }
             }
-            ImGui.EndChild();
-        }
-        finally
-        {
-            ImGui.EndPopup();
         }
     }
 
@@ -508,11 +506,10 @@ internal sealed class SearchPanel : IDisposable
 
     public void DrawResults(Vector2 size, in FontSet fonts, float alpha)
     {
-        var visible = ImGui.BeginChild("##pc_results", size, false, ImGuiWindowFlags.AlwaysVerticalScrollbar | ImGuiWindowFlags.NavFlattened);
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
-        try
+        using var child = ImRaii.Child("##pc_results", size, false, ImGuiWindowFlags.AlwaysVerticalScrollbar | ImGuiWindowFlags.NavFlattened);
+        using var spacing = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, 0));
         {
-            if (!visible) return;
+            if (!child.Success) return;
             var width = ImGui.GetContentRegionAvail().X;
             var key = HashCode.Combine((int)(width / 8f), ui.Host.FontGeneration, ui.Style.FlagsKey, ui.Style.MentionKey,
                                        (int)(fonts.RegularSize * 10), (int)(fonts.BoldSize * 10), (int)(fonts.SmallSize * 10));
@@ -543,11 +540,6 @@ internal sealed class SearchPanel : IDisposable
             }
             painter.Paint(lines, resultMessages, fonts, width, alpha, true);
             if (painter.ClickedMessage is { } clicked) ShowContext(clicked);
-        }
-        finally
-        {
-            ImGui.PopStyleVar();
-            ImGui.EndChild();
         }
     }
 
