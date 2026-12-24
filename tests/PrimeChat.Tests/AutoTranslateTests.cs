@@ -158,8 +158,9 @@ public class AutoTranslateTests
     [Fact]
     public void CompletionLookup_DropsMalformedRanges()
     {
-        var l = CompletionLookup.Parse("Action[9-1,5-x,0-4000000000,7-7")!;
-        Assert.Equal(new[] { (7u, 7u) }, l.Ranges);
+        foreach (var rule in new[] { "Action[9-1,5-x,0-4000000000,7-7", "Action[9-1]", "Action[5-x]",
+                     "Action[unknown]", "Action[col-?]", "Action[]", "Action[0-4000000000,7-7]" })
+            Assert.Null(CompletionLookup.Parse(rule));
     }
 
     [Fact]

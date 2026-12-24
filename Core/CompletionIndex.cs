@@ -19,6 +19,8 @@ public sealed class CompletionIndex
     public static readonly CompletionIndex Empty = new(Array.Empty<CompletionEntry>());
 
     private readonly CompletionEntry[] entries;
+    private readonly Dictionary<(uint Group, uint Key), string> byId = new();
+    private readonly HashSet<string> ambiguous = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CompletionEntry> byText = new(StringComparer.Ordinal);
     private readonly (uint Group, string Title, int Count)[] groups;
 
@@ -36,7 +38,14 @@ public sealed class CompletionIndex
         {
             if (e == null || string.IsNullOrWhiteSpace(e.Text)) continue;
             list.Add(e);
-            byText.TryAdd(e.Text, e);
+            if (!byText.TryAdd(e.Text, e))
+            {
+                var old = byText[e.Text];
+                if (old.Key != e.Key || old.Group != e.Group) ambiguous.Add(e.Text);
+            }
+            if (!byId.TryAdd((e.Group, e.Key), e.Text) && byId[(e.Group, e.Key)] != e.Text)
+                byId[(e.Group, e.Key)] = ""; // conflicting data must not be encoded
+
             if (!string.IsNullOrWhiteSpace(e.GroupTitle))
             {
                 groupMap[e.Group] = groupMap.TryGetValue(e.Group, out var cur)
@@ -130,9 +139,13 @@ public sealed class CompletionIndex
     public static string FormatToken(string text) =>
         SegmentBuilder.AutoTranslateOpen + (text ?? "") + SegmentBuilder.AutoTranslateClose;
 
-    /// <summary>The phrase whose text is exactly <paramref name="text"/> (case-sensitive; the first one in sheet order), or null.</summary>
+    // A translated label can refer to several different phrases. Only restore an unambiguous one.
     public CompletionEntry? Find(string? text) =>
-        text != null && byText.TryGetValue(text, out var e) ? e : null;
+        text != null && !ambiguous.Contains(text) && byText.TryGetValue(text, out var e) ? e : null;
+
+    public bool Contains(PendingAutoTranslate phrase) =>
+        phrase.Group != 0 && byId.TryGetValue((phrase.Group, phrase.Key), out var label) &&
+        label.Length != 0 && label == phrase.DisplayText && FormatToken(label) == phrase.Token;
 
     /// <summary>
     /// A category name as shown in the picker, from its heading row: the title without its full stop ("Greetings." is
