@@ -8,6 +8,20 @@ namespace PrimeChat.Playtests;
 public class SessionTests
 {
     [Fact]
+    public void AlternatingCompanyAndLinkshellRollsAlwaysCarryTheirOwnMode()
+    {
+        var tab = TabPresets.Create(TabPresets.General);
+        foreach (var channel in new[] { SendChannel.FreeCompany, SendChannel.Ls1, SendChannel.FreeCompany })
+        {
+            var route = FocusedCommand.Resolve("/dice 20", channel, null, tab, SendChannel.Ls1, SendChannel.Cwls1);
+            Assert.Null(route.Error);
+            var line = OutgoingBuilder.Prepare(route.Text, route.Channel, route.Target, null, null, null);
+            Assert.True(line.Ok);
+            Assert.Equal(channel == SendChannel.Ls1 ? "/dice l1 20" : "/dice fc 20", Assert.Single(line.Parts).Text);
+        }
+    }
+
+    [Fact]
     public void DesktopDiceUsesSelectedChannelAndKeepsExplicitOverrides()
     {
         var request = new CompanionClientMessage(CompanionClientKind.Send, Channel: SendChannel.FreeCompany, Text: "/dice");

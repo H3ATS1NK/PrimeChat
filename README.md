@@ -135,10 +135,10 @@ from screenshots and logs. Prime Chat is unofficial and has no affiliation with 
 
 ### Choosing a build
 
-This branch contains the 0.4.0.0 review candidate. The [public release](https://github.com/H3ATS1NK/PrimeChat/releases)
-may have different player menus and history settings. Prime Chat has not yet been approved for the official listing.
+Prime Chat is distributed through the custom repository below and [GitHub Releases](https://github.com/H3ATS1NK/PrimeChat/releases).
+If your rolls follow the game's last channel, check that **Installed Plugins** shows **0.4.0.1** or later.
 
-Use one copy at a time. Development, custom repository and official testing builds use the same internal name,
+Use one copy at a time. Development and custom repository builds use the same internal name,
 settings and history. Before switching, close the game and back up the `PrimeChat` folder and the adjacent `PrimeChat.json` file described under [Privacy](#privacy).
 Disable the previous copy before loading another. Check the version and source in the plugin installer.
 If changing feeds, disable the old feed for this plugin where possible. Disabling a whole repository affects

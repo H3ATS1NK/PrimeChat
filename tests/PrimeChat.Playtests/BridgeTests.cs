@@ -240,15 +240,21 @@ public unsafe class BridgeTests : IDisposable
         Assert.Equal("/fc hello", Assert.Single(Fake.Calls));
     }
 
-    [Fact]
-    public void DiceSendsOneExplicitCommandWithoutSwitchingNativeChat()
+    [Theory]
+    [InlineData("/dice", "/dice fc")]
+    [InlineData("/dice 20", "/dice fc 20")]
+    [InlineData("/dice l1 20", "/dice l1 20")]
+    public void DiceSendsOneExplicitCommandWithoutSwitchingNativeChat(string typed, string expected)
     {
         var sender = new ChatSender(Checks());
-        var line = OutgoingBuilder.Prepare("/dice 20", SendChannel.FreeCompany, null, null, null, null);
+        var tab = TabPresets.Create(TabPresets.FreeCompany);
+        var route = FocusedCommand.Resolve(typed, SendChannel.Ls1, null, tab, SendChannel.Ls1, SendChannel.Cwls1);
+        Assert.Null(route.Error);
+        var line = OutgoingBuilder.Prepare(route.Text, route.Channel, route.Target, null, null, null);
         Assert.True(sender.Send(line, 12).Ok);
         sender.Drain();
         sender.Drain();
-        Assert.Equal("/dice fc 20", Assert.Single(Fake.Calls));
+        Assert.Equal(expected, Assert.Single(Fake.Calls));
     }
 
     [Fact]

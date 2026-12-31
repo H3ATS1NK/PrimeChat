@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.4.0.0 (unreleased)
+## 0.4.0.1
+
+- **Roll in the focused conversation.** With the game's chat on LS1 and Prime Chat on Free Company, `/dice 20` now sends `/dice fc 20`. On mixed tabs, pick a channel shown in the tab. Explicit destinations such as `/dice l1 20` still win. Unsupported or ambiguous rolls stay unsent.
+- Free Company chat remains usable during World Visit and in raids when the game hides your FC tag. Prime Chat checks for party and alliance changes before handing messages to the game.
+- Asterisk emotes only hide the sender in RP mode. Scene exports exclude tells by default. Split posts keep their destination and require confirmation for each part.
+- Settings and setup use your Dalamud theme by default. Use `/pchat accessible` to restore it while keeping your chat colours.
 
 - Right-click a player name and choose **Game player menu...** for the social and party actions the game offers. Prime Chat no longer changes targets to run friend or blacklist commands, calls the mute list directly, or constructs a kick command.
 - **Invite to party**, **Examine**, **View Adventurer Plate**, **View search info** and **Target** remain available outside PvP and area transitions. Nearby actions check the name and home world when clicked.
